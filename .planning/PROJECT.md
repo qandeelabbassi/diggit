@@ -70,7 +70,7 @@ A vague half-memory finds the right saved item in the top few results, instantly
 - **No official APIs fit.** None of the four platforms offers free, account-less API access to a user's saved items. Connectors read them through the user's logged-in session the way the site itself does (internal endpoints / page data). These change without notice, so connector fragility is the main ongoing risk and the reason for the isolation + clear-status requirements.
 - **Rate limits & account safety.** Background sync must be polite (throttled, incremental, backoff) so users' accounts are never flagged.
 - **Public launch.** Chrome Web Store review scrutinizes host permissions and data handling; permissions must be minimal and justified, with a clear privacy disclosure.
-- **Overlay on arbitrary pages.** The command palette is injected into third-party pages inside a shadow root; host-page CSS, font sizes and z-index must not affect it, and it must not affect the page.
+- **Overlay on arbitrary pages.** The command palette is injected into third-party pages as an extension-origin iframe (research showed a shadow root leaks keystrokes to the host page); host-page CSS, font sizes and z-index must not affect it, and it must not affect the page.
 - **Scale.** Target 10k+ items; indexing, embedding and search must not block the UI (offscreen document / worker).
 - **Working style.** The user wants an approach and stack proposed before building, then small, testable increments.
 
@@ -82,7 +82,7 @@ A vague half-memory finds the right saved item in the top few results, instantly
 - **Performance**: Search feels instant with 10k+ items — core success criterion
 - **Resilience**: Connector failures are isolated and clearly reported — core success criterion
 - **UI consistency**: shadcn/ui is the only component and token system; no off-system styling — avoid UI drift as the project grows
-- **Proposed stack** (pending research confirmation): WXT (extension framework), React + TypeScript, Tailwind + shadcn/ui, Orama (hybrid keyword + vector search), Transformers.js (on-device embeddings, in an offscreen document), IndexedDB via Dexie
+- **Stack** (confirmed by research, see `.planning/research/STACK.md`): WXT on Vite, React 19 + TypeScript 6.0 (pinned), Tailwind 4 + shadcn/ui, MiniSearch (keyword) + flat Float32Array vector scan + own RRF fusion (replaces Orama: ~100 ms vs ~280 ms hybrid at 50k), Transformers.js with a bundled embedding model in a Worker inside the offscreen document, IndexedDB via Dexie, pnpm on Node 24 LTS
 
 ## Key Decisions
 
@@ -95,10 +95,12 @@ A vague half-memory finds the right saved item in the top few results, instantly
 | Index what the platform shows (no transcripts/articles) in v1 | Fast and reliable; deeper content deferred | — Pending |
 | Auto background sync + manual "Sync now" | Saved items stay fresh without user effort | — Pending |
 | Quick search: page overlay with popup fallback | Command-palette feel where possible; works everywhere | — Pending |
-| WXT + React + TypeScript | MV3-native, Vite-based, built-in shadow-root UI for the overlay; mature command-palette ecosystem | — Pending (confirm in research) |
+| WXT + React + TypeScript | MV3-native, Vite-based; mature command-palette ecosystem | ✓ Confirmed by research |
+| MiniSearch + own vector scan + RRF instead of Orama | ~3x faster hybrid at 50k, exact vector search, tunable fusion | — Pending |
+| Search quality is measured: half-memory test set picks the model, tunes fusion, and decides whether a local re-ranker ships | Quality claims need numbers, not guesses | — Pending |
 | shadcn/ui as the sole component + token system | Prevents UI drift; CSS-variable tokens give light/dark for free; components owned in repo | — Pending |
 | Drift guardrails: lint bans non-token classes and arbitrary values; kitchen-sink page; UI-SPEC.md before first UI phase | shadcn alone doesn't stop ad-hoc `className` styling | — Pending |
-| Overlay shadow-DOM setup (tokens on `:host`, portals into shadow root, rem→px) handled explicitly in the first UI phase | shadcn assumes it owns the document; host pages' root font size would otherwise rescale the overlay | — Pending |
+| Overlay as an extension-origin iframe, not a shadow root | Shadow root leaked keystrokes to the host page in testing; iframe isolates input, CSS and fonts | — Pending |
 | v1 success = half-memory recall, instant at 10k+, survives breakage; store submission is the final step | User's stated "done" signals | — Pending |
 
 ## Evolution
@@ -119,4 +121,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-19 after initialization*
+*Last updated: 2026-10-20 after research and requirements*
