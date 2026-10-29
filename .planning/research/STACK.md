@@ -32,8 +32,8 @@ Additional recommendations not in the proposal: Node >= 22.12 (24 LTS) toolchain
 | TypeScript | **6.0.3** (`~6.0.3`) | Language | `typescript-eslint@8.72.0` peer range is `<6.1.0`; TS 7.0.2 (native compiler) is `latest` on npm but unsupported by typescript-eslint. Revisit when typescript-eslint adds TS 7 support. | HIGH [REG] |
 | React / React DOM | 19.3.1 | UI | Current; `@wxt-dev/module-react` 1.2.2 (pulls `@vitejs/plugin-react` 6.1.2 on Vite 8). | HIGH [REG] |
 | Tailwind CSS + `@tailwindcss/vite` | 4.3.3 | Styling engine | v4 CSS-first config; emits `:root, :host` theme variables; rem values are not an issue inside an extension-origin iframe. | HIGH [REG][TEST] |
-| shadcn CLI + components | CLI 4.22.1 (`shadcn init -b radix`) | Sole component/token system | Components are repo-owned. **Choose the Radix base**: `cmdk` (shadcn `Command`) depends on `@radix-ui/react-dialog`, so Radix ships anyway; shadcn made Base UI the *default* in July 2026 but states Radix "is not being deprecated" and both ship every component. | MEDIUM-HIGH [DOCS] |
-| radix-ui | 1.8.1 (unified package) | Primitives | shadcn moved to the unified `radix-ui` package (Feb 2026). | HIGH [REG][DOCS] |
+| shadcn CLI + components | CLI 4.22.1 (`shadcn init -b base`) | Sole component/token system | Components are repo-owned. **Base UI base (decided 2026-10-29, switched from Radix before any code existed)**: shadcn's default since July 2026, more actively developed, more built-in components; both bases ship every component. `cmdk` (shadcn `Command`) still pulls in `@radix-ui/react-dialog`, which is accepted; revisit replacing `cmdk` with Base UI's combobox in the palette phase. | MEDIUM-HIGH [DOCS] |
+| @base-ui/react | 1.9.0 | Primitives | shadcn's default base (July 2026). Use `render` (not `asChild`) for custom triggers. | HIGH [REG][DOCS] |
 | cmdk | 1.1.1 (pin exact) | Command palette primitive (shadcn `Command`) | Use with `shouldFilter={false}` because ranking comes from our search engine; cmdk then only provides listbox keyboard navigation and ARIA. Stable but quiet: last push 2025-10-29, an open "Project dead?" issue (Jul 2026). Because the shadcn wrapper is repo-owned, replacing cmdk later is a contained change. | MEDIUM [REG] |
 
 ### Search and ML
@@ -93,9 +93,9 @@ pnpm add -E wxt@0.21.4 @wxt-dev/module-react@1.2.2 vite@8.3.4
 
 # Core UI
 pnpm add react@19.3.1 react-dom@19.3.1 tailwindcss@4.3.3 @tailwindcss/vite@4.3.3 \
-  radix-ui@1.8.1 cmdk@1.1.1 lucide-react@1.59.0 class-variance-authority@0.7.1 \
+  @base-ui/react@1.9.0 cmdk@1.1.1 lucide-react@1.59.0 class-variance-authority@0.7.1 \
   tailwind-merge@3.7.0 tw-animate-css@1.4.0
-pnpm dlx shadcn@4.22.1 init -b radix          # then: shadcn add command button input badge ...
+pnpm dlx shadcn@4.22.1 init -b base           # then: shadcn add command button input badge ...
 
 # Data + search + ML
 pnpm add dexie@4.4.6 dexie-react-hooks@4.4.0 minisearch@7.2.0 zod@4.6.7 @webext-core/messaging@4.0.0
@@ -302,7 +302,7 @@ Hardware: 2019 MacBook Pro, Intel i7-9750H (6 cores), 16 GB, AMD RDNA1 dGPU (Web
 | leaf-ir | multilingual-e5-small (118 MB q8), granite-embedding-small-english-r2 (52 MB q8; BEIR 50.9, ties bge-small) | Multilingual-e5 if the saved-content corpus is substantially non-English (CJK also needs a different keyword tokenizer). Granite gives no quality edge at twice the size. |
 | Transformers.js | Raw onnxruntime-web, or static embeddings (model2vec/potion) | Raw ORT saves little code; static embeddings are tiny and instant on CPU but noticeably weaker retrieval; revisit only as a WASM-only fast path. |
 | @webext-core/messaging | trpc-chrome, webext-bridge 6.0.1 (last publish 2024-02) | trpc-chrome if the team already uses tRPC; webext-bridge is stale. |
-| Radix base | Base UI (`shadcn init` default since 2026-07, `@base-ui/react` 1.9.0) | If you want the shadcn default; has recent shadow-DOM bug fixes (closed 2026-03 to 2026-09) which also hints shadow DOM is still an edge case. With the iframe overlay this matters less. Whichever is chosen, choose once; cmdk keeps Radix Dialog in the bundle regardless. |
+| Base UI base | Radix (unified `radix-ui` 1.8.1) | Not being deprecated, and already in the bundle via `cmdk`; the original recommendation, reversed on 2026-10-29 in favour of the shadcn default. Choose once: switching after components exist means a migration. |
 | TypeScript 6.0.3 | TypeScript 7.0.2 | Once typescript-eslint supports it, or if lint type-info is dropped; the native compiler is a large build-speed win. |
 
 ## What NOT to Use
@@ -366,7 +366,7 @@ Hardware: 2019 MacBook Pro, Intel i7-9750H (6 cores), 16 GB, AMD RDNA1 dGPU (Web
 3. **Real `activeTab` flow**: command gesture to `executeScript` to iframe, on X, Reddit, YouTube, LinkedIn, plus a COEP page, a `color-scheme: dark` page, and chrome:// fallback to `openPopup`. (Automation used a host-permission test build.)
 4. **Search on target hardware**: re-run the 10k/50k benchmarks on Apple Silicon and a low-end Windows laptop; decide whether the vector scan needs a worker/int8.
 5. **Web Store package size and review**: confirm the package-size limit, the justification text for `unlimitedStorage`, `offscreen`, `scripting`, the four host patterns, and `wasm-unsafe-eval`; confirm the user-key disclosure wording.
-6. **Radix vs Base UI** final pick at `shadcn init` (this document recommends Radix; low reversal cost early, high later).
+6. **Radix vs Base UI**: decided 2026-10-29, Base UI. Confirm at `shadcn init` whether the Base UI `Command` still uses `cmdk`.
 7. **iframe overlay idle policy** (keep warm vs recreate) and per-tab memory with the React app resident.
 
 ## Sources

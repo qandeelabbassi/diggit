@@ -13,7 +13,7 @@ created: "2026-10-29"
 >
 > Scope: ONE surface, the full page (`app.html`). No popup, no overlay (Phase 4), no filters or sort control (Phase 6), no sync status (Phase 2), no semantic badge (Phase 3), no onboarding (Phase 7). Requirements covered: SRCH-01, SRCH-06, VIEW-01, SET-03, SET-04, LNCH-01.
 >
-> Sources: ROADMAP.md Phase 1 success criteria, REQUIREMENTS.md, `.planning/research/STACK.md` and `.claude/CLAUDE.md` (shadcn-only, Radix base, tokens-only lint, no remote fonts). No CONTEXT.md and no phase RESEARCH.md exist; every value below not traceable to those files is a default chosen here and marked "default".
+> Sources: ROADMAP.md Phase 1 success criteria, REQUIREMENTS.md, `.planning/research/STACK.md` and `.claude/CLAUDE.md` (shadcn-only, Base UI base, tokens-only lint, no remote fonts). No CONTEXT.md and no phase RESEARCH.md exist; every value below not traceable to those files is a default chosen here and marked "default".
 
 ---
 
@@ -21,9 +21,9 @@ created: "2026-10-29"
 
 | Property | Value |
 |----------|-------|
-| Tool | shadcn (CLI 4.22.1, pinned in STACK.md). Not yet initialized: the repo is greenfield (no `package.json`, no `components.json`). Plan 1 of this phase runs `pnpm dlx shadcn@4.22.1 init -b radix` |
-| Preset | none. Defaults: Radix base, `neutral` base color, CSS variables on, then the token overrides in this file. If the user prefers a ui.shadcn.com/create preset string, it is applied at `init` and the token overrides below are re-applied on top |
-| Component library | radix (unified `radix-ui` package) |
+| Tool | shadcn (CLI 4.22.1, pinned in STACK.md). Not yet initialized: the repo is greenfield (no `package.json`, no `components.json`). Plan 1 of this phase runs `pnpm dlx shadcn@4.22.1 init -b base` |
+| Preset | none. Defaults: Base UI base, `neutral` base color, CSS variables on, then the token overrides in this file. If the user prefers a ui.shadcn.com/create preset string, it is applied at `init` and the token overrides below are re-applied on top |
+| Component library | base (`@base-ui/react`); custom triggers use `render`, not `asChild` |
 | Icon library | lucide-react (import icons individually). No brand/platform logos anywhere in the UI (trademark rules, and lucide 1.x ships no brand icons) |
 | Font | Inter Variable, bundled via `@fontsource-variable/inter`, latin subset only; fallback `ui-sans-serif, system-ui, sans-serif`. Never a CDN. No mono font needed |
 
@@ -305,7 +305,7 @@ No third-party registries are declared for this phase, so the `npx shadcn view` 
 
 ## Open Items for the Planner
 
-1. Preset: no preset string was supplied; defaults (Radix, neutral) are assumed. Confirm at `shadcn init`.
+1. Preset: no preset string was supplied; defaults (Base UI, neutral) are assumed. Confirm at `shadcn init`.
 2. `@tanstack/react-virtual` is a new dependency not listed in STACK.md. Alternative is a hand-rolled fixed-height windowing (about 60 lines, possible because rows are fixed at 128px); pick one in plan 1.
 3. Demo item links open `app.html#/sample/{id}` (default, zero network, honest). Success criterion 3 says "clicking a result opens the original item"; confirm this satisfies it for demo items, since real items open the real platform URL.
 4. Sort key and date label come from `dateKind` per item for now; Phase 6 may change the semantics. Keep the field names stable.

@@ -81,7 +81,24 @@
   },
   "project_code": null,
   "phase_naming": "sequential",
-  "agent_skills": {},
+  "agent_skills": {
+    "gsd-ui-researcher": [
+      ".claude/skills/frontend-design",
+      ".claude/skills/shadcn"
+    ],
+    "gsd-ui-checker": [
+      ".claude/skills/frontend-design",
+      ".claude/skills/shadcn"
+    ],
+    "gsd-ui-auditor": [
+      ".claude/skills/frontend-design",
+      ".claude/skills/shadcn"
+    ],
+    "gsd-executor": [
+      ".claude/skills/frontend-design",
+      ".claude/skills/shadcn"
+    ]
+  },
   "claude_md_path": "./.claude/CLAUDE.md",
   "plan_review": {
     "source_grounding": true,
