@@ -139,12 +139,65 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| CONN-01 | Phase 2 | Pending |
+| CONN-02 | Phase 5 | Pending |
+| CONN-03 | Phase 2 | Pending |
+| CONN-04 | Phase 5 | Pending |
+| CONN-05 | Phase 5 | Pending |
+| CONN-06 | Phase 2 | Pending |
+| SYNC-01 | Phase 2 | Pending |
+| SYNC-02 | Phase 2 | Pending |
+| SYNC-03 | Phase 2 | Pending |
+| SYNC-04 | Phase 5 | Pending |
+| SYNC-05 | Phase 2 | Pending |
+| SYNC-06 | Phase 2 | Pending |
+| SYNC-07 | Phase 2 | Pending |
+| SYNC-08 | Phase 5 | Pending |
+| SRCH-01 | Phase 1 | Pending |
+| SRCH-02 | Phase 3 | Pending |
+| SRCH-03 | Phase 3 | Pending |
+| SRCH-04 | Phase 3 | Pending |
+| SRCH-05 | Phase 3 | Pending |
+| SRCH-06 | Phase 1 | Pending |
+| SRCH-07 | Phase 3 | Pending |
+| SRCH-08 | Phase 6 | Pending |
+| QUAL-01 | Phase 3 | Pending |
+| QUAL-02 | Phase 3 | Pending |
+| QUAL-03 | Phase 3 | Pending |
+| QUAL-04 | Phase 3 | Pending |
+| QUAL-05 | Phase 3 | Pending |
+| EMB-01 | Phase 3 | Pending |
+| EMB-02 | Phase 6 | Pending |
+| EMB-03 | Phase 6 | Pending |
+| QS-01 | Phase 4 | Pending |
+| QS-02 | Phase 4 | Pending |
+| QS-03 | Phase 4 | Pending |
+| QS-04 | Phase 4 | Pending |
+| QS-05 | Phase 4 | Pending |
+| VIEW-01 | Phase 1 | Pending |
+| VIEW-02 | Phase 6 | Pending |
+| VIEW-03 | Phase 6 | Pending |
+| VIEW-04 | Phase 6 | Pending |
+| VIEW-05 | Phase 6 | Pending |
+| ONB-01 | Phase 7 | Pending |
+| ONB-02 | Phase 7 | Pending |
+| ONB-03 | Phase 7 | Pending |
+| ONB-04 | Phase 7 | Pending |
+| SET-01 | Phase 6 | Pending |
+| SET-02 | Phase 2 | Pending |
+| SET-03 | Phase 1 | Pending |
+| SET-04 | Phase 1 | Pending |
+| LNCH-01 | Phase 1 | Pending |
+| LNCH-02 | Phase 7 | Pending |
+| LNCH-03 | Phase 7 | Pending |
+| LNCH-04 | Phase 7 | Pending |
+| LNCH-05 | Phase 7 | Pending |
 
 **Coverage:**
 - v1 requirements: 53 total
-- Mapped to phases: 0
-- Unmapped: 53 ⚠️
+- Mapped to phases: 53
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-10-20*
-*Last updated: 2026-10-20 after initial definition*
+*Last updated: 2026-10-20 after roadmap creation (traceability mapped)*

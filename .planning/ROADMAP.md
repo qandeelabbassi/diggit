@@ -1,0 +1,147 @@
+# Roadmap: Diggit
+
+## Overview
+
+Diggit is built in seven vertical slices. Each one ends with a build the user can load unpacked in Chrome and try. The first slice makes a sample library searchable by keyword on the foundation every later phase uses. Real Reddit saves then flow in through the shared sync engine, giving the first end-to-end test on real data. The core value, finding a saved item from a vague half-memory, comes next, measured on a real test set. The command palette follows as its own risk-bearing slice. The remaining platforms are then added from least to most fragile: YouTube, X, and LinkedIn last. The full view becomes the user's control centre, and the last phase adds first-run onboarding and submits Diggit to the Chrome Web Store.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Searchable Sample Library** - Load Diggit in Chrome and find sample items by keyword in a full-page search, on the MV3, data and shadcn-only foundation
+- [ ] **Phase 2: Reddit Sync End to End** - Real Reddit saved posts and comments sync in through the shared, resumable, polite sync engine and become searchable
+- [ ] **Phase 3: Half-Memory Search** - On-device meaning-based search merged with keyword results, tuned and proven on a real half-memory test set
+- [ ] **Phase 4: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run
+- [ ] **Phase 5: YouTube, X and LinkedIn** - The remaining platforms land as self-contained connectors, from least to most fragile (LinkedIn last, opt-in), with failures isolated per platform
+- [ ] **Phase 6: Full View and Settings** - Filter, sort and browse everything, see platform health and coverage, choose an embedding provider, and delete data
+- [ ] **Phase 7: Onboarding and Web Store Launch** - First-run onboarding with up-front privacy disclosure, a compliant packaged build, and Chrome Web Store submission
+
+## Phase Details
+
+### Phase 1: Searchable Sample Library
+**Goal**: User can load Diggit unpacked in Chrome, open its full page, and find items in a sample library by keyword. This is built on the foundation every later phase reuses: MV3 scaffold, local database, off-thread search, and shadcn-only UI.
+**Mode:** mvp
+**Depends on**: Nothing (first phase)
+**Requirements**: SRCH-01, SRCH-06, VIEW-01, SET-03, SET-04, LNCH-01
+**Success Criteria** (what must be TRUE):
+  1. After loading the unpacked extension and opening Diggit's full page, user can turn on demo mode and browse a sample library of X, Reddit, YouTube and LinkedIn items, newest first, without logging into any platform
+  2. User can type keywords, including a partial word or a small typo, and find sample items by post text, title, author/handle, subreddit/channel or video description, with results updating as they type
+  3. Each result shows its platform, author/handle, a snippet with matched words highlighted, and a date labelled "posted" or "saved"; clicking a result opens the original item
+  4. With a 10k-item sample library loaded, scrolling the newest-first list stays smooth
+  5. User can switch between light, dark and system theme and every screen follows it; a component styled outside shadcn/ui tokens fails the lint check
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 2: Reddit Sync End to End
+**Goal**: User's real Reddit saved posts and comments sync into Diggit and become searchable. They arrive through the shared sync engine that every later connector reuses, which provides resumable import, polite background sync and honest per-platform status.
+**Mode:** mvp
+**Depends on**: Phase 1
+**Requirements**: CONN-01, CONN-03, CONN-06, SYNC-01, SYNC-02, SYNC-03, SYNC-05, SYNC-06, SYNC-07, SET-02
+**Success Criteria** (what must be TRUE):
+  1. User clicks Connect on Reddit, Chrome asks for Reddit site access only at that moment, and their saved posts and saved comments import and become searchable in the full page
+  2. If Chrome closes or the extension restarts mid-import, the import resumes where it stopped. Resuming and later re-syncs never lose or duplicate items, and items that drop off Reddit's saved list (e.g. past its ~1,000 cap) stay searchable
+  3. User sees Reddit's status (connected, syncing with item count, last synced time, or a plain-language error with the next step such as "Log in to Reddit") and can press "Sync now" for Reddit or for all platforms. New saves also arrive on their own in the background while Chrome is open, one request at a time with back-off
+  4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
+  5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 3: Half-Memory Search
+**Goal**: A vague half-memory finds the right saved item in the top few results. Meaning-based search runs on-device and merges with keyword results, and its quality is measured on a real half-memory test set rather than assumed.
+**Mode:** mvp
+**Depends on**: Phase 2
+**Requirements**: SRCH-02, SRCH-03, SRCH-04, SRCH-05, SRCH-07, EMB-01, QUAL-01, QUAL-02, QUAL-03, QUAL-04, QUAL-05
+**Success Criteria** (what must be TRUE):
+  1. User can describe a saved item in different words than it uses (e.g. "that agency subreddit thread about pricing") and the right item appears in the top few results, with keyword and meaning-based matches in one ranked list
+  2. Each result shows why it matched: highlighted keywords, or a "similar in meaning" badge for meaning-only matches. Placeholder items like "[removed]" or "[Private video]" never surface as meaning matches
+  3. Keyword results appear within ~100 ms as the user types at 10k items, and meaning-based results merge in shortly after (benchmarked at 10k and 50k). While the semantic index is still building, keyword search already works and the search page shows "semantic index N / M" and the model status
+  4. Meaning-based search runs entirely on-device with the bundled model: the DevTools network tab shows no item text leaving the browser and no model download
+  5. Running the half-memory test set (40-100 real queries, data never committed) reports top-3 hit rate, top-10 hit rate and MRR. Those numbers back each of these choices: the shipped embedding model (picked from 2-3 candidates), the merge weights, the similarity cut-off, and whether the on-device re-ranker ships
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 4: Quick Search Palette
+**Goal**: From any web page, a keyboard shortcut opens Diggit's search as a command palette that is fully isolated from the page. Where an overlay can't run, the shortcut falls back to the extension popup.
+**Mode:** mvp
+**Depends on**: Phase 3
+**Requirements**: QS-01, QS-02, QS-03, QS-04, QS-05
+**Success Criteria** (what must be TRUE):
+  1. Pressing the global shortcut on any normal web page, including X, Reddit, YouTube and LinkedIn, opens a palette over the page with the search box focused and the same results as the full page
+  2. User can move through results with arrow keys, open one with Enter (new tab) or Cmd/Ctrl+Enter (background tab), and close the palette with Esc or a click outside it
+  3. Typing in the palette never triggers the host page's own shortcuts (e.g. YouTube's playback keys). The palette looks and behaves the same on hostile pages: odd root font sizes, dark color schemes, strict CSP and fullscreen video
+  4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
+  5. User can see the active shortcut inside Diggit and follow a link to change it
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 5: YouTube, X and LinkedIn
+**Goal**: User's YouTube Watch Later and Liked videos, X bookmarks and (opt-in) LinkedIn saved posts sync and are searchable alongside Reddit. The connectors are added from least to most fragile: YouTube, then X, then LinkedIn last. Each is a self-contained connector, and one platform's failure never affects the others.
+**Mode:** mvp
+**Depends on**: Phase 2, Phase 3
+**Requirements**: CONN-02, CONN-04, CONN-05, SYNC-04, SYNC-08
+**Success Criteria** (what must be TRUE):
+  1. User connects YouTube and their Watch Later and Liked videos import and are searchable; a video saved in both lists appears once
+  2. User connects X and their bookmarks import through their existing logged-in session and are searchable alongside Reddit and YouTube items
+  3. LinkedIn is off by default; turning it on shows a plain-language account-risk notice, and saved posts import only after the user accepts it
+  4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
+  5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
+**Plans**: TBD
+
+### Phase 6: Full View and Settings
+**Goal**: The full view becomes the user's control centre. User can filter, sort and browse everything, see each platform's health and coverage, choose an embedding provider, and wipe their data.
+**Mode:** mvp
+**Depends on**: Phase 5
+**Requirements**: VIEW-02, VIEW-03, VIEW-04, VIEW-05, SRCH-08, SET-01, EMB-02, EMB-03
+**Success Criteria** (what must be TRUE):
+  1. In the full view, user can filter by one or more platforms (with item counts per platform) and by date range (labelled honestly as posted or saved), and sort by relevance, newest or oldest
+  2. The full view shows every connected platform with its status and "Sync now", total coverage counts, and a "still importing, results may be incomplete" banner while imports run
+  3. An empty or zero-result search explains why: nothing indexed yet, still importing, or filters excluding everything
+  4. User can opt in to their own OpenAI-compatible API key after a consent screen stating that item text will be sent to that provider, and can test the key. Switching provider re-embeds every item in the background while keyword search keeps working, and vectors from different models are never mixed
+  5. User can delete all local Diggit data with one confirmation, after which the library is empty
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 7: Onboarding and Web Store Launch
+**Goal**: A new user can install Diggit from the Chrome Web Store and get started safely. First-run onboarding discloses what stays private before reading anything, and the packaged build's permissions, disclosures and listing match what it actually does.
+**Mode:** mvp
+**Depends on**: Phase 6
+**Requirements**: ONB-01, ONB-02, ONB-03, ONB-04, LNCH-02, LNCH-03, LNCH-04, LNCH-05
+**Success Criteria** (what must be TRUE):
+  1. On first run, user sees what Diggit does and what stays private, and nothing is read from any platform until they click to accept
+  2. Onboarding shows which platforms the user appears logged into (saying "couldn't tell, try anyway" when unsure). The user then picks platforms, watches the first sync start with visible progress, and lands in a working search with partial results
+  3. Onboarding teaches the shortcut, can be skipped, and can be reopened later from inside Diggit
+  4. The packaged build requests only the permissions each feature needs, each with a written justification. It loads no remote code and works with the network disabled, except for platform sync and the opt-in API
+  5. The privacy policy, store listing and in-product disclosure match actual behaviour and state that Diggit is not affiliated with X, Reddit, YouTube or LinkedIn. The source code is public and linked from the listing, and Diggit is submitted to the Chrome Web Store
+**Plans**: TBD
+**UI hint**: yes
+
+## Planning Notes
+
+Research flags per phase (from `.planning/research/SUMMARY.md`), for `/gsd-plan-phase`:
+
+- **Phase 1**: LOW. Standard patterns. Covers research phase 1 plus the keyword half of research phase 2. Write UI-SPEC.md before planning (`/gsd-ui-phase 1`), since this is the first UI phase. Demo mode (LNCH-01) also serves as the test path for every later phase, and the synthetic 10k/50k fixture generator comes in here too. Verify Dexie `versionchange` behaviour with the offscreen document open.
+- **Phase 2**: MEDIUM. Covers research phases 3 and 4. Spike Reddit auth first (cookie `.json` vs `oauth.reddit.com` + `token_v2`), along with the actual cap and the cursor-end behaviour. Needs an automated kill-the-service-worker-mid-backfill test. The persisted circuit breaker is built here and proven across platforms in Phase 5 (SYNC-04).
+- **Phase 3**: HIGH. Covers the semantic half of research phase 2 plus research phase 5. Open questions: Worker inside the offscreen document, WebGPU device-loss recovery, fp16/q8 vector agreement, English-only vs multilingual, and how to build the golden set. Tag every vector with `embedderId` from day one; the user-facing provider switch (EMB-03) ships in Phase 6. Keep a re-rank slot after fusion whatever the trial decides.
+- **Phase 4**: MEDIUM. Research phase 6. Run the hostile-page spike first, then real-site `activeTab` tests, then `openPopup()` from a command handler (fall back to `windows.create`). Decide the idle policy.
+- **Phase 5**: HIGH. Covers research phases 7, 8 and 9. Spike each platform before building its connector: YouTube browseIds, renderer shapes and SAPISIDHASH; X `x-client-transaction-id` (never forge it); the LinkedIn saved-posts endpoint (no public write-up). This is the heaviest phase. If it runs long, LinkedIn is last within it and can split cleanly into its own phase.
+- **Phase 6**: MEDIUM. Covers part of research phase 10. Decide per-connector date semantics (posted vs saved) before building the date filter, and confirm OpenAI pricing at implementation time.
+- **Phase 7**: LOW-MEDIUM. Covers research phase 11 plus onboarding from research phase 10. Day-of-submission checks: package size limit, justification text for `unlimitedStorage` and `wasm-unsafe-eval`, and branding rules.
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Searchable Sample Library | 0/TBD | Not started | - |
+| 2. Reddit Sync End to End | 0/TBD | Not started | - |
+| 3. Half-Memory Search | 0/TBD | Not started | - |
+| 4. Quick Search Palette | 0/TBD | Not started | - |
+| 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |
+| 6. Full View and Settings | 0/TBD | Not started | - |
+| 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
