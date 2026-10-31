@@ -1,6 +1,6 @@
 import MiniSearch from 'minisearch';
 import type { Item } from '@/db/db';
-import { SPLIT, fold } from './tokenize';
+import { SPLIT, indexTerms, queryTerm } from './tokenize';
 
 export interface SearchEngine {
   add(items: Item[]): void;
@@ -11,6 +11,7 @@ export interface SearchEngine {
   size(): number;
 }
 
+// The same tokenizer for indexing and searching: MiniSearch's default one is never used.
 const tokenize = (text: string): string[] => text.split(SPLIT).filter(Boolean);
 
 /** Keyword leg: MiniSearch behind the SearchEngine interface. Pure: no browser.*, Dexie or Worker globals. */
@@ -20,10 +21,10 @@ export class KeywordEngine implements SearchEngine {
     storeFields: ['sortDate'],
     idField: 'id',
     tokenize: (text) => text.split(SPLIT).filter(Boolean),
-    processTerm: fold,
+    processTerm: (term) => indexTerms(term),
     searchOptions: {
       tokenize,
-      processTerm: fold,
+      processTerm: queryTerm,
       prefix: true,
       fuzzy: (term) => (term.length >= 4 ? 0.2 : false),
       combineWith: 'AND',
