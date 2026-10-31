@@ -29,7 +29,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Search
 
-- [ ] **SRCH-01**: User can find items by exact keywords across post text, titles, author/handle, subreddit/channel and video description, with prefix matching and typo tolerance
+- [x] **SRCH-01**: User can find items by exact keywords across post text, titles, author/handle, subreddit/channel and video description, with prefix matching and typo tolerance
 - [ ] **SRCH-02**: User can find an item by describing it in different words than it uses (meaning-based search)
 - [ ] **SRCH-03**: Keyword and meaning-based matches appear together in one ranked list
 - [ ] **SRCH-04**: Results update as the user types: keyword results within ~100 ms at 10k items, with meaning-based results merging in shortly after (benchmarked at 10k and 50k items)
@@ -153,7 +153,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SYNC-06 | Phase 2 | Pending |
 | SYNC-07 | Phase 2 | Pending |
 | SYNC-08 | Phase 5 | Pending |
-| SRCH-01 | Phase 1 | Pending |
+| SRCH-01 | Phase 1 | Complete |
 | SRCH-02 | Phase 3 | Pending |
 | SRCH-03 | Phase 3 | Pending |
 | SRCH-04 | Phase 3 | Pending |
