@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Searchable Sample Library
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-10-31T19:33:10.271Z"
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-10-31T19:38:33.213Z"
 last_activity: 2026-10-31
 last_activity_desc: Phase 01 execution started
-state_head: 6e111f24320d8fee82f1d1c88084ea3183b2877f
+state_head: 17b81154095e925885afcd5dcbf4a154c717fc81
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 6
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-10-20)
 ## Current Position
 
 Phase: 01 (Searchable Sample Library) — EXECUTING
-Plan: 2 of 6
+Plan: 3 of 6
 Status: Ready to execute
 Last activity: 2026-10-31 — Phase 01 execution started
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 01 P01 | 10 min | 3 tasks | 34 files |
+| Phase 01 P02 | 12min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -72,6 +73,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Pinned shadcn runtime package to exactly 4.22.1 (same as approved CLI); init had added ^4.23.0
 - [Phase 01]: Body font-family/size restated in an unlayered rule: Chrome injects unlayered body system-ui at 75% into extension pages, beating @layer base
 - [Phase 01]: SET-04 lint: arbitrary-value and space-* bans scoped to app code; components/ui keeps palette, black/white and weight bans; toggle-group.tsx exempt from style-prop ban
+- [Phase 01]: seedDemo exposes an optional afterChunk parameter as its transaction-abort test seam
+- [Phase 01]: Standard library ids use the global 01-40 index (platform:demo-NN); thumbnails and durations derive from an id hash
 
 ### Pending Todos
 
@@ -92,6 +95,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-10-31T19:33:10.210Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-10-31T19:38:33.162Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None

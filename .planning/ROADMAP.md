@@ -35,11 +35,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. With a 10k-item sample library loaded, scrolling the newest-first list stays smooth
   5. User can switch between light, dark and system theme and every screen follows it; a component styled outside shadcn/ui tokens fails the lint check
 
-**Plans**: 1/6 plans executed
+**Plans**: 2/6 plans executed
 
 Plans:
 - [x] 01-01-PLAN.md — Toolchain: package gate, exact-pinned WXT/React/TS/Tailwind/shadcn scaffold, token system, SET-04 lint gate with proof test
-- [ ] 01-02-PLAN.md — Walking skeleton: toolbar → app.html → Load sample library → Dexie (one transaction) → newest-first list, Playwright harness
+- [x] 01-02-PLAN.md — Walking skeleton: toolbar → app.html → Load sample library → Dexie (one transaction) → newest-first list, Playwright harness
 - [ ] 01-03-PLAN.md — Off-thread keyword search: offscreen Worker + MiniSearch behind SearchEngine, shared stemming tokenizer, 10k seeded library, index-lag hold hook
 - [ ] 01-04-PLAN.md — Results: virtualized highlighted ResultRows, posted/saved dates, sample item page, keyboard-first search field
 - [ ] 01-05-PLAN.md — Header, light/dark/system theme without flash, Demo library switch, all UI-SPEC states with deterministic E2E hooks, pickaxe + icons
@@ -161,7 +161,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Searchable Sample Library | 1/6 | In Progress | - |
+| 1. Searchable Sample Library | 2/6 | In Progress | - |
 | 2. Reddit Sync End to End | 0/TBD | Not started | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
