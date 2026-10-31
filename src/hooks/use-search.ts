@@ -55,6 +55,16 @@ export function useSearch(query: string): UseSearch {
   const latest = useRef(0);
   const trimmed = query.trim();
 
+  // Adjust state during render (not in an effect) when the query changes: a new query gets a
+  // fresh attempt, and emptying the field drops the previous search's error and results so
+  // browse mode never inherits them and the next query never flashes the old response.
+  const [prevTrimmed, setPrevTrimmed] = useState(trimmed);
+  if (prevTrimmed !== trimmed) {
+    setPrevTrimmed(trimmed);
+    setFailed(false);
+    if (trimmed === '') setResponse(null);
+  }
+
   const behind = pageSeq !== undefined && pageSeq > 0 && (indexSeq === null || indexSeq < pageSeq);
 
   useEffect(() => {
@@ -100,9 +110,9 @@ export function useSearch(query: string): UseSearch {
   }, [query, trimmed, behind]);
 
   let status: SearchStatus;
-  if (failed || (behind && indexFailed)) status = 'error';
+  if (trimmed === '') status = behind ? 'building' : 'idle';
+  else if (failed || (behind && indexFailed)) status = 'error';
   else if (behind) status = 'building';
-  else if (trimmed === '') status = 'idle';
   else status = response === null ? 'building' : 'ready';
 
   return { status, response: trimmed === '' ? null : response };
