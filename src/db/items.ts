@@ -11,12 +11,16 @@ async function bumpSeq(): Promise<void> {
  * Replaces the demo library in ONE transaction: clears existing isDemo rows,
  * writes the new items in chunks, bumps meta.seq. Only Dexie calls are awaited
  * inside the transaction. Rows with isDemo 0 are never touched.
+ *
+ * `afterChunk` is a test seam (a throw aborts the transaction); production
+ * callers never pass it.
  */
-export async function seedDemo(items: Item[]): Promise<void> {
+export async function seedDemo(items: Item[], afterChunk?: () => void): Promise<void> {
   await db.transaction('rw', db.items, db.meta, async () => {
     await db.items.where('isDemo').equals(1).delete();
     for (let i = 0; i < items.length; i += CHUNK) {
       await db.items.bulkPut(items.slice(i, i + CHUNK));
+      afterChunk?.();
     }
     await bumpSeq();
   });
