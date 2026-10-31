@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch 002: Result row density</title>
+<link rel="stylesheet" href="../themes/default.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { padding-top: 44px; background: #e9e9ec; font-family: system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Sketch chrome */
+  #variant-nav { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9998; display: flex; gap: 6px; align-items: center; padding: 0 12px; background: #1d1d22; font: 13px system-ui, sans-serif; overflow-x: auto; }
+  .variant-tab { border: 0; background: transparent; color: #b9b9c2; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+  .variant-tab:hover { background: #2c2c33; color: #fff; }
+  .variant-tab.active { background: #fff; color: #111; }
+  #variant-nav .fit { margin-left: auto; color: #b9b9c2; white-space: nowrap; padding-left: 12px; }
+  #sketch-tools { position: fixed; bottom: 12px; right: 12px; z-index: 9999; font: 12px system-ui, sans-serif; background: rgba(20,20,24,.88); color: #fff; padding: 8px 10px; border-radius: 8px; opacity: .45; transition: opacity .2s; display: flex; flex-direction: column; gap: 6px; }
+  #sketch-tools:hover { opacity: 1; }
+  #sketch-tools .row2 { display: flex; gap: 4px; align-items: center; }
+  #sketch-tools .lbl { width: 52px; color: #aaa; }
+  #sketch-tools button { background: #33333b; border: 0; color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
+  #sketch-tools button.on { background: #fff; color: #111; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; transition: all .2s; background: #1d1d22; color: #fff; font: 13px system-ui, sans-serif; padding: 10px 14px; border-radius: 8px; z-index: 9999; pointer-events: none; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Winner of sketch 001 (A+), using the shared theme tokens */
+  .stage { margin: 0 auto; min-height: calc(100vh - 44px); background: var(--background); color: var(--foreground); font-family: var(--font-sans); container-type: inline-size; transition: max-width .2s; }
+  header { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); padding: 0 24px; }
+  .brand { font-weight: 600; font-size: 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted-foreground); font-size: 13px; padding: 4px 8px; border-radius: 6px; transition: background .15s, color .15s; }
+  .seg button:hover { color: var(--foreground); }
+  .seg button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
+  .wrap { max-width: 768px; margin: 0 auto; padding: 0 24px 64px; }
+  .search { position: relative; margin: 24px 0 8px; }
+  .search svg { position: absolute; left: 16px; top: 15px; color: var(--muted-foreground); }
+  .search input { width: 100%; height: 48px; border: 1px solid var(--border); border-radius: 8px; padding: 0 56px 0 44px; font-size: 16px; background: var(--card); outline: none; transition: border-color .15s, box-shadow .15s; }
+  .search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--highlight); }
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--muted-foreground); background: var(--card); }
+  .search kbd { position: absolute; right: 14px; top: 15px; }
+  .status { font-size: 12px; color: var(--muted-foreground); padding: 8px 0 12px; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  mark { background: var(--highlight); color: var(--foreground); border-radius: 3px; padding: 0 1px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* Row anatomy is the same in every density: meta line across the full row, then text + fixed media slot.
+     Heights are fixed (as a virtualised list needs); only the sizes change. */
+  .row { display: block; border-radius: 8px; cursor: pointer; overflow: hidden; transition: background .15s; }
+  .row:hover, .row.sel { background: var(--muted); }
+  .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; min-width: 0; }
+  .meta > span { overflow: hidden; text-overflow: ellipsis; }
+  .badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-weight: 600; color: var(--foreground); flex: none; }
+  .meta .date { margin-left: auto; flex: none; }
+  .body { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+  .body.has-thumb { grid-template-columns: 1fr var(--tw); }
+  .body > div { min-width: 0; }
+  .title { font-weight: 600; font-size: 14px; }
+  .snip { color: var(--muted-foreground); display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb { width: var(--tw); height: var(--th); border-radius: 6px; position: relative; overflow: hidden; border: 1px solid var(--border); }
+  .thumb .play { position: absolute; inset: 0; margin: auto; width: var(--pb); height: var(--pb); border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .thumb .play::after { content: ""; margin-left: 2px; border-left: 8px solid #fff; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .thumb .dur { position: absolute; right: 3px; bottom: 3px; font-size: 10px; font-weight: 600; color: #fff; background: rgba(0,0,0,.7); padding: 0 4px; border-radius: 3px; line-height: 14px; }
+
+  /* A: Compact, 72px. One line of text: the title, or the snippet when there is no title. */
+  .d-compact .row { height: 72px; padding: 10px 16px; }
+  .d-compact .body { margin-top: 6px; --tw: 48px; --th: 27px; --pb: 14px; gap: 12px; align-items: center; }
+  .d-compact .thumb .play::after { border-left-width: 6px; border-top-width: 4px; border-bottom-width: 4px; }
+  .d-compact .line { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-compact .line .snipinline { color: var(--muted-foreground); }
+  .d-compact .thumb .dur { display: none; }
+
+  /* B: Standard, 128px. The A+ winner as built in sketch 001. */
+  .d-standard .row { height: 128px; padding: 16px; }
+  .d-standard .body { margin-top: 8px; --tw: 112px; --th: 63px; --pb: 26px; }
+  .d-standard .title { margin-bottom: 4px; }
+  .d-standard .snip { font-size: 14px; line-height: 1.5; -webkit-line-clamp: 2; }
+
+  /* C: Roomy, 168px. Three lines of snippet, larger media. */
+  .d-roomy .row { height: 168px; padding: 20px 16px; }
+  .d-roomy .body { margin-top: 10px; --tw: 160px; --th: 90px; --pb: 32px; gap: 20px; }
+  .d-roomy .title { font-size: 16px; margin-bottom: 6px; }
+  .d-roomy .snip { font-size: 14px; line-height: 1.6; -webkit-line-clamp: 3; }
+
+  @container (max-width: 560px) {
+    header .seg { display: none; }
+    .wrap { padding: 0 16px 48px; }
+    .d-standard .body { --tw: 72px; --th: 54px; }
+    .d-roomy .body { --tw: 96px; --th: 72px; }
+  }
+</style>
+</head>
+<body>
+
+<nav id="variant-nav" aria-label="Sketch variants">
+  <button class="variant-tab" data-v="compact">A: Compact (72px)</button>
+  <button class="variant-tab active" data-v="standard">B: Standard (128px) ★ Selected</button>
+  <button class="variant-tab" data-v="roomy">C: Roomy (168px)</button>
+  <span class="fit"></span>
+</nav>
+
+<div class="stage d-standard" id="stage">
+  <header>
+    <div class="brand">Diggit</div>
+    <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+  </header>
+  <div class="wrap">
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="sr" for="q">Search saved items</label>
+      <input id="q" placeholder="Search your saved posts, threads and videos" autocomplete="off">
+      <kbd>/</kbd>
+    </div>
+    <div class="status"></div>
+    <div class="list" role="listbox" aria-label="Results"></div>
+  </div>
+</div>
+
+<div id="sketch-tools">
+  <div class="row2"><span class="lbl">Viewport</span><button data-vp="390">Phone</button><button data-vp="820">Tablet</button><button data-vp="0" class="on">Desktop</button></div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="data.js"></script>
+<script>
+const S = { d: 'standard', q: '', sel: 0, theme: 'light', results: [] };
+const HEIGHT = { compact: 72, standard: 128, roomy: 168 };
+const stage = document.getElementById('stage');
+const q = document.getElementById('q');
+
+function row(it, h, i) {
+  const t = thumb(it);
+  const sel = i === S.sel ? ' sel' : '';
+  const meta = `<div class="meta"><span class="badge">${PL[it.p]}</span><span>${hl(it.author, h)}</span><span>${it.ctx !== it.author ? hl(it.ctx, h) : ''}</span><span class="date">${when(it)}</span></div>`;
+  let text;
+  if (S.d === 'compact') {
+    text = `<div class="line">${it.title ? `<span class="title">${headline(it, h)}</span>` : `<span class="snipinline">${hl(snippet(it.text, h, 90), h)}</span>`}</div>`;
+  } else {
+    text = `${it.title ? `<div class="title">${headline(it, h)}</div>` : ''}<div class="snip">${hl(snippet(it.text, h, 160), h)}</div>`;
+  }
+  return `<div class="row${sel}" role="option" aria-selected="${!!sel}" data-i="${i}">${meta}<div class="body${t ? ' has-thumb' : ''}"><div>${text}</div>${t}</div></div>`;
+}
+
+function render() {
+  S.results = search(S.q);
+  S.sel = Math.max(0, Math.min(S.sel, S.results.length - 1));
+  const n = S.results.length;
+  document.querySelector('.status').innerHTML = !n ? `Nothing matches “${esc(S.q)}”` : S.q ? `${n} ${n === 1 ? 'result' : 'results'} for “${esc(S.q)}”` : `${n} saved items, newest first`;
+  document.querySelector('.list').innerHTML = S.results.map(({ it, hits }, i) => row(it, hits, i)).join('');
+  fit();
+}
+function fit() {
+  const listTop = document.querySelector('.list').getBoundingClientRect().top + window.scrollY;
+  const rows = Math.floor((window.innerHeight - (listTop - window.scrollY > 0 ? listTop - window.scrollY : 0)) / HEIGHT[S.d]);
+  const full = Math.floor((window.innerHeight - 44) / HEIGHT[S.d]);
+  document.querySelector('#variant-nav .fit').textContent = `${rows} rows visible on load, ${full} once scrolled`;
+}
+addEventListener('resize', fit);
+
+function setDensity(d) {
+  S.d = d;
+  stage.className = 'stage d-' + d;
+  document.querySelectorAll('.variant-tab').forEach(t => t.classList.toggle('active', t.dataset.v === d));
+  render();
+  document.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' });
+}
+function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === S.theme)));
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+let tt; function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1800); }
+function openSel() { const r = S.results[S.sel]; if (r) toast(`Opens ${r.it.url} in a new tab`); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, .row'); if (!t) return;
+  if (t.matches('.variant-tab')) return setDensity(t.dataset.v);
+  if (t.dataset.theme) { S.theme = t.dataset.theme; return applyTheme(); }
+  if (t.dataset.vp !== undefined) { document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('on', b === t)); stage.style.maxWidth = t.dataset.vp === '0' ? '' : t.dataset.vp + 'px'; return fit(); }
+  if (t.matches('.row')) { S.sel = +t.dataset.i; render(); openSel(); }
+});
+q.addEventListener('input', () => { S.q = q.value; S.sel = 0; render(); });
+document.addEventListener('keydown', e => {
+  const inInput = e.target === q;
+  if (e.key === '/' && !inInput) { e.preventDefault(); q.focus(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!S.results.length) return;
+    e.preventDefault();
+    S.sel = Math.max(0, Math.min(S.results.length - 1, S.sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    render(); document.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' }); return;
+  }
+  if (e.key === 'Enter' && inInput) { e.preventDefault(); openSel(); return; }
+  if (e.key === 'Escape') { if (S.q) { S.q = ''; q.value = ''; S.sel = 0; render(); } else if (inInput) q.blur(); }
+  if (!inInput && ['1', '2', '3'].includes(e.key)) setDensity(['compact', 'standard', 'roomy'][+e.key - 1]);
+});
+
+applyTheme();
+render();
+q.focus();
+</script>
+</body>
+</html>

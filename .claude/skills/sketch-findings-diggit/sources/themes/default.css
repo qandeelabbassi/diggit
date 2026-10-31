@@ -1,0 +1,52 @@
+/* Shared sketch vocabulary. Winner of sketch 001: A+ (shadcn baseline with thumbnails).
+   Colour names map 1:1 to shadcn tokens so the build can copy them into style.css. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 9999px;
+
+  --font-sans: "Inter", system-ui, sans-serif;
+
+  /* light */
+  --background: #ffffff;        /* shadcn background */
+  --card: #ffffff;              /* shadcn card */
+  --foreground: #0a0a0a;        /* shadcn foreground */
+  --muted: #f4f4f5;             /* shadcn muted; also row hover/selected */
+  --muted-foreground: #525252;  /* overridden from shadcn #737373 for contrast on muted */
+  --border: #e5e5e5;            /* shadcn border */
+  --primary: #4f46e5;           /* shadcn primary (indigo) */
+  --primary-foreground: #ffffff;
+  --highlight: rgba(79, 70, 229, 0.14); /* new token: <mark> background */
+
+  /* fixed media slot */
+  --thumb-w: 112px;
+  --thumb-h: 63px;
+}
+
+[data-theme="dark"] {
+  --background: #0a0a0a;
+  --card: #171717;
+  --foreground: #fafafa;
+  --muted: #232323;
+  --muted-foreground: #a3a3a3;
+  --border: #262626;
+  --primary: #818cf8;
+  --primary-foreground: #0a0a0a;
+  --highlight: rgba(129, 140, 248, 0.28);
+}

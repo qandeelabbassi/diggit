@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch 003: Empty and first run</title>
+<link rel="stylesheet" href="../themes/default.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { padding-top: 44px; background: #e9e9ec; font-family: system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Sketch chrome */
+  #variant-nav { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9998; display: flex; gap: 6px; align-items: center; padding: 0 12px; background: #1d1d22; font: 13px system-ui, sans-serif; overflow-x: auto; }
+  .variant-tab { border: 0; background: transparent; color: #b9b9c2; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+  .variant-tab:hover { background: #2c2c33; color: #fff; }
+  .variant-tab.active { background: #fff; color: #111; }
+  #sketch-tools { position: fixed; bottom: 12px; right: 12px; z-index: 9999; font: 12px system-ui, sans-serif; background: rgba(20,20,24,.88); color: #fff; padding: 8px 10px; border-radius: 8px; opacity: .45; transition: opacity .2s; display: flex; flex-direction: column; gap: 6px; }
+  #sketch-tools:hover { opacity: 1; }
+  #sketch-tools .row2 { display: flex; gap: 4px; align-items: center; }
+  #sketch-tools .lbl { width: 52px; color: #aaa; }
+  #sketch-tools button { background: #33333b; border: 0; color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
+  #sketch-tools button.on { background: #fff; color: #111; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; transition: all .2s; background: #1d1d22; color: #fff; font: 13px system-ui, sans-serif; padding: 10px 14px; border-radius: 8px; z-index: 9999; pointer-events: none; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Page shell: winners of sketches 001 (A+) and 002 (Standard rows) */
+  .stage { margin: 0 auto; min-height: calc(100vh - 44px); background: var(--background); color: var(--foreground); font-family: var(--font-sans); container-type: inline-size; transition: max-width .2s; }
+  header { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); padding: 0 24px; }
+  .brand { font-weight: 600; font-size: 16px; }
+  .controls { display: flex; gap: 16px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted-foreground); font-size: 13px; padding: 4px 8px; border-radius: 6px; transition: background .15s, color .15s; }
+  .seg button:hover { color: var(--foreground); }
+  .seg button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
+  .demo { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); background: none; border: 0; padding: 0; }
+  .track { width: 32px; height: 18px; border-radius: 999px; background: var(--border); position: relative; transition: background .15s; }
+  .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .demo[aria-checked="true"] .track { background: var(--primary); }
+  .demo[aria-checked="true"] .track::after { transform: translateX(14px); }
+  .wrap { max-width: 768px; margin: 0 auto; padding: 0 24px 64px; }
+  .search { position: relative; margin: 24px 0 8px; }
+  .search svg { position: absolute; left: 16px; top: 15px; color: var(--muted-foreground); }
+  .search input { width: 100%; height: 48px; border: 1px solid var(--border); border-radius: 8px; padding: 0 56px 0 44px; font-size: 16px; background: var(--card); outline: none; transition: border-color .15s, box-shadow .15s, opacity .15s; }
+  .search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--highlight); }
+  .search input:disabled { opacity: .6; cursor: not-allowed; }
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--muted-foreground); background: var(--card); }
+  .search kbd { position: absolute; right: 14px; top: 15px; }
+  .status { font-size: 12px; color: var(--muted-foreground); padding: 8px 0 12px; min-height: 36px; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  mark { background: var(--highlight); color: var(--foreground); border-radius: 3px; padding: 0 1px; }
+  .btn-primary { background: var(--primary); color: var(--primary-foreground); border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; font-weight: 600; transition: filter .15s; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--foreground); border-radius: 8px; padding: 8px 12px; font-size: 13px; transition: background .15s; }
+  .btn-ghost:hover { background: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  .row { display: block; height: 128px; padding: 16px; border-radius: 8px; cursor: pointer; overflow: hidden; transition: background .15s; }
+  .row:hover, .row.sel { background: var(--muted); }
+  .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; min-width: 0; }
+  .meta > span { overflow: hidden; text-overflow: ellipsis; }
+  .badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-weight: 600; color: var(--foreground); flex: none; }
+  .meta .date { margin-left: auto; flex: none; }
+  .body { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; margin-top: 8px; }
+  .body.has-thumb { grid-template-columns: 1fr var(--thumb-w); }
+  .body > div { min-width: 0; }
+  .title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .snip { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb { width: var(--thumb-w); height: var(--thumb-h); border-radius: 6px; position: relative; overflow: hidden; border: 1px solid var(--border); }
+  .thumb .play { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .thumb .play::after { content: ""; margin-left: 3px; border-left: 9px solid #fff; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  .thumb .dur { position: absolute; right: 4px; bottom: 4px; font-size: 10px; font-weight: 600; color: #fff; background: rgba(0,0,0,.7); padding: 0 4px; border-radius: 3px; line-height: 15px; }
+
+  /* Skeleton rows: same 128px anatomy as a real row */
+  .skel { background: var(--muted); border-radius: 4px; height: 12px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  .row.skeleton { cursor: default; }
+  .row.skeleton:hover { background: none; }
+
+  /* Shared message text */
+  .msg h2 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+  .msg p { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); margin: 0 0 16px; max-width: 52ch; }
+  .msg .fine { font-size: 12px; margin: 12px 0 0; }
+
+  /* A: Centred message */
+  .v-a .msg { text-align: center; padding: 64px 24px; }
+  .v-a .msg p { margin-left: auto; margin-right: auto; }
+
+  /* B: Ghost preview. Faded, non-interactive row outlines show the shape of a library behind the message */
+  .v-b .ghost { position: relative; }
+  .v-b .ghost .rows { opacity: .55; -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 85%); mask-image: linear-gradient(to bottom, #000 0%, transparent 85%); }
+  .v-b .ghost .skel { animation: none; }
+  .v-b .ghost .msg { position: absolute; left: 50%; top: 72px; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 24px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+  .v-b .ghost .msg p { margin-left: auto; margin-right: auto; }
+
+  /* C: Inline, left-aligned with the list, and says what the sample contains */
+  .v-c .msg { padding: 24px 16px 48px; border-top: 1px solid var(--border); }
+  .v-c .contents { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 0; max-width: 420px; }
+  .v-c .contents li { display: flex; align-items: center; gap: 12px; font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .v-c .contents li span:last-child { margin-left: auto; color: var(--muted-foreground); }
+  .v-c .actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .v-c .actions .fine { margin: 0; }
+  .v-c .nomatch { padding: 24px 16px; }
+
+  @container (max-width: 560px) { .controls .seg { display: none; } .wrap { padding: 0 16px 48px; } .body.has-thumb { grid-template-columns: 1fr 72px; } .thumb { width: 72px; height: 54px; } }
+</style>
+</head>
+<body>
+
+<nav id="variant-nav" aria-label="Sketch variants">
+  <button class="variant-tab active" data-v="a">A: Centred message ★ Selected</button>
+  <button class="variant-tab" data-v="b">B: Ghost preview</button>
+  <button class="variant-tab" data-v="c">C: Inline with contents</button>
+</nav>
+
+<div class="stage v-a" id="stage">
+  <header>
+    <div class="brand">Diggit</div>
+    <div class="controls">
+      <button class="demo" role="switch" aria-checked="false"><span class="track"></span>Demo library</button>
+      <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="sr" for="q">Search saved items</label>
+      <input id="q" autocomplete="off">
+      <kbd>/</kbd>
+    </div>
+    <div class="status" aria-live="polite"></div>
+    <div class="list" role="listbox" aria-label="Results"></div>
+  </div>
+</div>
+
+<div id="sketch-tools">
+  <div class="row2"><span class="lbl">State</span><button data-st="empty" class="on">First run</button><button data-st="loading">Loading</button><button data-st="results">Results</button><button data-st="nomatch">No match</button></div>
+  <div class="row2"><span class="lbl">Viewport</span><button data-vp="390">Phone</button><button data-vp="820">Tablet</button><button data-vp="0" class="on">Desktop</button></div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="data.js"></script>
+<script>
+const S = { v: 'a', state: 'empty', q: '', sel: 0, theme: 'light', results: [] };
+const stage = document.getElementById('stage');
+const q = document.getElementById('q');
+const COUNTS = ITEMS.reduce((c, it) => (c[it.p] = (c[it.p] || 0) + 1, c), {});
+
+const skeletonRow = (thumbToo) => `<div class="row skeleton" aria-hidden="true"><div class="meta"><div class="skel" style="width:64px"></div><div class="skel" style="width:120px"></div><div class="skel" style="width:96px;margin-left:auto"></div></div><div class="body${thumbToo ? ' has-thumb' : ''}"><div><div class="skel" style="width:70%;height:14px"></div><div class="skel" style="width:95%;margin-top:10px"></div><div class="skel" style="width:80%;margin-top:8px"></div></div>${thumbToo ? '<div class="skel" style="width:var(--thumb-w);height:var(--thumb-h);border-radius:6px"></div>' : ''}</div></div>`;
+const skeletons = n => Array.from({ length: n }, (_, i) => skeletonRow(i % 3 === 1)).join('');
+
+const LOAD_BTN = `<button class="btn-primary" data-act="load">Load sample library</button>`;
+const FINE = `<p class="fine">${ITEMS.length} made-up posts. Stored only on this device. Turn off Demo library to remove them.</p>`;
+
+const FIRST_RUN = {
+  a: () => `<div class="msg"><h2>Nothing saved here yet</h2><p>Try Diggit with a sample library of posts, threads and videos from X, Reddit, YouTube and LinkedIn, then search it like your own saves.</p>${LOAD_BTN}${FINE}</div>`,
+  b: () => `<div class="ghost"><div class="rows">${skeletons(5)}</div><div class="msg"><h2>Nothing saved here yet</h2><p>Your saved posts, threads and videos will be listed here, newest first. Load a sample library to try searching now.</p>${LOAD_BTN}${FINE}</div></div>`,
+  c: () => `<div class="msg"><h2>Nothing saved here yet</h2><p>Load a sample library to try Diggit before connecting your own accounts. It contains:</p>
+     <ul class="contents">
+       <li><span class="badge">X</span><span>Bookmarked posts</span><span>${COUNTS.x}</span></li>
+       <li><span class="badge">Reddit</span><span>Saved posts and comments</span><span>${COUNTS.reddit}</span></li>
+       <li><span class="badge">YouTube</span><span>Watch Later and liked videos</span><span>${COUNTS.youtube}</span></li>
+       <li><span class="badge">LinkedIn</span><span>Saved posts</span><span>${COUNTS.linkedin}</span></li>
+     </ul>
+     <div class="actions">${LOAD_BTN}<p class="fine">Stored only on this device. Turn off Demo library to remove it.</p></div></div>`,
+};
+const NO_MATCH = () => `<div class="msg ${S.v === 'c' ? 'nomatch' : ''}" style="${S.v === 'c' ? '' : 'text-align:center;padding:64px 24px'}"><h2>Nothing matches “${esc(S.q)}”</h2><p style="${S.v === 'c' ? '' : 'margin-left:auto;margin-right:auto'}">Try fewer words, or a word you remember from the post itself rather than its title.</p><button class="btn-ghost" data-act="clear">Clear search</button></div>`;
+
+function row(it, h, i) {
+  const t = thumb(it);
+  return `<div class="row${i === S.sel ? ' sel' : ''}" role="option" aria-selected="${i === S.sel}" data-i="${i}"><div class="meta"><span class="badge">${PL[it.p]}</span><span>${hl(it.author, h)}</span><span>${it.ctx !== it.author ? hl(it.ctx, h) : ''}</span><span class="date">${when(it)}</span></div><div class="body${t ? ' has-thumb' : ''}"><div>${it.title ? `<div class="title">${headline(it, h)}</div>` : ''}<div class="snip">${hl(snippet(it.text, h, 160), h)}</div></div>${t}</div></div>`;
+}
+
+function render() {
+  const list = document.querySelector('.list'), status = document.querySelector('.status');
+  const loaded = S.state !== 'empty';
+  document.querySelector('.demo').setAttribute('aria-checked', String(S.state === 'results' || S.state === 'nomatch'));
+  q.disabled = S.state === 'empty' || S.state === 'loading';
+  q.placeholder = q.disabled ? (S.state === 'loading' ? 'Loading sample library…' : 'Load a library to search') : 'Search your saved posts, threads and videos';
+  document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === S.state));
+
+  if (S.state === 'empty') { status.textContent = ''; list.innerHTML = FIRST_RUN[S.v](); return; }
+  if (S.state === 'loading') { status.textContent = `Adding ${ITEMS.length} sample items`; list.innerHTML = skeletons(5); return; }
+  if (S.state === 'nomatch' && !S.q) { S.q = 'invoice template'; q.value = S.q; }
+  S.results = search(S.q);
+  if (!S.results.length) { S.state = 'nomatch'; document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === 'nomatch')); status.textContent = ''; list.innerHTML = NO_MATCH(); return; }
+  S.state = 'results';
+  document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === 'results'));
+  S.sel = Math.min(S.sel, S.results.length - 1);
+  const n = S.results.length;
+  status.innerHTML = S.q ? `${n} ${n === 1 ? 'result' : 'results'} for “${esc(S.q)}”` : `${n} saved items, newest first`;
+  list.innerHTML = S.results.map(({ it, hits }, i) => row(it, hits, i)).join('');
+}
+
+function load() {
+  S.state = 'loading'; render();
+  setTimeout(() => { S.state = 'results'; S.q = ''; q.value = ''; render(); q.focus(); toast('Sample library loaded'); }, 1100);
+}
+function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === S.theme)));
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+let tt; function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1800); }
+function openSel() { const r = S.results[S.sel]; if (r) toast(`Opens ${r.it.url} in a new tab`); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, .row'); if (!t) return;
+  if (t.matches('.variant-tab')) { S.v = t.dataset.v; stage.className = 'stage v-' + S.v; document.querySelectorAll('.variant-tab').forEach(x => x.classList.toggle('active', x === t)); return render(); }
+  if (t.dataset.theme) { S.theme = t.dataset.theme; return applyTheme(); }
+  if (t.matches('.demo')) { if (S.state === 'empty') return load(); S.state = 'empty'; S.q = ''; q.value = ''; toast('Sample library removed'); return render(); }
+  if (t.dataset.act === 'load') return load();
+  if (t.dataset.act === 'clear') { S.q = ''; q.value = ''; S.state = 'results'; render(); return q.focus(); }
+  if (t.dataset.st) { S.state = t.dataset.st; if (S.state === 'results' && S.q === 'invoice template') { S.q = ''; q.value = ''; } return render(); }
+  if (t.dataset.vp !== undefined) { document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('on', b === t)); stage.style.maxWidth = t.dataset.vp === '0' ? '' : t.dataset.vp + 'px'; return; }
+  if (t.matches('.row') && t.dataset.i) { S.sel = +t.dataset.i; render(); openSel(); }
+});
+q.addEventListener('input', () => { S.q = q.value; S.sel = 0; S.state = 'results'; render(); });
+document.addEventListener('keydown', e => {
+  const inInput = e.target === q;
+  if (e.key === '/' && !inInput && !q.disabled) { e.preventDefault(); q.focus(); return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.state === 'results') {
+    e.preventDefault();
+    S.sel = Math.max(0, Math.min(S.results.length - 1, S.sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    render(); document.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' }); return;
+  }
+  if (e.key === 'Enter' && inInput) { e.preventDefault(); openSel(); return; }
+  if (e.key === 'Escape' && S.q) { S.q = ''; q.value = ''; S.sel = 0; S.state = 'results'; render(); }
+});
+
+applyTheme();
+render();
+</script>
+</body>
+</html>
