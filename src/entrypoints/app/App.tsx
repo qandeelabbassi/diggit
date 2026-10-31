@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
@@ -6,6 +6,10 @@ import { db, type Item } from '@/db/db';
 import { seedDemo } from '@/db/items';
 import { iterateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
+import { ResultList } from '@/components/result-list';
+import { SampleItemView } from '@/components/sample-item-view';
+import { useBrowseIds } from '@/hooks/use-browse-ids';
+import { useRoute } from '@/hooks/use-route';
 import { useSearch } from '@/hooks/use-search';
 
 const plural = new Intl.PluralRules('en');
@@ -22,26 +26,29 @@ function resultsLabel(n: number, query: string): string {
   return `${number.format(n)} ${plural.select(n) === 'one' ? 'result' : 'results'} for “${echo}”`;
 }
 
+const LIST_ID = 'results';
+const NO_IDS: string[] = [];
+
 export default function App() {
-  const items = useLiveQuery(() => db.items.orderBy('sortDate').reverse().limit(50).toArray());
+  const route = useRoute();
+  if (route.name === 'sample') return <SampleItemView id={route.id} />;
+  return <Library />;
+}
+
+function Library() {
+  const browseIds = useBrowseIds();
   const count = useLiveQuery(() => db.items.count());
   const [seeding, setSeeding] = useState(false);
   const [query, setQuery] = useState('');
   const search = useSearch(query);
-  const [matches, setMatches] = useState<Item[]>([]);
 
-  const ids = search.response?.ids;
-
-  useEffect(() => {
-    if (!ids) return;
-    let cancelled = false;
-    void db.items.bulkGet(ids.slice(0, 50)).then((rows) => {
-      if (!cancelled) setMatches(rows.filter((row) => row !== undefined));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ids]);
+  const building = search.status === 'building';
+  const searching = query.trim() !== '' && search.status === 'ready' && search.response !== null;
+  // Empty query: browse straight from Dexie (D-14). Otherwise the engine's ids, kept on screen
+  // until the next response replaces them.
+  const ids = (searching ? search.response?.ids : browseIds) ?? NO_IDS;
+  const matched = searching ? search.response?.terms : undefined;
+  const terms = useMemo(() => new Set(matched ?? []), [matched]);
 
   async function load(size: 'standard' | 'large') {
     setSeeding(true);
@@ -69,9 +76,6 @@ export default function App() {
     }
   }
 
-  const building = search.status === 'building';
-  const searching = query.trim() !== '' && search.status === 'ready' && search.response !== null;
-  const rows = searching ? matches : items;
   let statusText = countLabel(count ?? 0);
   if (building) statusText = 'Getting search ready…';
   else if (searching && search.response) statusText = resultsLabel(search.response.total, query.trim());
@@ -102,14 +106,7 @@ export default function App() {
           <p className="text-sm text-muted-foreground" role="status">
             {statusText}
           </p>
-          <ul className="flex flex-col gap-2">
-            {rows?.map((item) => (
-              <li key={item.id} className="text-sm" data-testid="item-row">
-                <span className="font-semibold">{item.author}</span>{' '}
-                <span>{item.title ?? item.text.slice(0, 80)}</span>
-              </li>
-            ))}
-          </ul>
+          <ResultList ids={ids} terms={terms} selectedIndex={0} listId={LIST_ID} />
         </>
       )}
     </main>
