@@ -84,7 +84,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Launch
 
-- [ ] **LNCH-01**: User (and Web Store reviewers) can try search on sample data in a demo mode, without logging into any platform
+- [x] **LNCH-01**: User (and Web Store reviewers) can try search on sample data in a demo mode, without logging into any platform
 - [ ] **LNCH-02**: The extension requests only the permissions each feature needs, each with a written justification, loads no remote code, and works from the packaged build with the network disabled (except platform sync and the opt-in API)
 - [ ] **LNCH-03**: A privacy policy, store listing and in-product disclosure all match actual behaviour, and the listing states Diggit is not affiliated with X, Reddit, YouTube or LinkedIn
 - [ ] **LNCH-04**: The source code is public and linked from the store listing
@@ -187,7 +187,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SET-02 | Phase 2 | Pending |
 | SET-03 | Phase 1 | Pending |
 | SET-04 | Phase 1 | Pending |
-| LNCH-01 | Phase 1 | Pending |
+| LNCH-01 | Phase 1 | Complete |
 | LNCH-02 | Phase 7 | Pending |
 | LNCH-03 | Phase 7 | Pending |
 | LNCH-04 | Phase 7 | Pending |
