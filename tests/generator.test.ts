@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KeywordEngine } from '@/search/engine';
-import { NONSENSE_WORD, RARE_WORD, VOCABULARY, generateLibrary } from '@/demo/generator';
+import { NONSENSE_WORD, RARE_TYPO, RARE_WORD, VOCABULARY, generateLibrary } from '@/demo/generator';
 
 const NOW = Date.UTC(2026, 10, 1, 12);
 const DAY = 86_400_000;
@@ -57,7 +57,9 @@ describe('generateLibrary', () => {
     expect(items.some((i) => i.text.includes('🚀'))).toBe(true);
     expect(items.some((i) => i.platform === 'reddit' && i.title === undefined)).toBe(true);
     expect(items.some((i) => i.platform === 'youtube' && (i.title?.length ?? 0) > 100)).toBe(true);
-    expect(items.filter((i) => i.text.includes(RARE_WORD))).toHaveLength(2);
+    // Two items share a rare word; one of them spells it with a one-letter typo.
+    expect(items.filter((i) => i.text.includes(RARE_WORD))).toHaveLength(1);
+    expect(items.filter((i) => i.text.includes(RARE_TYPO))).toHaveLength(1);
   });
 
   it('has a vocabulary of at least 300 distinct words', () => {
@@ -69,7 +71,7 @@ describe('generateLibrary', () => {
     const engine = new KeywordEngine();
     engine.add(generateLibrary(10_000, NOW));
     const rare = engine.search(RARE_WORD).ids.length;
-    expect(rare).toBeGreaterThanOrEqual(1);
+    expect(rare).toBe(2); // the exact spelling and, through fuzzy matching, the typo
     expect(rare).toBeLessThan(100);
     expect(engine.search(NONSENSE_WORD).ids).toEqual([]);
   });
