@@ -218,7 +218,7 @@ function Library() {
 
   return (
     <div className="@container min-h-svh">
-      <Header>
+      <Header busy={seeding || building}>
         <DemoSwitch
           disabled={seeding}
           onTurnOn={() => void load('standard')}

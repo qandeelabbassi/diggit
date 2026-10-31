@@ -184,6 +184,13 @@
   transform-box: view-box;
 }
 
+/* A chip rests invisible and transforms around its own centre. */
+@utility pickaxe-chip {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 @utility chip-1 {
   --dx: 0px;
   --dy: -5px;

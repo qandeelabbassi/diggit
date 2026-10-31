@@ -280,3 +280,48 @@ test('states: first read pending', async ({ sw, context, extensionId }) => {
   await expect(page.getByText('Nothing saved here yet')).toBeVisible();
   await expect(page.locator('[data-row="skeleton"]')).toHaveCount(0);
 });
+
+const animationCount = (page: Page) => page.evaluate(() => document.getAnimations().length);
+
+test('brand: reduced motion has no animations', async ({ sw, context }) => {
+  const page = await openApp(sw, context);
+  await expect(page.getByText('Nothing saved here yet')).toBeVisible();
+
+  // Positive control: with motion allowed the first-run pickaxe strike is animating.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await animationCount(page)).toBeGreaterThan(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await animationCount(page)).toBe(0);
+
+  // Seeding the large library: skeleton pulse and the swinging header pickaxe are both still.
+  await hook(page, 'pauseSeed');
+  await page.getByRole('button', { name: 'Load 10,000 items to test speed' }).click();
+  await expect(page.getByText('Adding 10,000 sample items')).toBeVisible();
+  expect(await animationCount(page)).toBe(0);
+  await hook(page, 'resumeSeed');
+  await expect(page.getByText('10,000 saved items, newest first')).toBeVisible({ timeout: 30_000 });
+
+  // No match: the spark strike is still.
+  await page.getByLabel('Search saved items').fill('zzqqxx');
+  await expect(page.getByText('Nothing matches “zzqqxx”')).toBeVisible({ timeout: 30_000 });
+  expect(await animationCount(page)).toBe(0);
+});
+
+test('theme: narrow uses menu', async ({ sw, context }) => {
+  const page = await openApp(sw, context);
+  await page.setViewportSize({ width: 520, height: 800 });
+
+  await expect(page.getByRole('group', { name: 'Theme' })).toBeHidden();
+  const trigger = page.getByRole('button', { name: 'Choose theme' });
+  await expect(trigger).toBeVisible();
+
+  await trigger.click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  // Back at full width the segmented control returns and shows the same choice.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(trigger).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
