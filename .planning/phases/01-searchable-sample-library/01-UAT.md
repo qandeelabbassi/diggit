@@ -40,12 +40,16 @@ result: [pending]
 expected: Error state shows instead of a blank page
 result: [pending]
 
+### 7. Code review fixes (CR-01, WR-01..04)
+expected: Date labels read correctly (e.g. "1 week ago", not "1 weeks ago"); turning the Demo library off and on again shows a fresh, correct list with no stale or mismatched thumbnails; clearing the search box returns to the full newest-first list with no leftover error
+result: [pending]
+
 ## Summary
 
-total: 6
+total: 7
 passed: 0
 issues: 0
-pending: 6
+pending: 7
 skipped: 0
 blocked: 0
 
