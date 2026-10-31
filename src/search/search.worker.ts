@@ -10,7 +10,8 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 
 const engine = new KeywordEngine();
-const indexed = new Set<string>();
+// id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
+const indexed = new Map<string, number>();
 let indexedSeq = 0;
 let ready = false;
 let failed = false; // the most recent reconcile failed (cleared by the next success)
@@ -21,18 +22,25 @@ let chain: Promise<void> = Promise.resolve();
 function reconcile(): Promise<void> {
   const run = chain.then(async () => {
     const seq = (await db.meta.get('seq'))?.value ?? 0;
-    const keys = (await db.items.toCollection().primaryKeys()) as string[];
-    const keySet = new Set(keys);
-    const gone = [...indexed].filter((id) => !keySet.has(id));
-    if (gone.length) {
-      engine.remove(gone);
-      for (const id of gone) indexed.delete(id);
+    // primaryKeys() and keys() on the same index come back in the same order; one read
+    // transaction keeps them consistent with each other.
+    const [keys, dates] = await db.transaction('r', db.items, async () => {
+      const index = db.items.orderBy('sortDate');
+      return [(await index.primaryKeys()) as string[], (await index.keys()) as number[]] as const;
+    });
+    const current = new Map(keys.map((k, i) => [k, dates[i]!] as const));
+    // Removed ids, and ids whose content changed under the same id (a re-seed or, later, a
+    // connector re-sync), leave the index first; changed ids then come back through `fresh`.
+    const stale = [...indexed].filter(([id, date]) => current.get(id) !== date).map(([id]) => id);
+    if (stale.length) {
+      engine.remove(stale);
+      for (const id of stale) indexed.delete(id);
     }
     const fresh = keys.filter((k) => !indexed.has(k));
     for (let i = 0; i < fresh.length; i += 2000) {
       const docs = (await db.items.bulkGet(fresh.slice(i, i + 2000))).filter((d) => d !== undefined);
       engine.add(docs);
-      for (const doc of docs) indexed.add(doc.id);
+      for (const doc of docs) indexed.set(doc.id, doc.sortDate);
     }
     indexedSeq = seq;
   });

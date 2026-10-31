@@ -156,4 +156,17 @@ describe('KeywordEngine browse and mutation', () => {
     expect(engine.size()).toBe(1);
     expect(engine.search('once').ids).toEqual(['x:dup']);
   });
+
+  it('remove then add under the same id re-indexes the new content and sortDate', () => {
+    const engine = engineWith(
+      make({ id: 'x:same', text: 'banana bread', sortDate: 10 }),
+      make({ id: 'x:other', text: 'cherry pie', sortDate: 20 }),
+    );
+    engine.remove(['x:same']);
+    engine.add([make({ id: 'x:same', text: 'cherry tart', sortDate: 30 })]);
+    expect(engine.search('banana').ids).toEqual([]);
+    expect(engine.search('cherry').ids).toEqual(['x:same', 'x:other']);
+    expect(engine.browse()).toEqual(['x:same', 'x:other']);
+    expect(engine.size()).toBe(2);
+  });
 });
