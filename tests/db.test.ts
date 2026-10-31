@@ -1,0 +1,103 @@
+import Dexie from 'dexie';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { db, type Item } from '@/db/db';
+import { getSeq, removeDemo, seedDemo } from '@/db/items';
+import { buildStandardLibrary } from '@/demo/standard-library';
+
+const NOW = Date.UTC(2026, 10, 1, 12);
+
+const realItem: Item = {
+  id: 'x:1234567890',
+  platform: 'x',
+  author: 'A Real Person',
+  text: 'A real saved item that Phase 2 would write.',
+  url: 'https://example.invalid/not-a-real-url',
+  dateKind: 'saved',
+  sortDate: NOW,
+  isDemo: 0,
+};
+
+beforeEach(async () => {
+  await db.open();
+  await db.items.clear();
+  await db.meta.clear();
+});
+
+describe('seedDemo', () => {
+  it('leaves exactly 40 demo rows when called twice', async () => {
+    await seedDemo(buildStandardLibrary(NOW));
+    await seedDemo(buildStandardLibrary(NOW));
+    expect(await db.items.count()).toBe(40);
+    expect(await db.items.where('isDemo').equals(1).count()).toBe(40);
+  });
+
+  it('keeps a non-demo row intact', async () => {
+    await db.items.put(realItem);
+    await seedDemo(buildStandardLibrary(NOW));
+    expect(await db.items.get(realItem.id)).toEqual(realItem);
+    expect(await db.items.count()).toBe(41);
+  });
+
+  it('increments meta.seq by exactly 1 per seed', async () => {
+    expect(await getSeq()).toBe(0);
+    await seedDemo(buildStandardLibrary(NOW));
+    expect(await getSeq()).toBe(1);
+    await seedDemo(buildStandardLibrary(NOW));
+    expect(await getSeq()).toBe(2);
+  });
+
+  it('leaves zero demo rows and an unchanged seq when aborted after the first chunk', async () => {
+    const outcome = await seedDemo(buildStandardLibrary(NOW), () => {
+      throw new Error('simulated crash after first chunk');
+    }).then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
+    expect(outcome).toBe('simulated crash after first chunk');
+    expect(await db.items.where('isDemo').equals(1).count()).toBe(0);
+    expect(await getSeq()).toBe(0);
+  });
+});
+
+describe('removeDemo', () => {
+  it('removes demo rows and keeps a non-demo row intact', async () => {
+    await db.items.put(realItem);
+    await seedDemo(buildStandardLibrary(NOW));
+    await removeDemo();
+    expect(await db.items.where('isDemo').equals(1).count()).toBe(0);
+    expect(await db.items.get(realItem.id)).toEqual(realItem);
+  });
+
+  it('increments meta.seq by exactly 1', async () => {
+    await seedDemo(buildStandardLibrary(NOW));
+    const before = await getSeq();
+    await removeDemo();
+    expect(await getSeq()).toBe(before + 1);
+  });
+});
+
+describe('schema upgrades', () => {
+  afterAll(async () => {
+    db.close();
+    await Dexie.delete('diggit');
+  });
+
+  it('lets a second connection open a higher IndexedDB version without blocking', async () => {
+    await db.open();
+    let blocked = false;
+    const upgraded = await new Promise<boolean>((resolve, reject) => {
+      const req = indexedDB.open('diggit', 20);
+      req.onblocked = () => {
+        blocked = true;
+      };
+      req.onupgradeneeded = () => undefined;
+      req.onsuccess = () => {
+        req.result.close();
+        resolve(true);
+      };
+      req.onerror = () => reject(req.error);
+    });
+    expect(upgraded).toBe(true);
+    expect(blocked).toBe(false);
+  });
+});
