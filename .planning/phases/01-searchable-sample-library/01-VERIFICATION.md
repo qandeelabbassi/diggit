@@ -1,7 +1,7 @@
 ---
 phase: 01-searchable-sample-library
-verified: 2026-11-01T02:15:00Z
-status: human_needed
+verified: 2026-11-01T04:30:00Z
+status: passed
 score: 5/5 must-haves verified
 covered_files:
   - ".planning/phases/01-searchable-sample-library/01-01-PLAN.md"
@@ -27,41 +27,26 @@ covered_files:
   - "src/entrypoints/app/App.tsx"
   - "src/entrypoints/background.ts"
   - "src/entrypoints/offscreen/main.ts"
+  - "src/hooks/use-search.ts"
   - "src/hooks/use-theme.ts"
+  - "src/lib/dates.ts"
+  - "src/messaging/protocol.ts"
   - "src/search/engine.ts"
   - "src/search/search.worker.ts"
   - "src/search/tokenize.ts"
+  - "tests/engine.test.ts"
   - "tests/lint-rule.test.ts"
   - "wxt.config.ts"
-covered_digest: "v3:sha256:a795e49050a7913de93ebeedd8c4020fa567b9c28c3990371204823bc51acbf3"
+covered_digest: "v3:sha256:ec88937749cfafbbde86c1ddf74046213e82d298326f69de7478fae77c98b524"
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "Scroll a 10k library by hand (Load 10,000 items to test speed)"
-    expected: "Newest-first list feels smooth; no jank on trackpad/wheel flings"
-    why_human: "Perceived smoothness; the automated trace only proves p95 frame 16.7 ms and no long task"
-  - test: "Open results with very long text/URLs and narrow the window to 520px"
-    expected: "Fixed 128px rows wrap/clamp cleanly, header switches theme control to a menu, nothing overflows"
-    why_human: "Visual layout quality; only the kitchen sink is screenshot-tested at 520px"
-  - test: "Reduced motion, first-run, loading and no-match states, pickaxe motion"
-    expected: "Focal points and motion match sketch/UI-SPEC intent; reduced motion stops animation"
-    why_human: "Visual and motion judgment"
-  - test: "Theme System follows the OS appearance live (A-01)"
-    expected: "Switching macOS appearance with System selected updates the page immediately"
-    why_human: "Real OS signal; E2E emulates the media query only"
-  - test: "Load buttons hidden (not disabled) during seeding"
-    expected: "Acceptable UX during seeding"
-    why_human: "UX decision"
-  - test: "ErrorBoundary and db.open() failure paths"
-    expected: "Error state shows instead of a blank page"
-    why_human: "Boundary render path has no automated test; only the search-error state is covered by E2E"
 ---
 
 # Phase 1: Searchable Sample Library Verification Report
 
 **Phase Goal:** User can load Diggit unpacked in Chrome, open its full page, and find items in a sample library by keyword, on an MV3 scaffold, local database, off-thread search and shadcn-only UI.
-**Status:** human_needed (all automated checks pass; visual and perceptual items remain)
-**Re-verification:** No, initial verification
+**Status:** passed (automated checks pass; the six human items were verified by UAT, 7/7 pass)
+**Re-verification:** Yes, after code-review fixes (CR-01, WR-01..WR-04) and completed UAT
 
 ## Observable Truths
 
@@ -71,7 +56,7 @@ human_verification:
 | 2 | Keyword search with prefix and typo tolerance across text, title, author, context; results update as typed | VERIFIED | `KeywordEngine` (MiniSearch) fields title/author/context/text, `prefix: true`, fuzzy 0.2 for terms of 4+ chars, AND combine; runs in a Worker inside the offscreen document; `engine.test.ts` covers prefix, typo, 3-char no-fuzzy, per-keystroke prefix steps; E2E `search.spec.ts`. |
 | 3 | Result shows platform, author, highlighted snippet, posted/saved date; click opens the item | VERIFIED | `result-row.tsx` renders platform badge, author, `highlight`/`snippet`, `dateLabel` ("Posted"/"Saved"); row is an anchor with `safeHref` (https or the demo sample page, which is the "original" for demo data); E2E `results.spec.ts` opens the sample page. |
 | 4 | 10k library scrolls smoothly | VERIFIED (automated); smoothness by eye is a human item | `result-list.tsx` virtualizes (overscan 8, fixed 128px rows, lazy bulkGet blocks). `perf.spec.ts` asserts no long task, 23 DOM rows, p95 frame under 20 ms (measured 16.7 ms), newest-first before and after. |
-| 5 | Light/dark/system theme everywhere; non-shadcn styling fails lint | VERIFIED | `use-theme.ts` plus `public/theme-init.js` (no flash), `theme-control.tsx`; eslint config bans raw palette colours, black/white, off-weights, arbitrary values and `space-*` in app code; `tests/lint-rule.test.ts` proves violations are flagged; `pnpm check` re-run now: lint, typecheck and 83/83 tests pass. |
+| 5 | Light/dark/system theme everywhere; non-shadcn styling fails lint | VERIFIED | `use-theme.ts` plus `public/theme-init.js` (no flash), `theme-control.tsx`; eslint config bans raw palette colours, black/white, off-weights, arbitrary values and `space-*` in app code; `tests/lint-rule.test.ts` proves violations are flagged; `pnpm check` re-run after the review fixes: lint, typecheck and 85/85 tests pass. |
 
 **Score:** 5/5 truths verified, 0 behavior-unverified.
 
@@ -98,11 +83,19 @@ No TBD/FIXME/XXX in src, scripts, e2e, tests or public. No stubs found. Test sea
 
 ## Automated Evidence
 
-`pnpm check` re-run by the verifier: Vitest 10 files / 83 tests pass. The orchestrator reported `pnpm build && pnpm verify:build` passing; executors reported `pnpm e2e` 27/27 twice (not re-run here). Probe execution: none declared.
+`pnpm check` re-run by the verifier after the review fixes: lint clean, typecheck clean, Vitest 10 files / 85 tests pass. The orchestrator reported `pnpm build && pnpm verify:build` passing; executors reported `pnpm e2e` 27/27 twice (not re-run here). Probe execution: none declared.
+
+## Review-Fix Regression Check
+
+CR-01 (failed flag in search.worker.ts, offscreen bridge rejection, use-search error state), WR-01 (id to sortDate map re-indexing, engine test added), WR-02 (use-search reset), WR-03 (MediaSlot keyed by item id), WR-04 (singular week in lib/dates.ts) are present and wired. No regression in truths 1-5.
+
+## Human Verification
+
+01-UAT.md is status complete, 7/7 pass, covering the six previously open human items (10k scroll feel, long text and 520px layout, motion/states, live OS theme, hidden Load buttons, ErrorBoundary paths) and the review fixes.
 
 ## Gaps Summary
 
-None. Remaining work is human verification of perceptual and visual items listed in the frontmatter.
+None.
 
 ---
 
