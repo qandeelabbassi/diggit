@@ -28,14 +28,16 @@ test('search: 10k library searchable after indexing', async ({ sw, context }) =>
 
   const search = page.getByLabel('Search saved items');
   await search.fill(RARE_WORD);
-  const status = page.getByRole('status');
+  const status = page.locator('p[role="status"]');
   await expect(status).toHaveText(new RegExp(`^\\d+ results? for “${RARE_WORD}”$`), { timeout: 30_000 });
   const found = Number((await status.textContent())?.split(' ')[0]);
   expect(found).toBeGreaterThanOrEqual(1);
   expect(found).toBeLessThan(100);
 
   await search.fill(NONSENSE_WORD);
-  await expect(status).toHaveText(`0 results for “${NONSENSE_WORD}”`);
+  // No match: the status line stays empty and the no-match message carries the news.
+  await expect(page.getByText(`Nothing matches “${NONSENSE_WORD}”`)).toBeVisible();
+  await expect(status).toHaveText('');
   await expect(page.getByTestId('item-row')).toHaveCount(0);
 });
 
@@ -44,7 +46,7 @@ test('search: typing during index build runs when ready', async ({ sw, context }
   await holdIndex(sw, true);
   await loadLibrary(page, 'standard', { waitForCount: false });
 
-  const status = page.getByRole('status');
+  const status = page.locator('p[role="status"]');
   await expect(status).toHaveText('Getting search ready…');
   await expect(page.getByTestId('item-row').first()).toBeVisible();
 

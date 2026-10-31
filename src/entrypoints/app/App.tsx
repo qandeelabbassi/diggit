@@ -1,28 +1,61 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Button } from '@/components/ui/button';
+import { Component, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { DemoSwitch } from '@/components/demo-switch';
 import { Header } from '@/components/header';
 import { ResultList, optionId, type ResultListHandle } from '@/components/result-list';
 import { SampleItemView } from '@/components/sample-item-view';
-import { SearchField } from '@/components/search-field';
+import { SEARCH_PLACEHOLDER, SearchField } from '@/components/search-field';
+import { SkeletonRows, StateMessage } from '@/components/state-message';
 import { StatusLine } from '@/components/status-line';
-import type { Item } from '@/db/db';
+import { db, type Item } from '@/db/db';
 import { seedDemo } from '@/db/items';
 import { iterateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { useBrowseIds } from '@/hooks/use-browse-ids';
 import { useRoute } from '@/hooks/use-route';
 import { useSearch } from '@/hooks/use-search';
-import { countLabel } from '@/lib/format';
+import { countLabel, formatCount } from '@/lib/format';
+import { notify } from '@/lib/notify';
+import { awaitSeedGate, seedFailureProbe, useFirstReadHeld } from '@/lib/test-hooks';
 
 const LARGE_LIBRARY = 10_000;
+const STANDARD_LIBRARY = buildStandardLibrary(0).length;
 const SLICE = 1_000;
 const LIST_ID = 'results';
 const NO_IDS: string[] = [];
 
 export default function App() {
+  return (
+    <ErrorBoundary>
+      <Routes />
+    </ErrorBoundary>
+  );
+}
+
+function Routes() {
   const route = useRoute();
   if (route.name === 'sample') return <SampleItemView id={route.id} />;
   return <Library />;
+}
+
+/** A render-time failure (for example a database that cannot open) shows the error message, never a blank page. */
+class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="@container min-h-svh">
+        <Header />
+        <main className="mx-auto max-w-3xl px-6 @max-narrow:px-4">
+          <StateMessage kind="error" />
+        </main>
+      </div>
+    );
+  }
 }
 
 /** True when the key event came from somewhere the user is typing. */
@@ -31,24 +64,64 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
+type SeedPhase = 'idle' | 'running' | 'settling';
+
 function Library() {
+  const held = useFirstReadHeld();
   const browseIds = useBrowseIds();
-  const total = browseIds?.length;
-  const [seeding, setSeeding] = useState(false);
+  // undefined until the first database read resolves (and while a test holds that read).
+  const total = held ? undefined : browseIds?.length;
+  const [phase, setPhase] = useState<SeedPhase>('idle');
+  const [seedSize, setSeedSize] = useState(STANDARD_LIBRARY);
+  const [seedError, setSeedError] = useState(false);
+  const [dbFailed, setDbFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const search = useSearch(query);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<ResultListHandle>(null);
+  const seedingRef = useRef(false);
+  const forceFocus = useRef(false);
 
+  // The seed only counts as done once the new rows reach the page, so first run never flashes in between.
+  if (phase === 'settling' && total !== undefined && total > 0) setPhase('idle');
+  const seeding = phase !== 'idle';
   const building = search.status === 'building';
   const searching = query.trim() !== '' && search.status === 'ready' && search.response !== null;
+
+  let view: 'error' | 'seeding' | 'pending' | 'first-run' | 'no-match' | 'list';
+  if (dbFailed || search.status === 'error') view = 'error';
+  else if (seeding) view = 'seeding';
+  else if (total === undefined) view = 'pending';
+  else if (total === 0) view = 'first-run';
+  else if (searching && search.response?.total === 0) view = 'no-match';
+  else view = 'list';
+
   // Empty query: browse straight from Dexie (D-14). Otherwise the engine's ids, kept on screen
   // until the next response replaces them.
   const ids = (searching ? search.response?.ids : browseIds) ?? NO_IDS;
   const matched = searching ? search.response?.terms : undefined;
   const terms = useMemo(() => new Set(matched ?? []), [matched]);
   const selected = Math.min(selectedIndex, Math.max(0, ids.length - 1));
+
+  const fieldDisabled = dbFailed || view === 'pending' || view === 'seeding' || view === 'first-run';
+  let placeholder = SEARCH_PLACEHOLDER;
+  if (view === 'seeding') placeholder = 'Loading sample library…';
+  else if (view === 'first-run') placeholder = 'Load a library to search';
+
+  // A database that cannot open is an error state, not a blank page.
+  useEffect(() => {
+    db.open().catch(() => setDbFailed(true));
+  }, []);
+
+  // Focus the field whenever it becomes usable: first load, and after a seed (even from the Switch).
+  useEffect(() => {
+    if (fieldDisabled || !inputRef.current) return;
+    if (forceFocus.current || document.activeElement === document.body) {
+      forceFocus.current = false;
+      inputRef.current.focus();
+    }
+  }, [fieldDisabled]);
 
   // `/` focuses the field from anywhere that is not a text input.
   useEffect(() => {
@@ -89,70 +162,98 @@ function Library() {
   }
 
   async function load(size: 'standard' | 'large') {
-    setSeeding(true);
+    // One seed at a time: a second click or switch flip while one runs does nothing.
+    if (seedingRef.current) return;
+    seedingRef.current = true;
+    setSeedError(false);
+    setSeedSize(size === 'standard' ? STANDARD_LIBRARY : LARGE_LIBRARY);
+    setPhase('running');
     try {
       const now = Date.now();
+      let items: Item[];
       if (size === 'standard') {
-        await seedDemo(buildStandardLibrary(now));
+        items = buildStandardLibrary(now);
       } else {
         // Generate in slices, yielding between them, BEFORE the transaction opens: awaiting
         // anything but Dexie inside a transaction would commit it early.
-        const generated: Item[] = [];
+        items = [];
         const source = iterateLibrary(LARGE_LIBRARY, now);
-        while (generated.length < LARGE_LIBRARY) {
+        while (items.length < LARGE_LIBRARY) {
           for (let i = 0; i < SLICE; i++) {
             const next = source.next();
             if (next.done) break;
-            generated.push(next.value);
+            items.push(next.value);
           }
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
-        await seedDemo(generated);
       }
+      await awaitSeedGate();
+      // One transaction: a failure leaves zero demo items behind.
+      await seedDemo(items, import.meta.env.MODE !== 'production' ? seedFailureProbe : undefined);
+      forceFocus.current = true;
+      setPhase('settling');
+      notify('Sample library loaded');
+    } catch {
+      setSeedError(true);
+      setPhase('idle');
     } finally {
-      setSeeding(false);
+      seedingRef.current = false;
     }
   }
 
-  let statusText = total === undefined ? '' : countLabel(total, 'browse');
-  if (building) statusText = 'Getting search ready…';
-  else if (searching && search.response) statusText = countLabel(search.response.total, 'search', query.trim());
+  let statusText = '';
+  if (view === 'seeding') statusText = `Adding ${formatCount(seedSize)} sample items`;
+  else if (view === 'list' || view === 'error') {
+    if (total !== undefined && total > 0) {
+      if (building) statusText = 'Getting search ready…';
+      else if (searching && search.response) statusText = countLabel(search.response.total, 'search', query.trim());
+      else statusText = countLabel(total, 'browse');
+    }
+  }
+
+  function clearAndFocus() {
+    changeQuery('');
+    inputRef.current?.focus();
+  }
 
   return (
     <div className="@container min-h-svh">
-      <Header />
+      <Header>
+        <DemoSwitch
+          disabled={seeding}
+          onTurnOn={() => void load('standard')}
+          onRemoved={() => {
+            setSeedError(false);
+            changeQuery('');
+          }}
+          onFailure={() => setDbFailed(true)}
+        />
+      </Header>
       <main className="mx-auto max-w-3xl px-6 @max-narrow:px-4">
-        {total === 0 && (
-          <div className="flex flex-col items-start gap-2 pt-6">
-            <Button onClick={() => void load('standard')} disabled={seeding}>
-              Load sample library
-            </Button>
-            <Button variant="ghost" onClick={() => void load('large')} disabled={seeding}>
-              Load 10,000 items to test speed
-            </Button>
-          </div>
+        {/* 24 + 48 + 36 + 8 = 116px: the scroll padding the list uses so a selected row clears it. */}
+        <div className="sticky top-0 z-10 bg-background pt-6 pb-2">
+          <SearchField
+            ref={inputRef}
+            value={query}
+            onValueChange={changeQuery}
+            onClear={clearAndFocus}
+            onKeyDown={onFieldKeyDown}
+            listId={LIST_ID}
+            activeDescendant={view === 'list' && ids.length > 0 ? optionId(LIST_ID, selected) : undefined}
+            expanded={view === 'list' && ids.length > 0}
+            placeholder={placeholder}
+            disabled={fieldDisabled}
+          />
+          <StatusLine text={statusText} />
+        </div>
+        {(view === 'pending' || view === 'seeding') && <SkeletonRows />}
+        {view === 'first-run' && (
+          <StateMessage kind="first-run" sampleCount={STANDARD_LIBRARY} failed={seedError} onLoad={(size) => void load(size)} />
         )}
-        {total !== undefined && total > 0 && (
-          <>
-            {/* 24 + 48 + 36 + 8 = 116px: the scroll padding the list uses so a selected row clears it. */}
-            <div className="sticky top-0 z-10 bg-background pt-6 pb-2">
-              <SearchField
-                ref={inputRef}
-                value={query}
-                onValueChange={changeQuery}
-                onClear={() => {
-                  changeQuery('');
-                  inputRef.current?.focus();
-                }}
-                onKeyDown={onFieldKeyDown}
-                listId={LIST_ID}
-                activeDescendant={ids.length > 0 ? optionId(LIST_ID, selected) : undefined}
-                expanded={ids.length > 0}
-              />
-              <StatusLine text={statusText} />
-            </div>
-            <ResultList ref={listRef} ids={ids} terms={terms} selectedIndex={selected} listId={LIST_ID} />
-          </>
+        {view === 'no-match' && <StateMessage kind="no-match" query={query.trim()} onClear={clearAndFocus} />}
+        {view === 'error' && <StateMessage kind="error" />}
+        {view === 'list' && (
+          <ResultList ref={listRef} ids={ids} terms={terms} selectedIndex={selected} listId={LIST_ID} />
         )}
       </main>
     </div>

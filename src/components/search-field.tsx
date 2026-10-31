@@ -69,7 +69,8 @@ export function SearchField({
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={activeDescendant}
-        className="text-base md:text-base"
+        // The group already dims a disabled field to 60%; the input must not dim it a second time.
+        className="text-base disabled:opacity-100 md:text-base"
       />
       <InputGroupAddon align="inline-end">
         {value === '' ? (

@@ -25,7 +25,8 @@ export function strokeFor(px: number): number {
 
 export interface PickaxeMarkProps {
   size?: PickaxeSize;
-  variant?: 'static';
+  /** Motion variants are added in the motion task; every variant is drawn at rest until then. */
+  variant?: 'static' | 'loop' | 'strike' | 'strike-spark';
   className?: string;
 }
 

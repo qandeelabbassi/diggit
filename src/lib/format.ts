@@ -1,6 +1,11 @@
 const plural = new Intl.PluralRules('en');
 const number = new Intl.NumberFormat('en');
 
+/** A count with thousands separators: `40`, `10,000`. */
+export function formatCount(n: number): string {
+  return number.format(n);
+}
+
 const ECHO_LIMIT = 60;
 
 /** A query echoed in the status line or a heading: cut to 60 characters with a trailing `…`. */

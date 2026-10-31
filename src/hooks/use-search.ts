@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getSeq } from '@/db/items';
+import { searchShouldFail } from '@/lib/test-hooks';
 import { bgMsg, searchMsg, type SearchResponse } from '@/messaging/protocol';
 
 export type SearchStatus = 'idle' | 'building' | 'ready' | 'error';
@@ -24,6 +25,7 @@ function ensureOnce(): Promise<unknown> {
 let nextQueryId = 0;
 
 async function runQuery(query: string): Promise<SearchResponse> {
+  if (import.meta.env.MODE !== 'production' && searchShouldFail()) throw new Error('Injected search failure (test hook)');
   await ensureOnce();
   const queryId = ++nextQueryId;
   try {
