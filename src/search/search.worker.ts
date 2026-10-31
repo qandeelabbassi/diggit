@@ -13,12 +13,13 @@ const engine = new KeywordEngine();
 const indexed = new Set<string>();
 let indexedSeq = 0;
 let ready = false;
+let failed = false; // the most recent reconcile failed (cleared by the next success)
 
 // reconcile() calls are serialized on one chain: overlapping runs would compute the same
 // "fresh" ids and double-add them (the engine's has() guard is the second line of defence).
 let chain: Promise<void> = Promise.resolve();
 function reconcile(): Promise<void> {
-  chain = chain.then(async () => {
+  const run = chain.then(async () => {
     const seq = (await db.meta.get('seq'))?.value ?? 0;
     const keys = (await db.items.toCollection().primaryKeys()) as string[];
     const keySet = new Set(keys);
@@ -35,7 +36,26 @@ function reconcile(): Promise<void> {
     }
     indexedSeq = seq;
   });
-  return chain;
+  // A failed run must not poison the chain: later runs still execute once the fault clears.
+  chain = run.catch(() => undefined);
+  return run; // callers still see the failure
+}
+
+function reportFailure(error: unknown): void {
+  failed = true;
+  scope.postMessage({ kind: 'failed', error: String(error) });
+}
+
+function markReady(): void {
+  failed = false;
+  if (ready) return;
+  ready = true;
+  scope.postMessage({ kind: 'ready' });
+}
+
+/** Reconcile and report: success flips the worker to ready (also recovering from a failed boot). */
+function reconcileAndReport(): void {
+  reconcile().then(markReady, reportFailure);
 }
 
 // Test seam (only ever sent by non-production builds): while held, change signals are queued
@@ -44,7 +64,7 @@ let held = false;
 let queued = false;
 function requestReconcile(): void {
   if (held) queued = true;
-  else void reconcile();
+  else reconcileAndReport();
 }
 
 interface Request {
@@ -61,19 +81,21 @@ scope.onmessage = (event) => {
     const { ids, terms } = engine.search(msg.query ?? '');
     scope.postMessage({ rid: msg.rid, queryId: msg.queryId, seq: indexedSeq, total: ids.length, ids, terms });
   } else if (msg.kind === 'status') {
-    scope.postMessage({ rid: msg.rid, ready, indexed: engine.size(), seq: indexedSeq });
+    scope.postMessage({ rid: msg.rid, ready, failed, indexed: engine.size(), seq: indexedSeq });
   } else if (msg.kind === 'hold') {
     held = msg.hold === true;
     if (!held && queued) {
       queued = false;
-      void reconcile();
+      reconcileAndReport();
     }
     scope.postMessage({ rid: msg.rid, held });
   }
 };
 
-void reconcile().then(() => {
-  ready = true;
-  scope.postMessage({ kind: 'ready' });
-  liveQuery(() => db.meta.get('seq')).subscribe({ next: requestReconcile });
-});
+// The live-query subscription is created whether or not the first reconcile succeeds, so a
+// transient boot failure heals on the next change signal.
+reconcile()
+  .then(markReady, reportFailure)
+  .finally(() => {
+    liveQuery(() => db.meta.get('seq')).subscribe({ next: requestReconcile, error: reportFailure });
+  });

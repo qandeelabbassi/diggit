@@ -51,6 +51,7 @@ export function useSearch(query: string): UseSearch {
   const [indexSeq, setIndexSeq] = useState<number | null>(null);
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  const [indexFailed, setIndexFailed] = useState(false);
   const latest = useRef(0);
   const trimmed = query.trim();
 
@@ -63,7 +64,10 @@ export function useSearch(query: string): UseSearch {
       try {
         await ensureOnce();
         const status = await searchMsg.sendMessage('search.status');
-        if (!cancelled && status.seq >= pageSeq) setIndexSeq(status.seq);
+        if (cancelled) return;
+        if (status.seq >= pageSeq) setIndexSeq(status.seq);
+        else if (status.failed) setIndexFailed(true); // the index cannot catch up: report it
+        else setIndexFailed(false);
       } catch {
         // The offscreen document is still starting: the next tick tries again.
       }
@@ -96,7 +100,7 @@ export function useSearch(query: string): UseSearch {
   }, [query, trimmed, behind]);
 
   let status: SearchStatus;
-  if (failed) status = 'error';
+  if (failed || (behind && indexFailed)) status = 'error';
   else if (behind) status = 'building';
   else if (trimmed === '') status = 'idle';
   else status = response === null ? 'building' : 'ready';

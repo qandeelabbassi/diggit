@@ -17,7 +17,7 @@ export interface SearchResponse {
 /** Handled by the offscreen document only (message types are disjoint per context). */
 export interface SearchProtocol {
   'search.query'(data: { queryId: number; query: string }): SearchResponse;
-  'search.status'(): { ready: boolean; indexed: number; seq: number };
+  'search.status'(): { ready: boolean; indexed: number; seq: number; failed: boolean };
   /** Non-production builds only: hold or release index reconciliation (deterministic index-lag tests). */
   'search.debug'(data: { hold: boolean }): { held: boolean };
 }
