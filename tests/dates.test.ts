@@ -24,11 +24,19 @@ describe('rel', () => {
     expect(rel(ago(6), NOW)).toBe('6 days ago');
   });
 
-  it('rounds weeks from 7 days, exactly as the sketch does', () => {
-    expect(rel(ago(7), NOW)).toBe('1 weeks ago');
-    expect(rel(ago(10), NOW)).toBe('1 weeks ago');
+  it('rounds weeks from 7 days and uses the singular for one week', () => {
+    expect(rel(ago(7), NOW)).toBe('1 week ago');
+    expect(rel(ago(10), NOW)).toBe('1 week ago');
     expect(rel(ago(11), NOW)).toBe('2 weeks ago');
     expect(rel(ago(59), NOW)).toBe('8 weeks ago');
+  });
+
+  it('counts whole elapsed days, not rounded ones', () => {
+    const HOUR = DAY / 24;
+    expect(rel(NOW - 13 * HOUR, NOW)).toBe('today');
+    expect(rel(NOW - 36 * HOUR, NOW)).toBe('yesterday');
+    expect(rel(NOW - 47 * HOUR, NOW)).toBe('yesterday');
+    expect(rel(NOW - 49 * HOUR, NOW)).toBe('2 days ago');
   });
 
   it('switches to month and year at 60 days', () => {

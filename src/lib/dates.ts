@@ -6,14 +6,17 @@ const longDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: '
 
 /**
  * Relative date per the UI-SPEC Date rule (the sketch's `rel()`): whole days since the item date,
- * `today`, `yesterday`, `N days ago` (2-6), `N weeks ago` (7-59, rounded), otherwise `Mon YYYY`.
+ * `today`, `yesterday`, `N days ago` (2-6), `N week(s) ago` (7-59, rounded; `1 week ago` singular), otherwise `Mon YYYY`.
  */
 export function rel(sortDate: number, now: number): string {
-  const days = Math.round((now - sortDate) / DAY_MS);
+  const days = Math.floor((now - sortDate) / DAY_MS);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < 7) return `${days} days ago`;
-  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  if (days < 60) {
+    const weeks = Math.round(days / 7);
+    return `${weeks} ${weeks === 1 ? 'week' : 'weeks'} ago`;
+  }
   return monthYear.format(sortDate);
 }
 
