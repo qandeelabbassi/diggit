@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch 004: Pickaxe mark and motion</title>
+<link rel="stylesheet" href="../themes/default.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { padding-top: 44px; background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  #variant-nav { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9998; display: flex; gap: 6px; align-items: center; padding: 0 12px; background: #1d1d22; font: 13px system-ui, sans-serif; overflow-x: auto; }
+  .variant-tab { border: 0; background: transparent; color: #b9b9c2; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+  .variant-tab:hover { background: #2c2c33; color: #fff; }
+  .variant-tab.active { background: #fff; color: #111; }
+  #variant-nav .right { margin-left: auto; display: flex; gap: 6px; }
+
+  header { height: 64px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding: 0 24px; }
+  .brand { font-weight: 600; font-size: 16px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+  .label { font-size: 12px; color: var(--muted-foreground); margin: 0 0 12px; }
+  .marks { display: flex; gap: 32px; align-items: end; flex-wrap: wrap; margin-bottom: 40px; }
+  .marks figure { margin: 0; display: grid; justify-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+  .tile { display: grid; place-items: center; border-radius: 22%; background: var(--primary); color: var(--primary-foreground); }
+
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 40px 24px 24px; text-align: center; position: relative; min-height: 300px; }
+  .panel h2 { font-size: 16px; font-weight: 600; margin: 16px 0 8px; }
+  .panel p { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); margin: 0 auto 16px; max-width: 34ch; }
+  .panel .tag { position: absolute; top: 12px; left: 12px; font-size: 12px; color: var(--muted-foreground); }
+  .panel .replay { position: absolute; top: 8px; right: 8px; border: 1px solid var(--border); background: transparent; border-radius: 6px; font-size: 12px; padding: 2px 8px; color: var(--muted-foreground); }
+  .panel .replay:hover { background: var(--muted); }
+  .btn-primary { background: var(--primary); color: var(--primary-foreground); border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .fine { font-size: 12px !important; margin-top: 12px !important; }
+  .art { display: inline-block; color: var(--muted-foreground); }
+  .art.accent { color: var(--primary); }
+
+  /* Motion. The axe group pivots at the end of the handle (set per mark). */
+  .axe { transform-box: view-box; }
+  .loop .axe { animation: swing 1s cubic-bezier(.55, 0, .7, .2) infinite; }
+  .once .axe { animation: strike .8s cubic-bezier(.55, 0, .7, .2) 1 both; }
+  @keyframes swing { 0% { transform: rotate(-40deg); } 50% { transform: rotate(4deg); } 58% { transform: rotate(0deg); } 100% { transform: rotate(-40deg); } }
+  @keyframes strike { 0% { transform: rotate(0deg); } 45% { transform: rotate(-40deg); } 80% { transform: rotate(4deg); } 100% { transform: rotate(0deg); } }
+  .chip { opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .loop .chip { animation: chip 1s ease-out infinite; }
+  .once.spark .chip { animation: chip-once .8s ease-out 1 both; }
+  .chip:nth-of-type(2) { --dx: 3px; --dy: -4px; } .chip:nth-of-type(3) { --dx: 5px; --dy: 0px; } .chip:nth-of-type(1) { --dx: 0px; --dy: -5px; }
+  @keyframes chip { 0%, 49% { opacity: 0; transform: translate(0, 0) scale(.6); } 52% { opacity: 1; } 80%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); } }
+  @keyframes chip-once { 0%, 78% { opacity: 0; transform: translate(0, 0) scale(.6); } 82% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); } }
+  .ground { stroke: currentColor; opacity: .35; }
+  @media (prefers-reduced-motion: reduce) { .axe, .chip { animation: none !important; } .chip { opacity: 0; } }
+  body.nomotion .axe, body.nomotion .chip { animation: none !important; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<nav id="variant-nav" aria-label="Sketch variants">
+  <button class="variant-tab active" data-v="a">A: Line pickaxe</button>
+  <button class="variant-tab" data-v="b">B: Solid pickaxe tile</button>
+  <button class="variant-tab" data-v="c">C: Pickaxe and spark ★ Selected</button>
+  <span class="right"><button class="variant-tab" id="theme">Dark</button><button class="variant-tab" id="motion">Reduce motion: off</button></span>
+</nav>
+
+<header><span id="logo"></span><span class="brand">Diggit</span></header>
+
+<div class="wrap">
+  <p class="label">Mark at the sizes it will be used: browser tab, toolbar, header, store listing</p>
+  <div class="marks" id="marks"></div>
+
+  <p class="label">The mark in each state (use Replay to see the motion again)</p>
+  <div class="states">
+    <div class="panel" id="p-empty"><span class="tag">First run</span><button class="replay" data-r="empty">Replay</button><div class="slot"></div><h2>Nothing saved here yet</h2><p>Try Diggit with a sample library of posts, threads and videos from X, Reddit, YouTube and LinkedIn.</p><button class="btn-primary">Load sample library</button></div>
+    <div class="panel" id="p-loading"><span class="tag">Loading</span><div class="slot"></div><h2>Adding 40 sample items</h2><p>This takes a second. Keyword search works as soon as it finishes.</p></div>
+    <div class="panel" id="p-nomatch"><span class="tag">No match</span><button class="replay" data-r="nomatch">Replay</button><div class="slot"></div><h2>Nothing matches “invoice template”</h2><p>Try fewer words, or a word you remember from the post itself.</p><button class="btn-ghost">Clear search</button></div>
+  </div>
+</div>
+
+<script>
+/* Each mark: viewBox, pivot (handle end), the axe drawing, and where chips fly from (strike point). */
+/* One pickaxe drawing for every variant: a thin solid blade (tapered crescent, pointed at both ends,
+   at right angles to the handle) on a straight line handle. Variants differ in presentation only. */
+const BLADE = 'M8.6 2.6Q19.4 4.6 21.4 15.4Q17.3 6.7 8.6 2.6Z';
+const HANDLE = 'M4.2 19.8 15.6 8.4';
+const PICK = (w) => `<path d="${BLADE}" fill="currentColor"/><path d="${HANDLE}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round"/><circle cx="15.9" cy="8.1" r="${w * .75}" fill="currentColor"/>`;
+const MARKS = {
+  a: { vb: 24, pivot: '4.2px 19.8px', hit: [21.2, 15.6] },
+  b: { vb: 24, pivot: '4.2px 19.8px', hit: [21.2, 15.6] },
+  c: { vb: 24, pivot: '4.2px 19.8px', hit: [21.2, 15.6], spark: true },
+};
+
+function svg(k, size, opts = {}) {
+  const m = MARKS[k];
+  const chips = (opts.chips || m.spark) ? [0, 1, 2].map(() => `<circle class="chip" cx="${m.hit[0]}" cy="${m.hit[1]}" r="${size > 40 ? .9 : 1.1}" fill="currentColor" stroke="none"/>`).join('') : '';
+  const ground = opts.ground ? `<line class="ground" x1="${m.hit[0] - 7}" y1="${m.hit[1] + 1.4}" x2="${m.hit[0] + 2.5}" y2="${m.hit[1] + 1.4}" stroke-width="1"/>` : '';
+  const w = size <= 20 ? 2.4 : size <= 32 ? 2 : 1.6;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${m.vb} ${m.vb}" aria-hidden="true" overflow="visible">${ground}<g class="axe" style="transform-origin:${m.pivot}">${PICK(w)}</g>${chips}</svg>`;
+}
+
+let V = 'a';
+function render() {
+  document.getElementById('logo').innerHTML = V === 'b' ? `<span class="tile" style="width:28px;height:28px">${svg(V, 18)}</span>` : `<span class="art accent">${svg(V, 22)}</span>`;
+  document.getElementById('marks').innerHTML = [16, 32, 48, 128].map(s =>
+    `<figure>${V === 'b' ? `<span class="tile" style="width:${s}px;height:${s}px">${svg(V, Math.round(s * .64))}</span>` : `<span class="art accent">${svg(V, s)}</span>`}<figcaption>${s}px</figcaption></figure>`).join('');
+  play('empty'); play('nomatch');
+  document.querySelector('#p-loading .slot').innerHTML = `<span class="art accent loop">${svg(V, 64, { chips: true, ground: true })}</span>`;
+}
+function play(which) {
+  const slot = document.querySelector(`#p-${which} .slot`);
+  const cls = which === 'nomatch' ? 'once spark' : 'once';
+  slot.innerHTML = `<span class="art ${which === 'empty' ? 'accent' : ''} ${cls}">${svg(V, 56, { chips: which === 'nomatch', ground: true })}</span>`;
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.v) { V = t.dataset.v; document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('active', b === t)); render(); }
+  if (t.dataset.r) play(t.dataset.r);
+  if (t.id === 'theme') { const d = document.documentElement.dataset.theme === 'dark'; document.documentElement.dataset.theme = d ? 'light' : 'dark'; t.textContent = d ? 'Dark' : 'Light'; }
+  if (t.id === 'motion') { const on = document.body.classList.toggle('nomotion'); t.textContent = `Reduce motion: ${on ? 'on' : 'off'}`; }
+});
+render();
+</script>
+</body>
+</html>

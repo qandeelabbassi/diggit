@@ -21,3 +21,4 @@ Diggit is a fast power tool, not a feed. The full page is built around one searc
 | 001 | full-page-direction | What overall look should Diggit's full page have? | A+ (shadcn baseline with thumbnails) | layout, palette, typography, search |
 | 002 | result-row-density | How dense should a result row be? | B (Standard, 128px: title + 2-line snippet, 112x63 thumbnail) | rows, density |
 | 003 | empty-and-first-run | What do you see before there's any data? | A (Centred message: heading, one sentence, Load sample library button, fine print) | states, onboarding |
+| 004 | pickaxe-mark-and-motion | Which pickaxe mark is the logo, and how does it move in states? | C (thin solid blade pickaxe with strike spark; swing loop on loading, single strike on first run and no match) | brand, logo, motion |
