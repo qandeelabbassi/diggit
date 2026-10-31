@@ -42,6 +42,11 @@ Out of this phase: semantic search (Phase 3), palette/overlay (Phase 4), other c
 ### UI Lint Decision (user, 2026-11-01, during UI-SPEC review)
 - The generated shadcn `sheet.tsx` and `alert-dialog.tsx` overlays keep `bg-black/10`; a two-file ESLint override exempts exactly those files from the black/white colour ban (the user chose this over swapping in a token scrim).
 
+### Post-Research Decisions (user, 2026-11-01)
+- Reddit account switch: keep the previous account's items and add the new account's saves (accumulate); the Platforms sheet shows the current username.
+- `platform_blocked` raises the header attention icon too (it can last hours), in addition to the sheet. This amends the UI-SPEC rule that auto-retried errors stay sheet-only.
+- If the early live-account spike finds that neither the service-worker fetch nor the in-tab fetch can read Reddit saves, do not stop the phase: finish the shared sync engine, connector, UI and tests against the fake Reddit server and recorded fixtures, record the live transport as an open issue, and fix it later.
+
 ### Claude's Discretion
 - Dexie schema additions (e.g. `syncState`, per-item `lastSeenAt`/`stillListed`/`nsfw`/`savedOrder`) and the version upgrade, connector/transport/registry file layout, message names, exact alarm names, and lease duration — within the decisions above.
 
