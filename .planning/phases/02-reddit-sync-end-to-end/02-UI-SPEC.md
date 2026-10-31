@@ -26,13 +26,13 @@ sketch_sources: ["001-full-page-direction", "002-result-row-density", "003-empty
 | Phase 1 rule | Phase 2 change | Why |
 |--------------|----------------|-----|
 | Motion budget: only empty, loading and no-match states animate | Also animates: the header pickaxe `loop` while ANY platform syncs, and a 16px `loop` pickaxe in a syncing platform row. Still no spinner anywhere, no progress bar, nothing else moves | Syncing is a loading state; the pickaxe is the product's one loading motif [S004]. `prefers-reduced-motion` still turns it off (mark shown at rest) |
-| Destructive colour: error Alert only, no destructive button | Also: the error icon in sync-error rows and the header attention icon (`TriangleAlert`), and ONE destructive button: the dialog confirm `Disconnect and delete`, shown only while the delete checkbox is ticked | The first real destructive action in the product; the colour appears only when data will actually be lost |
-| Accent (`primary`) reserved list | Adds: (6) the single primary-action button in a platform row (`Connect`, or the error action such as `Log in to Reddit`; never two per row), (7) the looping pickaxe in a syncing row. Nothing else | Keeps one accent anchor per row |
+| Destructive colour: error Alert only, no destructive button | Also: the error icon in sync-error rows and the header attention icon (`TriangleAlert`), and ONE destructive button: the dialog confirm `Disconnect Reddit and delete items`, shown only while the delete checkbox is ticked | The first real destructive action in the product; the colour appears only when data will actually be lost |
+| Accent (`primary`) reserved list | Adds: (6) the single primary-action button in a platform row (`Connect Reddit`, or the error action such as `Log in to Reddit`; never two per row), (7) the looping pickaxe in a syncing row. Nothing else | Keeps one accent anchor per row |
 | Header: wordmark left, `Demo library` + theme right | Header children order becomes `Platforms` group, `Demo library`, theme. `busy` (pickaxe swing) is also true while any platform syncs | CONTEXT: Platforms button in the existing header |
 | First run offers only sample library | Adds an outline button `Connect a platform` that opens the Platforms sheet | A user with real saves needs a path from the empty screen; Phase 7 will replace this with onboarding [default] |
 | Status line: `{n} saved items, newest first` / `{n} results for “{query}”` | While the first import of a platform is still running, ` · Still importing from {Platform}` is appended | Results may be incomplete; say so honestly [default] |
 | Result row: title is always the post title | Saved Reddit comments show their parent post's title with a muted `Comment on ` prefix | A comment must not look like a post [default] |
-| Generated `sheet.tsx` / `alert-dialog.tsx` carry `bg-black/10` on the overlay, which the colour lint rejects | Narrow lint exemption for exactly those two files (see Enforcement) | Same reasoning as the 2026-10-31 amendment: generated primitives are never hand-edited |
+| Generated `sheet.tsx` / `alert-dialog.tsx` (user-approved exemption) carry `bg-black/10` on the overlay, which the colour lint rejects | Narrow lint exemption for exactly those two files (see Enforcement) | Same reasoning as the 2026-10-31 amendment: generated primitives are never hand-edited |
 | Search placeholder states | Adds `Importing from Reddit…` (disabled) for an empty library whose first import is running | Never flash `Nothing saved here yet` while the first page is loading |
 
 ---
@@ -44,7 +44,7 @@ sketch_sources: ["001-full-page-direction", "002-result-row-density", "003-empty
 | Tool | shadcn (CLI 4.22.1, already initialized: `components.json` present, style `base-nova`, base `base`) |
 | Preset | none (preset code `b0`, baseColor neutral, as reported by `npx shadcn info`); Phase 1 token overrides in `src/assets/style.css` stay |
 | Component library | base (`@base-ui/react` 1.9.0); custom triggers use `render`, not `asChild` |
-| Icon library | lucide-react, individual imports. New icons this phase: `Plug` (Platforms), `RefreshCw` (Sync now, Sync all), `TriangleAlert` (attention and error). No icon on `Connect`, `Log in to Reddit` or `Disconnect`. No Reddit/X/YouTube/LinkedIn logos anywhere (Phase 1 rule); platform rows are text only |
+| Icon library | lucide-react, individual imports. New icons this phase: `Plug` (Platforms), `RefreshCw` (Sync now, Sync all), `TriangleAlert` (attention and error). No icon on `Connect Reddit`, `Log in to Reddit` or `Disconnect Reddit`. No Reddit/X/YouTube/LinkedIn logos anywhere (Phase 1 rule); platform rows are text only |
 | Font | Inter Variable, bundled (unchanged) |
 
 ---
@@ -63,7 +63,7 @@ Registry-side evidence for the components to be added (not yet installed): on 20
 | alert-dialog | `@/components/ui/alert-dialog` | Disconnect confirmation | add |
 | checkbox | `@/components/ui/checkbox` | `Also delete Reddit's {n} items from Diggit` (unchecked by default) | add |
 | item | `@/components/ui/item` | One platform row: `Item variant="outline"` with `ItemContent`, `ItemTitle`, `ItemDescription`, `ItemActions`. Pulls in `separator` | add (with `separator`) |
-| button | `@/components/ui/button` | `Platforms`, `Connect`, `Sync now`, `Sync all`, `Disconnect`, error actions, dialog buttons. Use default size (`h-8`, 14px). Do NOT use `size="sm"` or `size="xs"` unless the kitchen sink shows they resolve to 12 or 14px (Phase 1 open item 13) | installed |
+| button | `@/components/ui/button` | `Platforms`, `Connect Reddit`, `Sync now`, `Sync all`, `Disconnect Reddit`, error actions, dialog buttons. Use default size (`h-8`, 14px). Do NOT use `size="sm"` or `size="xs"` unless the kitchen sink shows they resolve to 12 or 14px (Phase 1 open item 13) | installed |
 | badge | `@/components/ui/badge` | `Coming soon` pill (`variant="outline"`) | installed |
 | alert | `@/components/ui/alert` | Not used in the sheet; stays for Phase 1 errors | installed |
 | tooltip | `@/components/ui/tooltip` | Header button hint, full time on `Synced …`, name on icon-only narrow button | installed |
@@ -89,7 +89,7 @@ Unchanged from Phase 1 (4 / 8 / 16 / 24 / 32 / 48 / 64, all multiples of 4). New
 | md | 16px | `4` | `Item` padding and gap (its default size), gap between platform rows, sheet header/body padding (`SheetHeader` default `p-4`), header group gap |
 | lg | 24px | `6` | Not used in the sheet (it stays on the 16px rhythm); dialog content gap uses the shadcn default |
 
-Exceptions: sheet width is `max-w-md` (448px, a Tailwind scale token) from the `sm` viewport up and full-width-minus-gutter below it (the generated `w-3/4` stays). The generated `SheetContent` sets `data-[side=right]:sm:max-w-sm`; override with the same variant string (`data-[side=right]:sm:max-w-md`) in the `className` so tailwind-merge replaces it (executor verifies on the kitchen sink). `Item size="sm"` is not used: its 12px / 10px paddings are off the 4px grid. No arbitrary spacing values.
+Exceptions: sheet width is `max-w-md` (448px, a Tailwind scale token) from the `sm` viewport up and full-width-minus-gutter below it (the generated `w-3/4` stays). The generated `SheetContent` sets `data-[side=right]:sm:max-w-sm`; override with the same variant string (`data-[side=right]:sm:max-w-md`) in the `className` so tailwind-merge replaces it (executor verifies on the kitchen sink). Inherited from Phase 1, not new: `<mark>` highlights use `px-px` (1px), a deliberate exception so the tint hugs the glyphs without shifting text layout; it is not a layout spacing value and no new 1px or 2px value is introduced in Phase 2. `Item size="sm"` is not used: its 12px / 10px paddings are off the 4px grid. No arbitrary spacing values.
 
 ---
 
@@ -121,7 +121,7 @@ No new tokens. Phase 1 tokens apply in light and dark.
 | Dominant 60% (`background`, `foreground`) | Page, header, status sentence text |
 | Secondary 30% (`card`, `muted`, `popover`, `border`) | Sheet surface (`popover`), `Item variant="outline"` border, dialog surface, `Coming soon` pill border |
 | Accent 10% (`primary`) | Reserved list in "Changes to the Phase 1 Contract", plus Phase 1 list 1 to 5 |
-| Destructive | Error icon, header attention icon, `Disconnect and delete` (see changes table) |
+| Destructive | Error icon, header attention icon, `Disconnect Reddit and delete items` (see changes table) |
 | Scrim | Sheet and dialog overlays use the generated `bg-black/10`; see Enforcement for the lint exemption |
 
 Rules: error sentences render in `foreground`, with only the leading icon in `text-destructive` (quieter, and keeps AA without relying on red text). Contrast: `#dc2626` on `#ffffff` is 4.8:1 and `#ff6467` on the dark `popover` `#171717` is above 6:1, both over the 3:1 needed for the icon. `Coming soon` pills use the Badge outline variant, `foreground` text, no opacity dimming. Disabled buttons (`Sync now` during back-off) are exempt from contrast rules, but the sentence beside them explains why, so colour is never the only signal.
@@ -152,22 +152,22 @@ All strings are final unless tagged `[default]`. Curly quotes and the single-cha
 
 ### Reddit row: status sentence, fine print and actions
 
-Each row shows: `ItemTitle` (`Reddit`), one status sentence (Body), optional fine print (Meta), then an actions row (`flex flex-wrap gap-2`). Aria labels disambiguate repeated buttons (`Connect Reddit`, `Sync Reddit now`, `Disconnect Reddit`); each visible label is contained in its accessible name.
+Each row shows: `ItemTitle` (`Reddit`), one status sentence (Body), optional fine print (Meta), then an actions row (`flex flex-wrap gap-2`). Visible labels name the platform (`Connect Reddit`, `Disconnect Reddit`); the `Sync now` button keeps `aria-label="Sync Reddit now"` so repeated rows stay distinct, and its visible label is contained in that name.
 
 | State | Status sentence | Fine print | Actions |
 |-------|-----------------|------------|---------|
-| Not connected | `Not connected` | `Diggit will ask Chrome for access to reddit.com. It only reads your saved posts and comments, using the Reddit login you already have.` | `Connect` (primary) |
-| Connecting (permission prompt open) | `Waiting for Chrome…` | none | `Connect` disabled, label `Connecting…` |
-| Permission declined | `Diggit needs access to reddit.com to read your saves. Nothing was connected.` (muted, no icon; clears when the sheet closes or on the next Connect) | none | `Connect` (primary) |
-| Syncing, 0 items so far | `Syncing…` | `The first import can take a few minutes. You can keep searching while it runs.` (first import only) | `Sync now` disabled, label `Syncing…`; `Disconnect` (ghost) |
+| Not connected | `Not connected` | `Diggit will ask Chrome for access to reddit.com. It only reads your saved posts and comments, using the Reddit login you already have.` | `Connect Reddit` (primary) |
+| Connecting (permission prompt open) | `Waiting for Chrome…` | none | `Connect Reddit` disabled, label `Connecting…` |
+| Permission declined | `Diggit needs access to reddit.com to read your saves. Nothing was connected.` (muted, no icon; clears when the sheet closes or on the next Connect) | none | `Connect Reddit` (primary) |
+| Syncing, 0 items so far | `Syncing…` | `The first import can take a few minutes. You can keep searching while it runs.` (first import only) | `Sync now` disabled, label `Syncing…`; `Disconnect Reddit` (ghost) |
 | Syncing | `Syncing… {n} items` (`Syncing… 1 item`) | same first-import fine print while the first import runs | same |
-| Synced | `Synced {when} · {n} items` e.g. `Synced 5 min ago · 412 items` | If the last full import hit Reddit's cap: `Reddit only lists your most recent 1,000 saves. Diggit keeps everything it has seen, even after Reddit stops listing it.` | `Sync now` (outline), `Disconnect` (ghost) |
-| Error: `auth_required` | `You're logged out of Reddit. Log in, then choose Sync now.` (leading `TriangleAlert`) | `Items already imported are still searchable.` | `Log in to Reddit` (primary; opens `https://www.reddit.com/login` in a new tab), `Sync now` (outline), `Disconnect` (ghost) |
-| Error: `rate_limited` | `Reddit asked Diggit to slow down. Retrying at {time}.` (leading `TriangleAlert`) | none | `Sync now` disabled until `{time}`, `Disconnect` (ghost) |
-| Error: `schema_changed` | `Diggit needs an update for Reddit. Your saved items are safe and nothing was removed.` (leading `TriangleAlert`) | `Reddit changed how it sends your saves, so Diggit paused syncing it.` | `Check for updates` (primary), `Sync now` (outline), `Disconnect` (ghost) |
-| Error: `network` | `Diggit couldn't reach Reddit. Check your internet connection. It will try again at {time}.` (leading `TriangleAlert`) | none | `Sync now` (outline), `Disconnect` (ghost) |
-| Error: `platform_blocked` | `Reddit is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at {time}.` (leading `TriangleAlert`) | none | `Sync now` disabled until `{time}`, `Disconnect` (ghost) |
-| Error: `unknown` | `Something went wrong while syncing Reddit. Your saved items are safe.` (leading `TriangleAlert`) | none | `Sync now` (outline) labelled `Try again`, `Disconnect` (ghost) |
+| Synced | `Synced {when} · {n} items` e.g. `Synced 5 min ago · 412 items` | If the last full import hit Reddit's cap: `Reddit only lists your most recent 1,000 saves. Diggit keeps everything it has seen, even after Reddit stops listing it.` | `Sync now` (outline), `Disconnect Reddit` (ghost) |
+| Error: `auth_required` | `You're logged out of Reddit. Log in, then choose Sync now.` (leading `TriangleAlert`) | `Items already imported are still searchable.` | `Log in to Reddit` (primary; opens `https://www.reddit.com/login` in a new tab), `Sync now` (outline), `Disconnect Reddit` (ghost) |
+| Error: `rate_limited` | `Reddit asked Diggit to slow down. Retrying at {time}.` (leading `TriangleAlert`) | none | `Sync now` disabled until `{time}`, `Disconnect Reddit` (ghost) |
+| Error: `schema_changed` | `Diggit needs an update for Reddit. Your saved items are safe and nothing was removed.` (leading `TriangleAlert`) | `Reddit changed how it sends your saves, so Diggit paused syncing it.` | `Check for updates` (primary), `Sync now` (outline), `Disconnect Reddit` (ghost) |
+| Error: `network` | `Diggit couldn't reach Reddit. Check your internet connection. It will try again at {time}.` (leading `TriangleAlert`) | none | `Sync now` (outline), `Disconnect Reddit` (ghost) |
+| Error: `platform_blocked` | `Reddit is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at {time}.` (leading `TriangleAlert`) | none | `Sync now` disabled until `{time}`, `Disconnect Reddit` (ghost) |
+| Error: `unknown` | `Something went wrong while syncing Reddit. Your saved items are safe.` (leading `TriangleAlert`) | none | `Sync now` (outline) labelled `Try syncing again`, `Disconnect Reddit` (ghost) |
 
 Time and relative-time rules [default]:
 - `{time}` is the persisted retry time, local clock via `Intl.DateTimeFormat(undefined, { timeStyle: 'short' })` (`14:05` or `2:05 PM` by the user's locale). Back-off is capped at 1 hour, so no date is ever shown.
@@ -197,9 +197,9 @@ Incremental background syncs are silent (no toast, no header text beyond `Syncin
 | Description | `Diggit will stop syncing Reddit and give back its access to reddit.com. Nothing changes on your Reddit account.` |
 | Checkbox label (unchecked by default) | `Also delete Reddit's {n} items from Diggit` (`Reddit's 1 item`). Omitted when the count is 0 |
 | Helper, shown only while the box is ticked | `This can't be undone. Connecting again re-imports what Reddit still lists, up to your 1,000 most recent saves.` |
-| Cancel | `Cancel` (outline; initial focus) |
-| Confirm, box unticked | `Disconnect` (default variant) |
-| Confirm, box ticked | `Disconnect and delete` (destructive variant) |
+| Dialog dismiss button (replaces a generic Cancel) | `Keep Reddit connected` (outline; initial focus) |
+| Confirm, box unticked | `Disconnect Reddit` (default variant) |
+| Confirm, box ticked | `Disconnect Reddit and delete items` (destructive variant) |
 | If the Reddit row is syncing | Appended sentence in the description: `The current sync will stop.` |
 | Failure to delete or revoke | Toast `Couldn't finish disconnecting Reddit. Try again.`; the dialog closes and the row keeps its previous state |
 
@@ -254,10 +254,10 @@ Sync failures never replace the library or search results: the list, search and 
 
 - `Sheet` is controlled by page state so the first-run button and the header button open the same instance. `SheetContent` right side, header per the generated `SheetHeader` (`p-4`), `Sync all` block at `px-4`, then the row list in `div.flex.flex-col.gap-4.overflow-y-auto.px-4.pb-4` (the sheet is a flex column, so the list scrolls inside while the header stays).
 - Row order: Reddit first, then X, YouTube, LinkedIn (all three `Coming soon`). Rows come from one `PLATFORMS` array so Phase 5 flips `available` per platform.
-- `PlatformRow` for an available platform: `Item variant="outline"` (default size), `ItemContent` holds `ItemTitle` and `ItemDescription` (status sentence; error sentences start with the `TriangleAlert` icon at 16px, `mt-0.5`, `shrink-0`, `text-destructive`, `aria-hidden`), fine print below as Meta, and `ItemActions` carries the buttons. Because actions can be three buttons, place the actions row under the text (`flex-wrap`), not beside it; the `Item` is column-stacked (`flex-col items-start`) for available platforms and a single row (`flex-row`, pill right) for `Coming soon` platforms.
+- `PlatformRow` for an available platform: `Item variant="outline"` (default size), `ItemContent` holds `ItemTitle` and `ItemDescription` (status sentence; error sentences start with the `TriangleAlert` icon at 16px, `mt-1`, `shrink-0`, `text-destructive`, `aria-hidden`), fine print below as Meta, and `ItemActions` carries the buttons. Because actions can be three buttons, place the actions row under the text (`flex-wrap`), not beside it; the `Item` is column-stacked (`flex-col items-start`) for available platforms and a single row (`flex-row`, pill right) for `Coming soon` platforms.
 - A syncing row shows a 16px `PickaxeMark variant="loop"` in `text-primary` at the left of the status sentence (replaces the error icon slot; only one of the two ever shows).
-- Buttons per state are exactly the table in Copywriting. Within a row at most one `default` (primary) button; `Sync now` and `Sync all` use `variant="outline"` with the `RefreshCw` icon at the start; `Disconnect` is `variant="ghost"`; no icon on `Connect`, `Log in to Reddit`, `Check for updates`, `Disconnect`.
-- `Connect` handler runs `chrome.permissions.request` synchronously inside the click (user gesture). Granted: start the import, toast `Reddit connected. Importing your saves.` Declined or dismissed: the `Permission declined` row state; no toast.
+- Buttons per state are exactly the table in Copywriting. Within a row at most one `default` (primary) button; `Sync now` and `Sync all` use `variant="outline"` with the `RefreshCw` icon at the start; `Disconnect Reddit` is `variant="ghost"`; no icon on `Connect Reddit`, `Log in to Reddit`, `Check for updates`, `Disconnect Reddit`.
+- `Connect Reddit` handler runs `chrome.permissions.request` synchronously inside the click (user gesture). Granted: start the import, toast `Reddit connected. Importing your saves.` Declined or dismissed: the `Permission declined` row state; no toast.
 - `Log in to Reddit` opens the login page in a new tab and does not close the sheet. When the Diggit tab regains focus after that, the page triggers one `Sync now` on that platform automatically [default; the button stays for manual retry].
 - `Check for updates` calls `browser.runtime.requestUpdateCheck()` and answers with the matching toast (Copywriting). Disabled for 5 seconds after a click.
 - Live announcements: the list container carries `aria-live="polite"`; status text changes are announced at most once per 500 ms (reuse the `StatusLine` throttle). Counting up during an import is announced at most every 500 ms, never per item.
@@ -265,8 +265,8 @@ Sync failures never replace the library or search results: the list, search and 
 
 ### Disconnect dialog
 
-- `AlertDialog` (modal, no outside-click dismissal), opened from the row's `Disconnect`. Content order: title, description, optional checkbox row, optional helper, footer (`Cancel`, confirm). Checkbox row: `Checkbox` + `Label` in a `flex items-center gap-2`; helper below in Meta, appears only while ticked and is announced via `aria-live="polite"`.
-- Initial focus is `Cancel`. Confirm runs: stop the platform's jobs and clear its lease, revoke the optional host permission, optionally delete that platform's items (real items only, `isDemo` untouched) in one Dexie transaction that also bumps `meta.seq`, set the platform to `Not connected`, then toast per Copywriting. While running, both buttons are disabled and the confirm label stays unchanged (the dialog closes within one round trip).
+- `AlertDialog` (modal, no outside-click dismissal), opened from the row's `Disconnect Reddit`. Content order: title, description, optional checkbox row, optional helper, footer (`Keep Reddit connected`, confirm). Checkbox row: `Checkbox` + `Label` in a `flex items-center gap-2`; helper below in Meta, appears only while ticked and is announced via `aria-live="polite"`.
+- Initial focus is `Keep Reddit connected`. Confirm runs: stop the platform's jobs and clear its lease, revoke the optional host permission, optionally delete that platform's items (real items only, `isDemo` untouched) in one Dexie transaction that also bumps `meta.seq`, set the platform to `Not connected`, then toast per Copywriting. While running, both buttons are disabled and the confirm label stays unchanged (the dialog closes within one round trip).
 - Because ticking the box changes confirm from `default` to `destructive`, colour and label change together; the destructive variant never appears with the box unticked.
 
 ### Reddit result rows
@@ -302,10 +302,10 @@ Opens the item's permalink (`https://www.reddit.com/...`) in a new tab like ever
 
 | State | Focal point | Why it leads, and what stays quieter |
 |-------|-------------|--------------------------------------|
-| Platforms sheet, nothing connected | The primary `Connect` button in the Reddit row (the only filled indigo element) | `Sync all` is outline and disabled; X, YouTube and LinkedIn are flat outline rows with a neutral `Coming soon` pill; the fine print is 12px muted |
+| Platforms sheet, nothing connected | The primary `Connect Reddit` button in the Reddit row (the only filled indigo element) | `Sync all` is outline and disabled; X, YouTube and LinkedIn are flat outline rows with a neutral `Coming soon` pill; the fine print is 12px muted |
 | Platforms sheet, importing | The looping 16px pickaxe and the `Syncing… {n} items` sentence in the Reddit row | The overlay dims the page; buttons are outline or ghost; `Sync now` is disabled |
-| Platforms sheet, error | The row's primary action (`Log in to Reddit`, `Check for updates`) with the `TriangleAlert` icon beside the sentence | Only one filled button; `Sync now` outline, `Disconnect` ghost |
-| Disconnect dialog | The dialog title `Disconnect Reddit?` (16px, 600) over the unchecked box | `Cancel` takes initial focus; the destructive button exists only when the box is ticked, so the safe path is the visual default |
+| Platforms sheet, error | The row's primary action (`Log in to Reddit`, `Check for updates`) with the `TriangleAlert` icon beside the sentence | Only one filled button; `Sync now` outline, `Disconnect Reddit` ghost |
+| Disconnect dialog | The dialog title `Disconnect Reddit?` (16px, 600) over the unchecked box | `Keep Reddit connected` takes initial focus; the destructive button exists only when the box is ticked, so the safe path is the visual default |
 | Importing (empty library) | The looping header pickaxe over five skeleton rows | The disabled field and 12px status line are quiet; no accent besides the pickaxe |
 | Browse list with Reddit items | Unchanged from Phase 1: the search field, then the selected row | Sync status lives in the sheet and header; the list is not decorated with sync chrome |
 
@@ -318,10 +318,10 @@ Opens the item's permalink (`https://www.reddit.com/...`) in a new tab like ever
 | Click `Platforms` | Opens the sheet; focus moves inside; page behind is inert; no URL change |
 | Click `Connect a platform` (first run) | Opens the same sheet |
 | `Esc` / close button / overlay click on the sheet | Closes the sheet, focus returns to the opener |
-| `Connect` | Chrome shows its native permission prompt for reddit.com. Granted: row becomes `Syncing…`, toast, import starts. Declined: `Permission declined` row state |
+| `Connect Reddit` | Chrome shows its native permission prompt for reddit.com. Granted: row becomes `Syncing…`, toast, import starts. Declined: `Permission declined` row state |
 | `Sync now` (one platform) | Starts an incremental sync immediately and shows `Syncing…`. Disabled while syncing and during an enforced back-off (the sentence says when it ends) |
 | `Sync all` | Same as `Sync now` on every connected platform that is not syncing or backing off; one request at a time per platform is the engine's job, the UI only starts them |
-| `Disconnect` | Opens the dialog; nothing changes until the confirm button |
+| `Disconnect Reddit` | Opens the dialog; nothing changes until the confirm button |
 | `Log in to Reddit` | Opens reddit.com/login in a new tab; on return to the Diggit tab one automatic `Sync now` runs |
 | Chrome closed during an import | On the next start the import resumes by itself; the row shows `Syncing…` again with the persisted count. No error is shown for an interrupted import |
 | Several state changes within 500 ms | The live region announces the latest state once |
@@ -330,7 +330,7 @@ Opens the item's permalink (`https://www.reddit.com/...`) in a new tab like ever
 
 Motion budget (updated from Phase 1): pickaxe swing in the header and in a syncing row; the generated sheet slide (200 ms) and overlay fade (150 ms) and the dialog fade; the toast fade; nothing else. `prefers-reduced-motion: reduce` turns every animation and transition off, including the sheet slide, so sheet and dialog appear instantly (executor verifies the generated `transition`/`duration` classes respect the existing global reduced-motion rule in `style.css`).
 
-Accessibility: sheet and dialog are Base UI modal dialogs with labelled titles (`SheetTitle`, `AlertDialogTitle`) and descriptions; every button has a text or `aria-label` name; the row's status sentence is the live region content; the checkbox is a real `role="checkbox"` with its label; destructive confirmation does not rely on colour alone (label changes to `Disconnect and delete`); the error icon is decorative and the sentence carries the meaning; focus is trapped in the open sheet and dialog and restored on close; the header indicator is announced even when visually reduced at narrow widths.
+Accessibility: sheet and dialog are Base UI modal dialogs with labelled titles (`SheetTitle`, `AlertDialogTitle`) and descriptions; every button has a text or `aria-label` name; the row's status sentence is the live region content; the checkbox is a real `role="checkbox"` with its label; destructive confirmation does not rely on colour alone (label changes to `Disconnect Reddit and delete items`); the error icon is decorative and the sentence carries the meaning; focus is trapped in the open sheet and dialog and restored on close; the header indicator is announced even when visually reduced at narrow widths.
 
 Performance: a sync writing items must not re-render the whole list or reset scroll; the sheet reads one live count and one sync-state record per platform (`useLiveQuery`), not the items table.
 
@@ -338,7 +338,7 @@ Performance: a sync writing items must not re-render the whole list or reset scr
 
 ## Enforcement (additions to Phase 1)
 
-- Generated `src/components/ui/sheet.tsx` and `src/components/ui/alert-dialog.tsx` contain `bg-black/10` on their overlays, which the `colorRules` pattern `bg-black|bg-white|...` rejects. Default resolution (amendment, to be confirmed at plan time): add one more ESLint override in `eslint.config.js` for exactly those two files whose `no-restricted-classes` list is `colorRules` without the black/white rule, with a comment naming the reason. The files are not hand-edited; a later `shadcn add` re-run stays lint-clean. Fallback if the user declines: after `shadcn add`, swap `bg-black/10` for a token overlay in a wrapper (`SheetContent` is composed by the generated file, so this would need a small repo-owned copy; not preferred).
+- Generated `src/components/ui/sheet.tsx` and `src/components/ui/alert-dialog.tsx` contain `bg-black/10` on their overlays, which the `colorRules` pattern `bg-black|bg-white|...` rejects. Decided resolution (user-approved 2026-11-01, same pattern as the Phase 1 `toggle-group.tsx` exemption): add one more ESLint override in `eslint.config.js` for exactly those two files whose `no-restricted-classes` list is `colorRules` without the black/white rule, with a comment naming the reason. The files are not hand-edited; a later `shadcn add` re-run stays lint-clean. Fallback if the user declines: after `shadcn add`, swap `bg-black/10` for a token overlay in a wrapper (`SheetContent` is composed by the generated file, so this would need a small repo-owned copy; not preferred).
 - The new composed components (`PlatformRow`, `PlatformsSheet`, `DisconnectDialog`, `SyncIndicator`, `PlatformsButton`) are app code: arbitrary-value, palette-colour, hex and `style` rules apply in full.
 - Kitchen sink additions (`kitchen-sink.html`, light and dark, wide and 520px): the header with each indicator state (idle, syncing, attention one, attention several); `PlatformsSheet` open in every Reddit row state in the Copywriting table plus the three `Coming soon` rows; `Sync all` enabled and disabled; `DisconnectDialog` with the box unticked, ticked, and absent (0 items), and with the `The current sync will stop.` sentence; `ResultRow` for a Reddit post with self-text, a link post without self-text, a saved comment, a removed comment, and a long subreddit/author; first run with `Connect a platform`; the importing state; the status line with the importing suffix. Playwright `toHaveScreenshot` baselines and an axe pass cover them; add `reducedMotion: 'reduce'` assertions for the sheet and dialog.
 - E2E assertions that map to this contract: connect flow state changes; error rows show the exact sentence and action for `auth_required` and `schema_changed` against the fake Reddit server; disconnect with the box ticked deletes only real Reddit items and leaves demo items; `Sync now` is disabled during back-off; the status line never shows `0 saved items` after a `schema_changed` run.
@@ -347,17 +347,17 @@ Performance: a sync writing items must not re-render the whole list or reset scr
 
 ## UI Considerations
 
-Applicable state considerations resolved: 22 covered, 4 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this autonomous pass; re-run it at plan time and replace rows if it differs).
+Applicable state considerations resolved: 23 covered, 4 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this autonomous pass; re-run it at plan time and replace rows if it differs).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
 | empty | list-collection: Platforms rows | ✅ covered | Every platform always renders a row: Reddit with its current state, X, YouTube and LinkedIn as `Coming soon`; the list is never empty |
 | empty | list-collection: Reddit items for a connected account with none | ✅ covered | The Phase 1 first-run message stays for an empty library that is not importing; the Reddit row says `Synced {when} · 0 items` |
 | loading | list-collection: first import with empty library | ✅ covered | Five skeleton rows, disabled field `Importing from Reddit…`, status `Importing your Reddit saves`, looping header pickaxe; first-run copy never flashes |
-| loading | interactive-control: Connect | ✅ covered | `Connect` shows `Connecting…` disabled and the row sentence `Waiting for Chrome…` while the permission prompt is open |
+| loading | interactive-control: Connect | ✅ covered | `Connect Reddit` shows `Connecting…` disabled and the row sentence `Waiting for Chrome…` while the permission prompt is open |
 | loading | interactive-control: Sync now / Sync all | ✅ covered | The button shows `Syncing…` disabled with the looping pickaxe; `Sync all` is disabled when every connected platform is syncing or backing off |
 | error | static-content: sync errors per taxonomy | ✅ covered | One sentence and action per kind (`auth_required`, `rate_limited`, `schema_changed`, `network`, `platform_blocked`, `unknown`) in the Copywriting table; existing items stay searchable and no count is replaced by `0` |
-| error | interactive-control: permission request | ✅ covered | A declined or dismissed prompt shows `Diggit needs access to reddit.com to read your saves. Nothing was connected.` and keeps `Connect` available |
+| error | interactive-control: permission request | ✅ covered | A declined or dismissed prompt shows `Diggit needs access to reddit.com to read your saves. Nothing was connected.` and keeps `Connect Reddit` available |
 | error | interactive-control: disconnect | ✅ covered | A failed delete or revoke shows the toast `Couldn't finish disconnecting Reddit. Try again.` and leaves the row in its previous state |
 | error | interactive-control: Check for updates | ✅ covered | Both outcomes map to a toast; the button is disabled for 5 s after a click |
 | disabled | interactive-control: Sync now during back-off | ✅ covered | Disabled until the retry time and the sentence names the time, so the reason is visible |
@@ -372,7 +372,7 @@ Applicable state considerations resolved: 22 covered, 4 backstop, 0 unresolved. 
 | long-text | interactive-control: dialog checkbox label | ✅ covered | The label wraps; counts are formatted with `Intl.NumberFormat`; the dialog has a max width from the generated `AlertDialogContent` |
 | zero-one-many | static-content: item counts | ✅ covered | `1 item` / `412 items` and `Reddit's 1 item` use `Intl.PluralRules`; the delete checkbox is omitted at 0 |
 | zero-one-many | static-content: header attention text | ✅ covered | `Reddit needs attention` for one platform, `{n} platforms need attention` for several |
-| destructive | interactive-control: disconnect with delete | ✅ covered | Unticked by default, helper warns `This can't be undone`, confirm becomes destructive only when ticked, `Cancel` has initial focus, toast reports the deleted count, demo items are untouched |
+| destructive | interactive-control: disconnect with delete | ✅ covered | Unticked by default, helper warns `This can't be undone`, confirm becomes destructive only when ticked, `Keep Reddit connected` has initial focus, toast reports the deleted count, demo items are untouched |
 | populated | list-collection: demo independence | ✅ covered | `Demo library` toggling changes only `isDemo` items and never real Reddit items, and the Reddit count excludes demo items |
 | narrow | static-content: header and sheet under 560px | 🧪 backstop | Screenshot baselines at 520px: `Platforms` becomes an icon button, `Syncing…` stays announced but hidden, sheet is full width minus gutter, no horizontal scroll |
 | motion | static-content: syncing pickaxe, sheet, dialog | 🧪 backstop | Playwright with `reducedMotion: 'reduce'` asserts `document.getAnimations()` is empty while syncing and with the sheet and dialog open |
@@ -395,7 +395,7 @@ No third-party registries are declared, so the `npx shadcn view` vetting gate do
 
 Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confirm or override at plan time.
 
-1. Overlay lint exemption (Enforcement): generated `sheet.tsx` and `alert-dialog.tsx` use `bg-black/10`. Default is a two-file ESLint override, mirroring the 2026-10-31 amendment. Needs user confirmation.
+1. DECIDED (user, 2026-11-01): overlay lint exemption. Generated `sheet.tsx` and `alert-dialog.tsx` use `bg-black/10`; a two-file ESLint override allows it in exactly those files, the same pattern as the Phase 1 `toggle-group.tsx` exemption. Not an open question; implement as written under Enforcement.
 2. `Comment on ` prefix requires a `kind: 'post' | 'comment'` (or equivalent) field on `Item`; it is within CONTEXT's Dexie discretion. Without it, comments would look like posts.
 3. `Check for updates` uses `browser.runtime.requestUpdateCheck()`. Verify it behaves in dev/e2e builds (it may return `throttled` or `no_update`) and that Web Store installs return `update_available` correctly. Fallback if unreliable: replace the button with a link to the extension's Web Store page and keep the sentence unchanged.
 4. Which errors raise the header attention icon: default `auth_required`, `schema_changed`, `unknown`. `rate_limited`, `network` and `platform_blocked` self-heal and show only inside the sheet. Confirm that `platform_blocked` should not raise the icon.
