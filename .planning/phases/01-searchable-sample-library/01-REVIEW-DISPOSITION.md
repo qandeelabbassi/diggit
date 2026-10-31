@@ -5,23 +5,23 @@ titles: json
 findings:
   - id: CR-01
     severity: critical
-    disposition: open
+    disposition: fixed
     title: "A single failed `reconcile()` permanently wedges search and surfaces no error"
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Index reconciliation compares ids only, so changed content under an existing id is never re-indexed"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "`useSearch` never clears its `failed` flag or stale response when the query is emptied"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Per-row component state leaks between items because virtual rows are keyed by index"
   - id: WR-04
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Relative dates render \"1 weeks ago\", and rounding mislabels recent items"
   - id: IN-01
     severity: info
@@ -47,20 +47,20 @@ findings:
     severity: info
     disposition: open
     title: "Relative dates freeze at mount, and one e2e spec uses a fixed sleep"
-open: 11
+open: 6
 total: 11
-recorded: 2026-10-31T21:13:26.022Z
+recorded: 2026-10-31T22:15:44.069Z
 ---
 
 # Phase 01: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| CR-01 | critical | open | - |
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
-| WR-04 | warning | open | - |
+| CR-01 | critical | fixed | 01-REVIEW-FIX.md |
+| WR-01 | warning | fixed | 01-REVIEW-FIX.md |
+| WR-02 | warning | fixed | 01-REVIEW-FIX.md |
+| WR-03 | warning | fixed | 01-REVIEW-FIX.md |
+| WR-04 | warning | fixed | 01-REVIEW-FIX.md |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
