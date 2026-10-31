@@ -3,7 +3,7 @@ phase: "01"
 slug: "searchable-sample-library"
 status: approved
 reviewed_at: "2026-10-31"
-shadcn_initialized: false
+shadcn_initialized: true
 preset: none
 created: "2026-10-29"
 updated: "2026-10-31"
@@ -58,9 +58,7 @@ Where the 2026-10-29 draft and the sketches disagreed, the sketch won. Planner a
 
 ## Component Inventory
 
-Could not enumerate: greenfield repo, so no `package.json`, `components.json` or `components/ui` directory exists yet, and `npx shadcn info` needs an initialized project.
-
-See Open Items 15 for the provenance record to write here after plan 1.
+Enumerated by `npx shadcn info` — 17 components — shadcn@4.22.1 — 2026-11-01.
 
 Registry-side evidence for the planned set (not an install): on 2026-10-31, `curl -s -o /dev/null -w "%{http_code}" https://ui.shadcn.com/r/styles/base-nova/<name>.json` returned 200 for every name in the table below, and `npx shadcn@4.22.1 search @shadcn --limit 200` lists the same names as `ui` items (except `toast`, which exists only in the Base UI styles: `base-nova/toast.json` is 200, `radix-nova/toast.json` is 404). The table is a non-exhaustive list of known-good components, never a closed allowlist. The executor may add any other shadcn component by `npx shadcn@4.22.1 add <name>` when a screen needs it, provided it is rendered on the kitchen-sink page.
 
@@ -444,7 +442,7 @@ Gaps the sketches and upstream files did not answer; each has a default above. C
 12. Fontsource: choose the latin-only entry of `@fontsource-variable/inter` so the packaged build stays small; verify in the build output.
 13. Verify on the kitchen-sink page before building screens on them: the `--font-weight-medium: 600` override, the `--muted-foreground` override, explicit radii of 4 / 6 / 8, `EmptyTitle` / `ToggleGroup` / `Kbd` / toast resolving to 12 / 14 / 16px only, and `aspect-4/3`, `size-5.5`, `size-6.5`, `w-18`, `min-h-9` resolving under Tailwind 4.3.3.
 14. Dexie `versionchange` with the offscreen document open is a known Phase 1 verification item (ROADMAP Planning Notes); the error state above is the user-facing fallback if the database cannot open.
-15. Component inventory provenance, after plan 1: replace the `Could not enumerate` line in Component Inventory with this form: ``Enumerated by `npx shadcn info` — <N> components — shadcn@<resolved version from node_modules or pnpm-lock.yaml> — <YYYY-MM-DD>.`` Cross-check `<N>` with `ls src/components/ui/*.tsx | wc -l`; if the two disagree, record the larger filesystem-backed count and add the line `Mismatch: shadcn info reported <A>, filesystem has <B>.` directly beneath.
+15. Component inventory provenance: RESOLVED 2026-11-01 by plan 01-01. The Component Inventory now carries the `shadcn info` provenance line (17 components, matching the 17 files in `src/components/ui`, so no mismatch line).
 
 ---
 
