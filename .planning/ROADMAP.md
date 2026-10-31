@@ -12,7 +12,7 @@ Diggit is built in seven vertical slices. Each one ends with a build the user ca
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Searchable Sample Library** - Load Diggit in Chrome and find sample items by keyword in a full-page search, on the MV3, data and shadcn-only foundation
+- [x] **Phase 1: Searchable Sample Library** - Load Diggit in Chrome and find sample items by keyword in a full-page search, on the MV3, data and shadcn-only foundation (completed 2026-11-01)
 - [ ] **Phase 2: Reddit Sync End to End** - Real Reddit saved posts and comments sync in through the shared, resumable, polite sync engine and become searchable
 - [ ] **Phase 3: Half-Memory Search** - On-device meaning-based search merged with keyword results, tuned and proven on a real half-memory test set
 - [ ] **Phase 4: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run
@@ -35,7 +35,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. With a 10k-item sample library loaded, scrolling the newest-first list stays smooth
   5. User can switch between light, dark and system theme and every screen follows it; a component styled outside shadcn/ui tokens fails the lint check
 
-**Plans**: 6/6 plans executed
+**Plans**: 6/6 plans complete
 
 Plans:
 - [x] 01-01-PLAN.md — Toolchain: package gate, exact-pinned WXT/React/TS/Tailwind/shadcn scaffold, token system, SET-04 lint gate with proof test
@@ -161,7 +161,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Searchable Sample Library | 6/6 | In Progress | - |
+| 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 0/TBD | Not started | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
