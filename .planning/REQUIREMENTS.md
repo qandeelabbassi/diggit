@@ -34,7 +34,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [ ] **SRCH-03**: Keyword and meaning-based matches appear together in one ranked list
 - [ ] **SRCH-04**: Results update as the user types: keyword results within ~100 ms at 10k items, with meaning-based results merging in shortly after (benchmarked at 10k and 50k items)
 - [ ] **SRCH-05**: Keyword search works immediately while meaning-based indexing is still running, and user can see its progress ("semantic index N / M") and model status
-- [ ] **SRCH-06**: Each result shows its platform, author/handle, a snippet with matched words highlighted, a date labelled as posted or saved, and opens the original item
+- [x] **SRCH-06**: Each result shows its platform, author/handle, a snippet with matched words highlighted, a date labelled as posted or saved, and opens the original item
 - [ ] **SRCH-07**: Each result shows why it matched: highlighted keywords, or a "similar in meaning" badge for meaning-only matches
 - [ ] **SRCH-08**: An empty or zero-result search explains why (nothing indexed yet, still importing, or filters excluding everything)
 
@@ -158,7 +158,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-03 | Phase 3 | Pending |
 | SRCH-04 | Phase 3 | Pending |
 | SRCH-05 | Phase 3 | Pending |
-| SRCH-06 | Phase 1 | Pending |
+| SRCH-06 | Phase 1 | Complete |
 | SRCH-07 | Phase 3 | Pending |
 | SRCH-08 | Phase 6 | Pending |
 | QUAL-01 | Phase 3 | Pending |

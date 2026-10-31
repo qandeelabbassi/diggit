@@ -227,7 +227,7 @@ None.
 
 ## Issues Encountered
 
-- A literal narrow no-break space char slipped into `dates.ts` (lint `no-irregular-whitespace`); replaced by the ` ` escape.
+- A literal narrow no-break space char slipped into `dates.ts` (lint `no-irregular-whitespace`); replaced by the `U+202F` escape.
 
 ## Known Stubs
 
