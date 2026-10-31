@@ -7,9 +7,9 @@ export default defineConfig({
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
     name: 'Diggit',
-    // Later plans add permissions only when they need them: `offscreen` in 01-03,
-    // `storage` in 01-05. No host permissions, no content scripts.
-    permissions: ['unlimitedStorage'],
+    // Later plans add permissions only when they need them: `storage` in 01-05.
+    // No host permissions, no content scripts.
+    permissions: ['unlimitedStorage', 'offscreen'],
     action: { default_title: 'Diggit' }, // no default_popup: action.onClicked fires
   },
 });

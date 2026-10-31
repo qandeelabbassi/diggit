@@ -1,4 +1,32 @@
+import { bgMsg } from '@/messaging/protocol';
+
 export default defineBackground(() => {
+  // Single-flight: concurrent ensure calls share one createDocument.
+  let creating: Promise<void> | null = null;
+
+  // Only the service worker creates the offscreen document (it hosts the search Worker).
+  async function ensureOffscreen(): Promise<boolean> {
+    const existing = await browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    if (existing.length > 0) return false;
+    creating ??= browser.offscreen
+      .createDocument({
+        url: 'offscreen.html',
+        reasons: ['WORKERS'],
+        justification: 'Run the local search index in a Worker',
+      })
+      .finally(() => {
+        creating = null;
+      });
+    try {
+      await creating;
+    } catch (error) {
+      // Lost a race with a previous service worker instance: the document already exists.
+      if (!/single offscreen document/i.test(String(error))) throw error;
+      return false;
+    }
+    return true;
+  }
+
   // Open the full page, or focus it if a tab already shows it.
   async function openApp(): Promise<void> {
     const url = browser.runtime.getURL('/app.html');
@@ -14,9 +42,13 @@ export default defineBackground(() => {
 
   // Listeners are registered synchronously so a restarted service worker still hears them.
   browser.action.onClicked.addListener(() => void openApp());
+  bgMsg.onMessage('offscreen.ensure', async ({ sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
+    return { created: await ensureOffscreen() };
+  });
 
   // Test hook for Playwright (a toolbar click cannot be simulated). Never in production.
   if (import.meta.env.MODE !== 'production') {
-    (globalThis as Record<string, unknown>).diggitTestHooks = { openApp };
+    (globalThis as Record<string, unknown>).diggitTestHooks = { openApp, ensureOffscreen };
   }
 });

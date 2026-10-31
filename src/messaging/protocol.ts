@@ -1,0 +1,24 @@
+import { defineExtensionMessaging } from '@webext-core/messaging';
+
+/** Handled by the service worker only. */
+export interface BackgroundProtocol {
+  'offscreen.ensure'(): { created: boolean };
+}
+
+export interface SearchResponse {
+  queryId: number;
+  /** The meta.seq the index reflected when it answered. */
+  seq: number;
+  total: number;
+  ids: string[];
+  terms: string[];
+}
+
+/** Handled by the offscreen document only (message types are disjoint per context). */
+export interface SearchProtocol {
+  'search.query'(data: { queryId: number; query: string }): SearchResponse;
+  'search.status'(): { ready: boolean; indexed: number; seq: number };
+}
+
+export const bgMsg = defineExtensionMessaging<BackgroundProtocol>();
+export const searchMsg = defineExtensionMessaging<SearchProtocol>();
