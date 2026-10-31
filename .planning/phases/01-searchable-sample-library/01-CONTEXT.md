@@ -37,6 +37,11 @@ All visual, copy, interaction and demo-data decisions are locked in `01-UI-SPEC.
 - One `pnpm check` script (lint + typecheck + tests) is the gate every plan must pass. No CI in Phase 1 (repo has no remote).
 - List virtualization uses `@tanstack/react-virtual` (resolves UI-SPEC open item 10).
 
+### Post-research decisions (2026-10-31, user accepted recommendations)
+- Light stemming: a small suffix stripper inside the one shared tokenizer module (`processTerm`), used by both the search Worker and the highlighter, so "agency" matches "agencies" and "price" matches "pricing". Highlighting stays consistent because both sides use the same tokenizer.
+- Browse path: the no-query newest-first list is read on the page from Dexie (`orderBy` sort date, reverse, `primaryKeys`), so it is live and available while the index builds. `SearchEngine.browse()` is still implemented and tested in the Worker for Phases 4 and 6 (faster at 50k). Search results (with a query) still come from the Worker as ordered ids.
+- Lint scope: the arbitrary-value ban (`\[.+\]`) applies to app code only; generated `src/components/ui/*` keeps the palette-colour, font-weight, `no-conflicting-classes` and `no-unknown-classes` rules. Recorded as an amendment in `01-UI-SPEC.md` Enforcement.
+
 ### Claude's Discretion
 - Exact message contract names, worker file layout, generator vocabulary and seed, and the internal shape of the `SearchEngine` interface beyond the operations listed above.
 
