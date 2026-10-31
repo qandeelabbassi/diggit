@@ -418,7 +418,7 @@ Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confi
 - [x] Dimension 3 Color: FLAG (overlay exemption user-approved, see 02-CONTEXT.md)
 - [x] Dimension 4 Typography: PASS
 - [x] Dimension 5 Spacing: FLAG (inherited `px-px` on `<mark>` accepted as exception)
-- [ ] Dimension 6 Registry Safety: PASS
+- [x] Dimension 6 Registry Safety: PASS
 - [x] Dimension 7 Inventory Provenance: PASS
 
 **Approval:** approved 2026-11-01 (UI checker, revision 1)
