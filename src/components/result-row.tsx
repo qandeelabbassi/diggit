@@ -1,8 +1,11 @@
+import { useState } from 'react';
+import { Play } from 'lucide-react';
 import type { Item, Platform } from '@/db/db';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { dateLabel } from '@/lib/dates';
+import { dateLabel, fullDate } from '@/lib/dates';
 import { highlight } from '@/lib/highlight';
 import { safeHref } from '@/lib/safe-href';
 import { snippet } from '@/lib/snippet';
@@ -32,7 +35,40 @@ export interface ResultRowProps {
 
 const NO_TERMS = new Set<string>();
 
-function SkeletonRow() {
+/** Shared by the real thumbnail, its failure fallback and the skeleton, so none of them moves the layout. */
+const MEDIA_BOX = 'aspect-video w-28 shrink-0 overflow-hidden rounded-md border border-border @max-narrow:aspect-4/3 @max-narrow:w-18';
+
+function MediaSlot({ media }: { media: NonNullable<Item['media']> }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <div aria-hidden="true" className={cn(MEDIA_BOX, 'bg-muted')} />;
+  const isVideo = media.kind === 'video';
+  return (
+    <div className={cn(MEDIA_BOX, 'relative')}>
+      <img
+        src={media.thumbnail}
+        alt={isVideo ? 'Video thumbnail' : 'Post image'}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="size-full object-cover"
+      />
+      {isVideo && (
+        <>
+          <span className="absolute inset-0 m-auto grid size-6.5 place-items-center rounded-full bg-scrim">
+            <Play aria-hidden="true" className="size-3 fill-current text-scrim-foreground" />
+          </span>
+          {media.duration && (
+            <span className="absolute right-1 bottom-1 rounded-sm bg-scrim-strong px-1 text-xs font-semibold text-scrim-foreground">
+              {media.duration}
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function SkeletonRow({ withMedia }: { withMedia: boolean }) {
   return (
     <div aria-hidden="true" data-row="skeleton" className="h-32 overflow-hidden rounded-lg p-4">
       <div className="flex items-center gap-2">
@@ -40,10 +76,13 @@ function SkeletonRow() {
         <Skeleton className="h-4 w-30" />
         <Skeleton className="ml-auto h-4 w-24" />
       </div>
-      <div className="mt-2 flex flex-col gap-1">
-        <Skeleton className="h-3.5 w-7/10" />
-        <Skeleton className="h-3.5 w-19/20" />
-        <Skeleton className="h-3.5 w-4/5" />
+      <div className="mt-2 flex items-start gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Skeleton className="h-3.5 w-7/10" />
+          <Skeleton className="h-3.5 w-19/20" />
+          <Skeleton className="h-3.5 w-4/5" />
+        </div>
+        {withMedia && <Skeleton className={cn(MEDIA_BOX, 'rounded-md border-0')} />}
       </div>
     </div>
   );
@@ -58,12 +97,13 @@ export function ResultRow({
   terms = NO_TERMS,
   selected = false,
   loading = false,
+  withMedia = false,
   id,
   posInSet,
   setSize,
   now,
 }: ResultRowProps) {
-  if (loading || !item) return <SkeletonRow />;
+  if (loading || !item) return <SkeletonRow withMedia={withMedia} />;
 
   const showContext = item.context !== undefined && item.context !== '' && item.context !== item.author;
 
@@ -89,10 +129,14 @@ export function ResultRow({
         </Badge>
         <span className="min-w-0 truncate">{highlight(item.author, terms)}</span>
         {showContext && <span className="min-w-0 truncate">{highlight(item.context!, terms)}</span>}
-        <span className="ml-auto shrink-0">{dateLabel(item, now)}</span>
+        <Tooltip>
+          {/* A span, not the default button: the whole row is one link, so nothing inside it is interactive. */}
+          <TooltipTrigger render={<span className="ml-auto shrink-0" />}>{dateLabel(item, now)}</TooltipTrigger>
+          <TooltipContent>{fullDate(item.sortDate)}</TooltipContent>
+        </Tooltip>
       </div>
-      <div className="mt-2 grid gap-4">
-        <div className="min-w-0">
+      <div className="mt-2 flex items-start gap-4">
+        <div className="min-w-0 flex-1">
           {item.title && (
             <div className="mb-1 truncate text-sm leading-normal font-semibold">{highlight(item.title, terms)}</div>
           )}
@@ -100,6 +144,7 @@ export function ResultRow({
             {highlight(snippet(item.text, terms), terms)}
           </p>
         </div>
+        {item.media && <MediaSlot media={item.media} />}
       </div>
     </a>
   );
