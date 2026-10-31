@@ -1,4 +1,4 @@
-import { bgMsg } from '@/messaging/protocol';
+import { bgMsg, searchMsg } from '@/messaging/protocol';
 
 export default defineBackground(() => {
   // Single-flight: concurrent ensure calls share one createDocument.
@@ -49,6 +49,11 @@ export default defineBackground(() => {
 
   // Test hook for Playwright (a toolbar click cannot be simulated). Never in production.
   if (import.meta.env.MODE !== 'production') {
-    (globalThis as Record<string, unknown>).diggitTestHooks = { openApp, ensureOffscreen };
+    // Holds or releases index reconciliation in the offscreen Worker (creating the document first).
+    const holdIndex = async (hold: boolean) => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('search.debug', { hold });
+    };
+    (globalThis as Record<string, unknown>).diggitTestHooks = { openApp, ensureOffscreen, holdIndex };
   }
 });

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { getSeq } from '@/db/items';
 import { bgMsg, searchMsg, type SearchResponse } from '@/messaging/protocol';
 
 export type SearchStatus = 'idle' | 'building' | 'ready' | 'error';
@@ -7,6 +9,8 @@ export interface UseSearch {
   status: SearchStatus;
   response: SearchResponse | null;
 }
+
+const POLL_MS = 200;
 
 let ensured: Promise<unknown> | null = null;
 function ensureOnce(): Promise<unknown> {
@@ -32,28 +36,68 @@ async function runQuery(query: string): Promise<SearchResponse> {
   }
 }
 
-/** Keyword search through the offscreen Worker. Stale responses (older query) are dropped. */
+/**
+ * Keyword search through the offscreen Worker.
+ *
+ * - Stale responses (an older query) are dropped.
+ * - The index is "behind" while its meta.seq is below the page's live meta.seq (cold boot, or
+ *   right after a library was written). Then status is `building`, `search.status` is polled
+ *   every 200 ms (only while behind) and the current query runs once the index catches up.
+ */
 export function useSearch(query: string): UseSearch {
-  const [state, setState] = useState<UseSearch>({ status: 'idle', response: null });
+  const pageSeq = useLiveQuery(getSeq);
+  const [indexSeq, setIndexSeq] = useState<number | null>(null);
+  const [response, setResponse] = useState<SearchResponse | null>(null);
+  const [failed, setFailed] = useState(false);
   const latest = useRef(0);
   const trimmed = query.trim();
+
+  const behind = pageSeq !== undefined && pageSeq > 0 && (indexSeq === null || indexSeq < pageSeq);
+
+  useEffect(() => {
+    if (pageSeq === undefined || !behind) return;
+    let cancelled = false;
+    const check = async () => {
+      try {
+        await ensureOnce();
+        const status = await searchMsg.sendMessage('search.status');
+        if (!cancelled && status.seq >= pageSeq) setIndexSeq(status.seq);
+      } catch {
+        // The offscreen document is still starting: the next tick tries again.
+      }
+    };
+    void check();
+    const timer = setInterval(() => void check(), POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pageSeq, behind]);
 
   useEffect(() => {
     if (trimmed === '') {
       latest.current += 1; // invalidate anything still in flight
       return;
     }
+    if (behind) return; // runs as soon as the index has caught up
     const mine = ++latest.current;
     void runQuery(query).then(
-      (response) => {
-        if (mine === latest.current) setState({ status: 'ready', response });
+      (next) => {
+        if (mine !== latest.current) return;
+        setFailed(false);
+        setResponse(next);
       },
       () => {
-        if (mine === latest.current) setState({ status: 'error', response: null });
+        if (mine === latest.current) setFailed(true);
       },
     );
-  }, [query, trimmed]);
+  }, [query, trimmed, behind]);
 
-  // An empty query is idle by definition; derive it instead of storing it.
-  return trimmed === '' ? { status: 'idle', response: null } : state;
+  let status: SearchStatus;
+  if (failed) status = 'error';
+  else if (behind) status = 'building';
+  else if (trimmed === '') status = 'idle';
+  else status = response === null ? 'building' : 'ready';
+
+  return { status, response: trimmed === '' ? null : response };
 }

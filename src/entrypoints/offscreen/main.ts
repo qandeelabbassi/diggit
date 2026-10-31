@@ -49,3 +49,13 @@ searchMsg.onMessage('search.status', async ({ sender }) => {
   const reply = await call({ kind: 'status' });
   return { ready: reply.ready as boolean, indexed: reply.indexed as number, seq: reply.seq as number };
 });
+
+// Test seam for the index-lag UI. The handler is not registered in production builds.
+if (import.meta.env.MODE !== 'production') {
+  searchMsg.onMessage('search.debug', async ({ data, sender }) => {
+    assertOwn(sender);
+    if (!data || typeof data.hold !== 'boolean') throw new Error('Rejected: malformed search.debug');
+    const reply = await call({ kind: 'hold', hold: data.hold });
+    return { held: reply.held as boolean };
+  });
+}

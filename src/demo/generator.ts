@@ -81,10 +81,10 @@ function titleCase(words: string[]): string {
 }
 
 /**
- * Builds `count` fictional items, the same ones for the same `seed` and `now`.
- * Used for the 10,000-item speed test library and 50,000-item benchmarks.
+ * Yields `count` fictional items one at a time, the same ones for the same `seed` and `now`,
+ * so a caller can generate in slices and yield to the event loop between them.
  */
-export function generateLibrary(count: number, now: number, seed = 20261031): Item[] {
+export function* iterateLibrary(count: number, now: number, seed = 20261031): Generator<Item, void> {
   const rand = mulberry32(seed);
   const int = (n: number) => Math.floor(rand() * n);
   const pick = <T>(list: readonly T[]): T => list[int(list.length)] as T;
@@ -95,7 +95,6 @@ export function generateLibrary(count: number, now: number, seed = 20261031): It
   const person = () => `${pick(FIRST)} ${pick(LAST)}`;
   const handle = (name: string) => name.toLowerCase().replace(/[^a-z]+/g, '_');
 
-  const items: Item[] = [];
   for (let index = 0; index < count; index++) {
     const roll = rand();
     const platform: Platform = roll < 0.3 ? 'x' : roll < 0.58 ? 'reddit' : roll < 0.8 ? 'youtube' : 'linkedin';
@@ -171,7 +170,11 @@ export function generateLibrary(count: number, now: number, seed = 20261031): It
         item.text = `${item.text} Notes from the ${RARE_TYPO} session.`;
         break;
     }
-    items.push(item);
+    yield item;
   }
-  return items;
+}
+
+/** Builds `count` items in one go: the 10,000-item speed test library and 50,000-item benchmarks. */
+export function generateLibrary(count: number, now: number, seed = 20261031): Item[] {
+  return Array.from(iterateLibrary(count, now, seed));
 }

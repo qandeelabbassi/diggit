@@ -38,11 +38,21 @@ function reconcile(): Promise<void> {
   return chain;
 }
 
+// Test seam (only ever sent by non-production builds): while held, change signals are queued
+// and reconciled on release, which makes "the index is behind" deterministic for E2E tests.
+let held = false;
+let queued = false;
+function requestReconcile(): void {
+  if (held) queued = true;
+  else void reconcile();
+}
+
 interface Request {
-  kind: 'query' | 'status';
+  kind: 'query' | 'status' | 'hold';
   rid: number;
   queryId?: number;
   query?: string;
+  hold?: boolean;
 }
 
 scope.onmessage = (event) => {
@@ -52,11 +62,18 @@ scope.onmessage = (event) => {
     scope.postMessage({ rid: msg.rid, queryId: msg.queryId, seq: indexedSeq, total: ids.length, ids, terms });
   } else if (msg.kind === 'status') {
     scope.postMessage({ rid: msg.rid, ready, indexed: engine.size(), seq: indexedSeq });
+  } else if (msg.kind === 'hold') {
+    held = msg.hold === true;
+    if (!held && queued) {
+      queued = false;
+      void reconcile();
+    }
+    scope.postMessage({ rid: msg.rid, held });
   }
 };
 
 void reconcile().then(() => {
   ready = true;
   scope.postMessage({ kind: 'ready' });
-  liveQuery(() => db.meta.get('seq')).subscribe({ next: () => void reconcile() });
+  liveQuery(() => db.meta.get('seq')).subscribe({ next: requestReconcile });
 });

@@ -18,6 +18,8 @@ export interface SearchResponse {
 export interface SearchProtocol {
   'search.query'(data: { queryId: number; query: string }): SearchResponse;
   'search.status'(): { ready: boolean; indexed: number; seq: number };
+  /** Non-production builds only: hold or release index reconciliation (deterministic index-lag tests). */
+  'search.debug'(data: { hold: boolean }): { held: boolean };
 }
 
 export const bgMsg = defineExtensionMessaging<BackgroundProtocol>();
