@@ -12,4 +12,13 @@ export default defineConfig({
     permissions: ['unlimitedStorage', 'offscreen', 'storage'],
     action: { default_title: 'Diggit' }, // no default_popup: action.onClicked fires
   },
+  hooks: {
+    // The kitchen sink is a test fixture: built for `--mode e2e`, never for the shipped package.
+    'entrypoints:resolved': (wxt, entrypoints) => {
+      if (wxt.config.mode !== 'production') return;
+      for (const entrypoint of entrypoints) {
+        if (entrypoint.name === 'kitchen-sink') entrypoint.skipped = true;
+      }
+    },
+  },
 });
