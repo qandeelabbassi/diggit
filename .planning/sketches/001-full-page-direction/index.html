@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch 001: Full page direction</title>
+<link rel="stylesheet" href="../themes/default.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=Geist:wght@400;600&display=swap">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { padding-top: 44px; font-family: system-ui, sans-serif; background: #e9e9ec; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Sketch chrome (not part of the design) */
+  #variant-nav { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9998; display: flex; gap: 6px; align-items: center; padding: 0 12px; background: #1d1d22; font: 13px system-ui, sans-serif; overflow-x: auto; }
+  .variant-tab { border: 0; background: transparent; color: #b9b9c2; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+  .variant-tab:hover { background: #2c2c33; color: #fff; }
+  .variant-tab.active { background: #fff; color: #111; }
+  #sketch-tools { position: fixed; bottom: 12px; right: 12px; z-index: 9999; font: 12px system-ui, sans-serif; background: rgba(20,20,24,.88); color: #fff; padding: 8px 10px; border-radius: 8px; opacity: .45; transition: opacity .2s; display: flex; flex-direction: column; gap: 6px; }
+  #sketch-tools:hover { opacity: 1; }
+  #sketch-tools .row { display: flex; gap: 4px; align-items: center; }
+  #sketch-tools .lbl { width: 52px; color: #aaa; }
+  #sketch-tools button { background: #33333b; border: 0; color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
+  #sketch-tools button.on { background: #fff; color: #111; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; transition: all .2s; background: #1d1d22; color: #fff; font: 13px system-ui, sans-serif; padding: 10px 14px; border-radius: 8px; z-index: 9999; pointer-events: none; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .variant { display: none; }
+  .variant.active { display: block; }
+  .stage { margin: 0 auto; min-height: calc(100vh - 44px); transition: max-width .2s; container-type: inline-size; background: var(--bg); color: var(--fg); }
+
+  /* Shared component shapes, coloured by each variant's tokens */
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r); padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--mfg); font-size: 13px; padding: 4px 8px; border-radius: calc(var(--r) - 2px); transition: background .15s, color .15s; }
+  .seg button:hover { color: var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--muted); color: var(--fg); }
+  .demo { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mfg); background: none; border: 0; padding: 0; }
+  .track { width: 32px; height: 18px; border-radius: 999px; background: var(--border); position: relative; transition: background .15s; }
+  .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .demo[aria-checked="true"] .track { background: var(--primary); }
+  .demo[aria-checked="true"] .track::after { transform: translateX(14px); }
+  .btn-primary { background: var(--primary); color: var(--pfg); border: 0; border-radius: var(--r); padding: 10px 16px; font-size: 14px; font-weight: 600; transition: filter .15s; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--fg); border-radius: var(--r); padding: 8px 12px; font-size: 13px; transition: background .15s; }
+  .btn-ghost:hover { background: var(--muted); }
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--mfg); background: var(--card); }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .skel { background: var(--muted); border-radius: 4px; height: 12px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  .empty h2 { font-size: var(--text-base); font-weight: 600; margin: 0 0 8px; }
+  .empty p { margin: 0 0 16px; color: var(--mfg); font-size: 14px; line-height: 1.5; }
+
+  /* ---------- Variant A: shadcn baseline ---------- */
+  .v-a { --bg:#ffffff; --card:#ffffff; --fg:#0a0a0a; --muted:#f4f4f5; --mfg:#525252; --border:#e5e5e5; --primary:#4f46e5; --pfg:#ffffff; --hl:rgba(79,70,229,.14); --sel:#f4f4f5; --r:8px; font-family: "Inter", system-ui, sans-serif; }
+  html[data-theme="dark"] .v-a { --bg:#0a0a0a; --card:#171717; --fg:#fafafa; --muted:#232323; --mfg:#a3a3a3; --border:#262626; --primary:#818cf8; --pfg:#0a0a0a; --hl:rgba(129,140,248,.28); --sel:#171717; }
+  .v-a .wrap { max-width: 768px; margin: 0 auto; padding: 0 24px 64px; }
+  .v-a header { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); padding: 0 24px; }
+  .v-a .brand { font-weight: 600; font-size: 16px; }
+  .v-a .controls { display: flex; gap: 16px; align-items: center; }
+  .v-a .search { position: relative; margin: 24px 0 8px; }
+  .v-a .search svg { position: absolute; left: 16px; top: 15px; color: var(--mfg); }
+  .v-a .search input { width: 100%; height: 48px; border: 1px solid var(--border); border-radius: var(--r); padding: 0 56px 0 44px; font-size: 16px; background: var(--card); outline: none; transition: border-color .15s, box-shadow .15s; }
+  .v-a .search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--hl); }
+  .v-a .search kbd { position: absolute; right: 14px; top: 15px; }
+  .v-a .status { font-size: 12px; color: var(--mfg); padding: 8px 0 12px; }
+  .v-a .row { display: block; padding: 16px; border-radius: var(--r); text-decoration: none; color: inherit; cursor: pointer; transition: background .15s; }
+  .v-a .row:hover, .v-a .row.sel { background: var(--sel); }
+  .v-a .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mfg); }
+  .v-a .badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-weight: 600; color: var(--fg); }
+  .v-a .meta .date { margin-left: auto; white-space: nowrap; }
+  .v-a .title { font-weight: 600; font-size: 14px; margin: 8px 0 4px; }
+  .v-a .snip { font-size: 14px; line-height: 1.5; color: var(--mfg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .v-a mark { background: var(--hl); color: var(--fg); border-radius: 3px; padding: 0 1px; }
+  .v-a .empty { text-align: center; padding: 64px 24px; }
+  @container (max-width: 560px) { .v-a .controls .seg { display: none; } }
+
+  /* Variant A+: thumbnails. Meta spans the full row (date stays right-aligned for every row);
+     the thumbnail sits in a fixed 112x63 slot beside title + snippet only, so row height is constant. */
+  .thumbs .body { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; margin-top: 8px; }
+  .thumbs .body.has-thumb { grid-template-columns: 1fr 112px; }
+  .thumbs .body .title { margin-top: 0; }
+  .thumb { width: 112px; height: 63px; border-radius: 6px; position: relative; overflow: hidden; border: 1px solid var(--border); }
+  .thumb .play { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .thumb .play::after { content: ""; margin-left: 3px; border-left: 9px solid #fff; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  .thumb .dur { position: absolute; right: 4px; bottom: 4px; font-size: 10px; font-weight: 600; color: #fff; background: rgba(0,0,0,.7); padding: 0 4px; border-radius: 3px; line-height: 15px; }
+  @container (max-width: 560px) { .thumbs .body.has-thumb { grid-template-columns: 1fr 72px; } .thumb { width: 72px; height: 54px; } }
+
+  /* ---------- Variant B: Ledger ---------- */
+  .v-b { --bg:#f3f5f3; --card:#ffffff; --fg:#18201c; --muted:#e6ebe7; --mfg:#566059; --border:#d6ddd8; --primary:#1d5c47; --pfg:#ffffff; --hl:#ffe45c; --hlfg:#18201c; --sel:#ffffff; --r:4px; font-family: "IBM Plex Sans", system-ui, sans-serif; }
+  html[data-theme="dark"] .v-b { --bg:#141917; --card:#1b211e; --fg:#e7ece9; --muted:#252d29; --mfg:#97a19b; --border:#2b332f; --primary:#7fd1a8; --pfg:#0f1412; --hl:#f2d64b; --hlfg:#141917; --sel:#1b211e; }
+  .v-b .wrap { max-width: 1040px; margin: 0 auto; padding: 0 32px 64px; }
+  .v-b header { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+  .v-b .brand { font-weight: 600; font-size: 18px; letter-spacing: -.01em; }
+  .v-b .brand span { color: var(--mfg); font-weight: 400; margin-left: 12px; font-size: 14px; }
+  .v-b .controls { display: flex; gap: 16px; align-items: center; }
+  .v-b .search { display: flex; align-items: baseline; gap: 16px; border-bottom: 2px solid var(--fg); padding: 24px 0 12px; }
+  .v-b .search input { flex: 1; border: 0; background: transparent; font-size: 28px; outline: none; padding: 0; min-width: 0; }
+  .v-b .search input::placeholder { color: var(--mfg); opacity: .7; }
+  .v-b .search .hint { font-size: 13px; color: var(--mfg); white-space: nowrap; }
+  .v-b .status { display: flex; justify-content: space-between; font-size: 13px; color: var(--mfg); padding: 16px 0 8px; }
+  .v-b .row { display: grid; grid-template-columns: 144px 1fr; gap: 24px; padding: 16px 16px 16px 12px; border-top: 1px solid var(--border); border-left: 4px solid transparent; cursor: pointer; transition: background .15s, border-color .15s; }
+  .v-b .row:hover { background: var(--sel); }
+  .v-b .row.sel { background: var(--sel); border-left-color: var(--primary); }
+  .v-b .when { font-size: 13px; color: var(--mfg); line-height: 1.5; }
+  .v-b .when strong { display: block; color: var(--fg); font-weight: 600; }
+  .v-b .src { font-size: 13px; color: var(--mfg); margin-bottom: 4px; }
+  .v-b .src b { color: var(--fg); font-weight: 600; margin-right: 8px; }
+  .v-b .title { font-weight: 600; font-size: 16px; margin: 0 0 4px; }
+  .v-b .snip { font-size: 14px; line-height: 1.6; color: var(--fg); opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .v-b mark { background: var(--hl); color: var(--hlfg); padding: 0 2px; border-radius: 2px; }
+  .v-b .empty { padding: 64px 0 64px 168px; max-width: 640px; }
+  @container (max-width: 720px) { .v-b .row { grid-template-columns: 1fr; gap: 4px; } .v-b .when strong { display: inline; margin-right: 8px; } .v-b .empty { padding-left: 0; } .v-b .search input { font-size: 22px; } .v-b .search .hint, .v-b .brand span { display: none; } .v-b .wrap { padding: 0 16px 48px; } }
+
+  /* ---------- Variant C: Split pane ---------- */
+  .v-c { --bg:#f7f8fa; --card:#ffffff; --fg:#15181e; --muted:#eceef2; --mfg:#5b6170; --border:#e0e3e9; --primary:#0b7a83; --pfg:#ffffff; --hl:rgba(11,122,131,.16); --sel:#e7f3f4; --r:6px; font-family: "Geist", system-ui, sans-serif; }
+  html[data-theme="dark"] .v-c { --bg:#13161b; --card:#1a1d23; --fg:#e5e7eb; --muted:#242830; --mfg:#9097a3; --border:#2a2f37; --primary:#45c4cc; --pfg:#0d1013; --hl:rgba(69,196,204,.22); --sel:#1d2a2e; }
+  .v-c .app { display: grid; grid-template-rows: 56px 1fr 32px; height: calc(100vh - 44px); }
+  .v-c .top { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--card); }
+  .v-c .brand { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .v-c .search { flex: 1; display: flex; align-items: center; gap: 8px; height: 36px; background: var(--muted); border-radius: var(--r); padding: 0 12px; border: 1px solid transparent; transition: border-color .15s; }
+  .v-c .search:focus-within { border-color: var(--primary); }
+  .v-c .search svg { color: var(--mfg); flex: none; }
+  .v-c .search input { flex: 1; border: 0; background: transparent; outline: none; font-size: 14px; min-width: 0; }
+  .v-c .controls { display: flex; gap: 12px; align-items: center; }
+  .v-c .main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; min-height: 0; }
+  .v-c .listcol { border-right: 1px solid var(--border); overflow-y: auto; min-height: 0; }
+  .v-c .status { font-size: 12px; color: var(--mfg); padding: 8px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); }
+  .v-c .row { padding: 10px 16px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; cursor: pointer; transition: background .1s; }
+  .v-c .row:hover { background: var(--muted); }
+  .v-c .row.sel { background: var(--sel); border-left-color: var(--primary); }
+  .v-c .l1 { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mfg); }
+  .v-c .tag { font-weight: 600; color: var(--fg); min-width: 56px; }
+  .v-c .l1 .date { margin-left: auto; white-space: nowrap; }
+  .v-c .l2 { font-size: 13px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v-c mark { background: var(--hl); color: var(--fg); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--primary); }
+  .v-c .preview { overflow-y: auto; padding: 32px 40px; min-height: 0; }
+  .v-c .preview .src { font-size: 13px; color: var(--mfg); display: flex; gap: 12px; flex-wrap: wrap; }
+  .v-c .preview .src b { color: var(--fg); }
+  .v-c .preview h2 { font-size: 24px; font-weight: 600; line-height: 1.25; margin: 16px 0; max-width: 64ch; letter-spacing: -.01em; }
+  .v-c .preview .body { font-size: 16px; line-height: 1.6; max-width: 64ch; }
+  .v-c .preview .dates { font-size: 13px; color: var(--mfg); margin: 24px 0; display: flex; gap: 24px; }
+  .v-c .foot { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--mfg); background: var(--card); }
+  .v-c .foot span { display: inline-flex; gap: 6px; align-items: center; }
+  .v-c .empty { padding: 48px 32px; max-width: 480px; }
+  @container (max-width: 760px) { .v-c .main { grid-template-columns: 1fr; } .v-c .preview { display: none; } .v-c .listcol { border-right: 0; } .v-c .controls .seg, .v-c .foot .opt { display: none; } }
+</style>
+</head>
+<body>
+
+<nav id="variant-nav" aria-label="Sketch variants">
+  <button class="variant-tab active" data-v="a">A: shadcn baseline</button>
+  <button class="variant-tab" data-v="d">A+: Baseline with thumbnails ★ Selected</button>
+  <button class="variant-tab" data-v="b">B: Ledger</button>
+  <button class="variant-tab" data-v="c">C: Split pane</button>
+</nav>
+
+<!-- Variant A: centred column, neutral shadcn tokens, indigo accent (the current UI-SPEC draft) -->
+<div id="variant-a" class="variant active">
+  <div class="stage v-a">
+    <header>
+      <div class="brand">Diggit</div>
+      <div class="controls">
+        <button class="demo" role="switch" aria-checked="true"><span class="track"></span>Demo library</button>
+        <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label class="sr" for="q-a">Search saved items</label>
+        <input id="q-a" class="q" placeholder="Search your saved posts, threads and videos" autocomplete="off">
+        <kbd>/</kbd>
+      </div>
+      <div class="status"></div>
+      <div class="list" role="listbox" aria-label="Results"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Variant A+: variant A with right-aligned thumbnails; meta line spans the row so the date column stays aligned -->
+<div id="variant-d" class="variant">
+  <div class="stage v-a thumbs">
+    <header>
+      <div class="brand">Diggit</div>
+      <div class="controls">
+        <button class="demo" role="switch" aria-checked="true"><span class="track"></span>Demo library</button>
+        <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label class="sr" for="q-d">Search saved items</label>
+        <input id="q-d" class="q" placeholder="Search your saved posts, threads and videos" autocomplete="off">
+        <kbd>/</kbd>
+      </div>
+      <div class="status"></div>
+      <div class="list" role="listbox" aria-label="Results"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Variant B: wide ledger, date column on the left, highlighter-yellow matches -->
+<div id="variant-b" class="variant">
+  <div class="stage v-b">
+    <div class="wrap">
+      <header>
+        <div class="brand">Diggit<span>Everything you saved, in one place</span></div>
+        <div class="controls">
+          <button class="demo" role="switch" aria-checked="true"><span class="track"></span>Demo library</button>
+          <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+        </div>
+      </header>
+      <div class="search">
+        <label class="sr" for="q-b">Search saved items</label>
+        <input id="q-b" class="q" placeholder="What do you remember about it?" autocomplete="off">
+        <span class="hint"><kbd>/</kbd> to search, <kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>↵</kbd> to open</span>
+      </div>
+      <div class="status"></div>
+      <div class="list" role="listbox" aria-label="Results"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Variant C: full-width split view, compact list + preview pane, keyboard footer -->
+<div id="variant-c" class="variant">
+  <div class="stage v-c">
+    <div class="app">
+      <div class="top">
+        <div class="brand">Diggit</div>
+        <div class="search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <label class="sr" for="q-c">Search saved items</label>
+          <input id="q-c" class="q" placeholder="Search saved items" autocomplete="off">
+          <kbd>/</kbd>
+        </div>
+        <div class="controls">
+          <button class="demo" role="switch" aria-checked="true"><span class="track"></span>Demo</button>
+          <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="system">System</button></div>
+        </div>
+      </div>
+      <div class="main">
+        <div class="listcol"><div class="status"></div><div class="list" role="listbox" aria-label="Results"></div></div>
+        <div class="preview" aria-live="polite"></div>
+      </div>
+      <div class="foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
+        <span><kbd>↵</kbd> Open original</span>
+        <span class="opt"><kbd>/</kbd> Search</span>
+        <span class="opt"><kbd>Esc</kbd> Clear</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="sketch-tools">
+  <div class="row"><span class="lbl">Viewport</span><button data-vp="390">Phone</button><button data-vp="820">Tablet</button><button data-vp="0" class="on">Desktop</button></div>
+  <div class="row"><span class="lbl">State</span><button data-st="results" class="on">Results</button><button data-st="empty">Empty</button><button data-st="nomatch">No match</button><button data-st="loading">Loading</button></div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+const TODAY = new Date('2026-10-31T12:00:00');
+const PL = { x: 'X', reddit: 'Reddit', youtube: 'YouTube', linkedin: 'LinkedIn' };
+const ITEMS = [
+  { p:'reddit', author:'u/brightloop', ctx:'r/agency', title:'How we priced retainers for agencies after losing money on hourly', text:'We moved every client to three retainer tiers anchored on outcomes, not hours. The middle tier does 70% of revenue. Biggest lesson: publish a floor price so small clients self-select out before the sales call.', date:'2026-10-29', kind:'saved', url:'reddit.com/r/agency/comments/1h8k2' },
+  { p:'x', author:'Mara Quinn', ctx:'@maraquinn', title:'', text:'Most agency pricing pages hide the number because they are scared of it. Put a starting price on the page. Our qualified leads went up and the tyre-kickers disappeared within a month.', date:'2026-10-27', kind:'saved', url:'x.com/maraquinn/status/18822' },
+  { p:'youtube', author:'Systems in Practice', ctx:'Systems in Practice', title:'Postgres indexes explained in 12 minutes', text:'B-tree, hash, GIN and BRIN indexes with real query plans. Covers when a partial index beats a full one and why your LIKE query ignores the index you just made.', date:'2026-10-25', kind:'saved', url:'youtube.com/watch?v=pg12min' },
+  { p:'linkedin', author:'Dana Whitfield', ctx:'Head of Growth, Northwind', title:'', text:'Cold email that got a 31% reply rate: one sentence on why them, one on the result we got for a similar company, one question. No calendar link in the first message.', date:'2026-10-22', kind:'saved', url:'linkedin.com/posts/danawhitfield_cold-email' },
+  { p:'reddit', author:'u/sourdough_sam', ctx:'r/Breadit', title:'Finally cracked the open crumb: 78% hydration, cold retard 36 hours', text:'Stretch and folds every 30 minutes for two hours, then straight into the fridge. The long cold proof did more than any flour change. Photos of crumb in the comments.', date:'2026-10-20', kind:'saved', url:'reddit.com/r/Breadit/comments/9fz1' },
+  { p:'x', author:'Theo Park', ctx:'@theopark', title:'', text:'React performance checklist I wish I had earlier: measure first with the profiler, then memo the expensive child, then virtualise long lists. Do not sprinkle useMemo everywhere.', date:'2026-10-18', kind:'saved', url:'x.com/theopark/status/18790' },
+  { p:'youtube', author:'Kitchen Physics', ctx:'Kitchen Physics', title:'Why your stir fry is soggy (and the fix)', text:'Overcrowded pans drop below the temperature where water evaporates faster than it leaves the vegetables. Cook in batches and get the wok properly hot.', date:'2026-10-14', kind:'saved', url:'youtube.com/watch?v=stirfry' },
+  { p:'linkedin', author:'Priya Raman', ctx:'Founder, Tally Studio', title:'', text:'We stopped doing free design pitches. Instead we sell a paid two-week discovery sprint. Clients who pay for discovery convert to full projects at about 80%.', date:'2026-10-10', kind:'posted', url:'linkedin.com/posts/priyaraman_discovery' },
+  { p:'reddit', author:'u/quietcompile', ctx:'r/ExperiencedDevs', title:'How do you say no to a feature without sounding difficult?', text:'Top answer: never say no, say what it costs. Put the feature next to the two things it would delay and let the stakeholder choose. Works far better than arguing scope.', date:'2026-10-06', kind:'saved', url:'reddit.com/r/ExperiencedDevs/comments/7xq' },
+  { p:'x', author:'Ines Duarte', ctx:'@inesdesigns', title:'', text:'Typography rule that fixed most of my layouts: limit body text to 65 characters per line and give headings less line-height than body. Everything starts looking intentional.', date:'2026-10-02', kind:'saved', url:'x.com/inesdesigns/status/18711' },
+  { p:'youtube', author:'Long Run Club', ctx:'Long Run Club', title:'Zone 2 training: the boring secret to running faster', text:'Eighty percent of weekly mileage at conversational pace. The talk test is good enough, you do not need a lab. Includes a 12 week beginner plan.', date:'2026-09-28', kind:'saved', url:'youtube.com/watch?v=zone2' },
+  { p:'reddit', author:'u/ledgerlight', ctx:'r/smallbusiness', title:'Raised prices 40% and lost only one client', text:'Sent a short email with 60 days notice, explained the new scope, offered to lock the old rate for 3 months if they prepaid. Half of them prepaid. Should have done it two years ago.', date:'2026-09-21', kind:'saved', url:'reddit.com/r/smallbusiness/comments/5kd' },
+  { p:'linkedin', author:'Marcus Bell', ctx:'Engineering Manager, Fieldwork', title:'', text:'Our incident reviews got useful when we banned the word "human error". Every review now has to name the missing guardrail instead. Repeat incidents dropped by half.', date:'2026-09-15', kind:'saved', url:'linkedin.com/posts/marcusbell_incidents' },
+  { p:'x', author:'Ravi Menon', ctx:'@ravibuilds', title:'', text:'Chrome extension tip: the offscreen document is where heavy work belongs in MV3. Service workers get killed after 30 seconds idle, offscreen documents do not.', date:'2026-09-09', kind:'saved', url:'x.com/ravibuilds/status/18630' },
+  { p:'youtube', author:'Design Notes', ctx:'Design Notes', title:'Building a colour system from one brand colour', text:'Generate a 12 step scale in OKLCH, pick text and background steps by contrast, then test it in both themes before touching components.', date:'2026-09-02', kind:'saved', url:'youtube.com/watch?v=oklch' },
+  { p:'reddit', author:'u/northbound_pm', ctx:'r/ProductManagement', title:'Template: one-page product brief that engineers actually read', text:'Problem, who has it, how we know, what success looks like, what we are not doing. That is the whole template. Anything longer goes in an appendix nobody opens.', date:'2026-08-27', kind:'saved', url:'reddit.com/r/ProductManagement/comments/3mm' },
+  { p:'linkedin', author:'Elena Sorova', ctx:'Partner, Brightside Ventures', title:'', text:'What I look for in a seed pitch: a founder who can explain the problem in one sentence, a customer quote that hurts, and a reason the timing is right now.', date:'2026-08-19', kind:'saved', url:'linkedin.com/posts/elenasorova_seed' },
+  { p:'x', author:'Jo Tanaka', ctx:'@jotanaka', title:'', text:'Kyoto in November: go to Tofukuji at opening time, skip Arashiyama on weekends, and eat at the tiny tofu place behind Nanzenji. Thread with the map pins below.', date:'2026-08-11', kind:'saved', url:'x.com/jotanaka/status/18501' },
+  { p:'youtube', author:'Systems in Practice', ctx:'Systems in Practice', title:'Rate limiting with a token bucket, from scratch', text:'Implements a token bucket in about 40 lines, then shows how to share it across instances with Redis and what breaks when clocks drift.', date:'2026-08-03', kind:'saved', url:'youtube.com/watch?v=tokenbucket' },
+  { p:'reddit', author:'u/frugal_fern', ctx:'r/personalfinance', title:'The boring index fund setup that finally stuck', text:'Automatic transfer the day after payday, one global index fund, one bond fund, rebalance once a year on my birthday. I stopped checking the app and my returns improved.', date:'2026-07-26', kind:'saved', url:'reddit.com/r/personalfinance/comments/2pp' },
+  { p:'linkedin', author:'Tomasz Nowak', ctx:'Staff Engineer, Parcel Labs', title:'', text:'Search relevance lesson: users do not remember titles, they remember a phrase from the middle. Index the body, weight the title, and show the matching sentence in results.', date:'2026-07-17', kind:'saved', url:'linkedin.com/posts/tomasznowak_search' },
+  { p:'x', author:'Ada Okafor', ctx:'@adaokafor', title:'', text:'Pricing for agencies, part 2: charge for the decision, not the deliverable. A brand strategy that saves a client a failed launch is worth more than 40 logo options.', date:'2026-07-08', kind:'saved', url:'x.com/adaokafor/status/18399' },
+  { p:'youtube', author:'Kitchen Physics', ctx:'Kitchen Physics', title:'The science of a perfect soft-boiled egg', text:'Six minutes thirty from boiling, straight into ice water. Starting from fridge-cold eggs matters more than egg size.', date:'2026-06-30', kind:'saved', url:'youtube.com/watch?v=softegg' },
+  { p:'reddit', author:'u/typed_tim', ctx:'r/typescript', title:'Zod vs hand-written type guards for API responses', text:'Zod wins when the API is not yours and changes without notice. Parse at the boundary, fail loudly, and keep the inferred type as the single source of truth.', date:'2026-06-21', kind:'posted', url:'reddit.com/r/typescript/comments/1zz' },
+  { p:'linkedin', author:'Grace Liu', ctx:'Design Lead, Lumen', title:'', text:'The fastest design review we ever ran: everyone silently writes comments on the screen for ten minutes, then we only discuss the ones that two people wrote.', date:'2026-06-12', kind:'saved', url:'linkedin.com/posts/graceliu_review' },
+  { p:'x', author:'Sam Ortiz', ctx:'@samortiz', title:'', text:'Keyboard shortcuts are a feature for your best users. Ship them on day one, show them in the UI, and never require them.', date:'2026-06-02', kind:'saved', url:'x.com/samortiz/status/18280' },
+  { p:'youtube', author:'Long Run Club', ctx:'Long Run Club', title:'Half marathon taper: what to do in the last two weeks', text:'Cut volume by 40 then 60 percent, keep a little intensity, sleep more, and do not try new shoes or gels on race day.', date:'2026-05-24', kind:'saved', url:'youtube.com/watch?v=taper' },
+  { p:'reddit', author:'u/pixel_and_pine', ctx:'r/web_design', title:'Agencies: how do you handle endless revision rounds?', text:'Two rounds included, each additional round billed at a fixed price written into the proposal. Clients get decisive very quickly once the third round has a number on it.', date:'2026-05-15', kind:'saved', url:'reddit.com/r/web_design/comments/8vv' },
+  { p:'linkedin', author:'Owen Hart', ctx:'CTO, Ledgerline', title:'', text:'We replaced our microservices with a modular monolith. Deploys went from 40 minutes to 6 and on-call pages dropped 70%. Boring architecture is a feature.', date:'2026-05-03', kind:'saved', url:'linkedin.com/posts/owenhart_monolith' },
+  { p:'x', author:'Lena Fischer', ctx:'@lenafischer', title:'', text:'Indexing 50k documents in the browser is fine. MiniSearch builds in about four seconds and queries in tens of milliseconds. You do not need a server for personal search.', date:'2026-04-22', kind:'saved', url:'x.com/lenafischer/status/18120' },
+  { p:'youtube', author:'Design Notes', ctx:'Design Notes', title:'Dense interfaces that still feel calm', text:'How tools like spreadsheets and code editors stay readable at high density: strict alignment, one accent colour, and type size differences instead of boxes.', date:'2026-04-10', kind:'saved', url:'youtube.com/watch?v=dense' },
+  { p:'reddit', author:'u/wanderlight', ctx:'r/solotravel', title:'Lisbon on a budget: what was actually worth it', text:'Tram 28 at 8am before the crowds, the free walking tour, and lunch menus in Alfama. Skip the rooftop bars, the viewpoints are free and better.', date:'2026-03-28', kind:'saved', url:'reddit.com/r/solotravel/comments/6tt' },
+  { p:'linkedin', author:'Nadia Karim', ctx:'Ops Consultant', title:'', text:'Agency owners: your utilisation target should be about 70%, not 90%. The missing 20% is where sales, hiring and training happen. Price your rate for that.', date:'2026-03-14', kind:'saved', url:'linkedin.com/posts/nadiakarim_utilisation' },
+  { p:'x', author:'Chris Vale', ctx:'@chrisvale', title:'', text:'Embeddings tip: prefix queries but not documents when the model expects it. Forgetting the query prefix quietly drops retrieval quality by a lot.', date:'2026-02-27', kind:'saved', url:'x.com/chrisvale/status/17990' },
+  { p:'youtube', author:'Systems in Practice', ctx:'Systems in Practice', title:'IndexedDB is faster than you think', text:'Benchmarks reading and writing tens of thousands of rows, why transactions matter, and when to batch writes into chunks.', date:'2026-02-09', kind:'saved', url:'youtube.com/watch?v=idb' },
+  { p:'reddit', author:'u/calm_kettlebell', ctx:'r/fitness', title:'Simple and Sinister changed my back pain', text:'Swings and get-ups five days a week, 30 minutes, no extra programming. Six months later my lower back stopped hurting after desk days.', date:'2025-12-18', kind:'saved', url:'reddit.com/r/fitness/comments/4kk' },
+  { p:'linkedin', author:'Ben Adeyemi', ctx:'Head of Sales, Arbor', title:'', text:'Discovery call question that changed our close rate: "What happens if you do nothing for another six months?" If the answer is "nothing much", walk away politely.', date:'2025-11-02', kind:'saved', url:'linkedin.com/posts/benadeyemi_discovery' },
+  { p:'x', author:'Mia Laurent', ctx:'@mialaurent', title:'', text:'Fixed-fee web projects for agencies work when you sell a fixed scope, not a fixed outcome. Write down what is out of scope in the same document as the price.', date:'2025-09-14', kind:'saved', url:'x.com/mialaurent/status/17550' },
+  { p:'youtube', author:'Kitchen Physics', ctx:'Kitchen Physics', title:'Cast iron seasoning myths, tested', text:'Soap is fine, flaxseed oil flakes, and the best seasoning is just cooking in it a lot. Tested over three months on identical pans.', date:'2025-06-03', kind:'saved', url:'youtube.com/watch?v=castiron' },
+  { p:'reddit', author:'u/oldthread', ctx:'r/Entrepreneur', title:'The pricing conversation that saved my consultancy', text:'A mentor told me to stop quoting days and start quoting a number for the problem. Same work, 2.5x the fee, and clients respected it more.', date:'2024-11-20', kind:'saved', url:'reddit.com/r/Entrepreneur/comments/0aa' },
+];
+
+const S = { v: 'a', q: '', sel: 0, demo: true, state: 'results', theme: 'light', results: [] };
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const WORD = /[\p{L}\p{N}']+/gu;
+
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+// Rough English stemming so "agencies" finds "agency" and "pricing" finds "priced"
+const stem = w => w.replace(/(ies|y)$/, 'i').replace(/(ing|ed|es|s|e)$/, '');
+
+function search(q) {
+  const toks = q.toLowerCase().match(WORD) || [];
+  const byDate = [...ITEMS].sort((a, b) => b.date.localeCompare(a.date));
+  if (!toks.length) return byDate.map(it => ({ it, hits: new Set() }));
+  const W = { title: 3, author: 2, ctx: 2, text: 1 };
+  const out = [];
+  for (const it of byDate) {
+    let score = 0, ok = true; const hits = new Set();
+    for (const t of toks) {
+      let best = 0;
+      for (const f in W) for (const w of (it[f].toLowerCase().match(WORD) || [])) {
+        let s = 0;
+        if (w.startsWith(t)) s = 1; else if (t.length >= 4 && stem(w).startsWith(stem(t))) s = .9; else if (t.length >= 3 && w.includes(t)) s = .7; else if (t.length >= 4 && lev(w, t) <= 1) s = .5;
+        if (s) { hits.add(w); best = Math.max(best, s * W[f]); }
+      }
+      if (!best) { ok = false; break; }
+      score += best;
+    }
+    if (ok) out.push({ it, hits, score });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+function hl(str, hits) {
+  if (!hits.size) return esc(str);
+  return str.split(/([\p{L}\p{N}']+)/u).map(p => hits.has(p.toLowerCase()) ? `<mark>${esc(p)}</mark>` : esc(p)).join('');
+}
+function snippet(text, hits, max) {
+  let start = 0;
+  if (hits.size) {
+    const m = [...text.matchAll(WORD)].find(m => hits.has(m[0].toLowerCase()));
+    if (m && m.index > max * .4) { start = text.lastIndexOf(' ', m.index - 40) + 1; }
+  }
+  let s = text.slice(start);
+  return (start ? '…' : '') + s;
+}
+function rel(d) {
+  const days = Math.round((TODAY - new Date(d + 'T12:00:00')) / 864e5);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  return new Date(d).toLocaleDateString('en', { month: 'short', year: 'numeric' });
+}
+const when = it => `${it.kind === 'saved' ? 'Saved' : 'Posted'} ${rel(it.date)}`;
+const headline = (it, hits) => it.title ? hl(it.title, hits) : '';
+
+const root = () => document.getElementById('variant-' + S.v);
+
+function render() {
+  const r = root();
+  const list = r.querySelector('.list'), status = r.querySelector('.status'), preview = r.querySelector('.preview');
+  r.querySelectorAll('.demo').forEach(b => b.setAttribute('aria-checked', String(S.demo)));
+  let state = S.state;
+  if (!S.demo) state = 'empty';
+  if (state === 'results') { S.results = search(S.q); if (!S.results.length) state = 'nomatch'; }
+  if (state === 'nomatch' && S.state === 'nomatch' && !S.q) { S.q = 'invoice template'; r.querySelector('.q').value = S.q; }
+
+  if (preview) preview.innerHTML = '';
+  if (state === 'empty') {
+    status.textContent = '';
+    list.innerHTML = `<div class="empty"><h2>Your saved items will show up here</h2><p>Connect a platform in a later version, or try Diggit now with a sample library of X, Reddit, YouTube and LinkedIn posts. It stays on this device and you can remove it any time.</p><button class="btn-primary" data-act="load">Load sample library</button></div>`;
+    return;
+  }
+  if (state === 'loading') {
+    status.textContent = 'Loading sample library';
+    list.innerHTML = Array.from({ length: 6 }, () => `<div class="row" aria-hidden="true"><div class="skel" style="width:30%"></div><div class="skel" style="width:85%;margin-top:10px"></div><div class="skel" style="width:60%;margin-top:8px"></div></div>`).join('');
+    return;
+  }
+  if (state === 'nomatch') {
+    status.textContent = '';
+    list.innerHTML = `<div class="empty"><h2>Nothing matches “${esc(S.q)}”</h2><p>Try fewer words, or a word you remember from the post itself rather than its title.</p><button class="btn-ghost" data-act="clear">Clear search</button></div>`;
+    return;
+  }
+  const res = S.results;
+  S.sel = Math.min(S.sel, res.length - 1);
+  const n = res.length;
+  status.innerHTML = S.q ? `${n} ${n === 1 ? 'result' : 'results'} for “${esc(S.q)}”` : `${n} saved items, newest first`;
+  if (S.v === 'b') status.innerHTML = `<span>${status.innerHTML}</span><span>Sample library</span>`;
+  list.innerHTML = res.map(({ it, hits }, i) => ROW[S.v](it, hits, i)).join('');
+  if (preview && res[S.sel]) preview.innerHTML = PREVIEW(res[S.sel].it, res[S.sel].hits);
+}
+
+const ROW = {
+  a: (it, h, i) => `<div class="row${i === S.sel ? ' sel' : ''}" role="option" aria-selected="${i === S.sel}" data-i="${i}">
+      <div class="meta"><span class="badge">${PL[it.p]}</span><span>${hl(it.author, h)}</span><span>${it.ctx !== it.author ? hl(it.ctx, h) : ''}</span><span class="date">${when(it)}</span></div>
+      ${it.title ? `<div class="title">${headline(it, h)}</div>` : '<div style="height:8px"></div>'}
+      <div class="snip">${hl(snippet(it.text, h, 160), h)}</div></div>`,
+  b: (it, h, i) => `<div class="row${i === S.sel ? ' sel' : ''}" role="option" aria-selected="${i === S.sel}" data-i="${i}">
+      <div class="when"><strong>${PL[it.p]}</strong>${when(it)}</div>
+      <div><div class="src"><b>${hl(it.author, h)}</b>${it.ctx !== it.author ? hl(it.ctx, h) : ''}</div>
+      ${it.title ? `<div class="title">${headline(it, h)}</div>` : ''}
+      <div class="snip">${hl(snippet(it.text, h, 200), h)}</div></div></div>`,
+  c: (it, h, i) => `<div class="row${i === S.sel ? ' sel' : ''}" role="option" aria-selected="${i === S.sel}" data-i="${i}">
+      <div class="l1"><span class="tag">${PL[it.p]}</span><span>${hl(it.author, h)}</span><span class="date">${rel(it.date)}</span></div>
+      <div class="l2">${it.title ? headline(it, h) : hl(snippet(it.text, h, 90), h)}</div></div>`,
+};
+// Which items carry media: every YouTube video, plus a few image posts. Placeholders stand in for real images.
+const IMAGE_POSTS = new Set(['reddit.com/r/Breadit/comments/9fz1', 'x.com/jotanaka/status/18501', 'x.com/inesdesigns/status/18711', 'reddit.com/r/solotravel/comments/6tt', 'reddit.com/r/fitness/comments/4kk']);
+function thumb(it) {
+  const video = it.p === 'youtube';
+  if (!video && !IMAGE_POSTS.has(it.url)) return '';
+  let h = 0; for (const c of it.url) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const dur = `${4 + h % 18}:${String(h % 60).padStart(2, '0')}`;
+  return `<div class="thumb" role="img" aria-label="${video ? 'Video thumbnail' : 'Post image'}" style="background:linear-gradient(135deg,hsl(${h} 32% 62%),hsl(${(h + 50) % 360} 38% 34%))">${video ? `<span class="play"></span><span class="dur">${dur}</span>` : ''}</div>`;
+}
+ROW.d = (it, h, i) => {
+  const t = thumb(it);
+  return `<div class="row${i === S.sel ? ' sel' : ''}" role="option" aria-selected="${i === S.sel}" data-i="${i}">
+      <div class="meta"><span class="badge">${PL[it.p]}</span><span>${hl(it.author, h)}</span><span>${it.ctx !== it.author ? hl(it.ctx, h) : ''}</span><span class="date">${when(it)}</span></div>
+      <div class="body${t ? ' has-thumb' : ''}"><div>${it.title ? `<div class="title">${headline(it, h)}</div>` : ''}<div class="snip">${hl(snippet(it.text, h, 160), h)}</div></div>${t}</div></div>`;
+};
+
+const PREVIEW = (it, h) => `<div class="src"><b>${PL[it.p]}</b><span>${hl(it.author, h)}</span>${it.ctx !== it.author ? `<span>${hl(it.ctx, h)}</span>` : ''}</div>
+  ${it.title ? `<h2>${headline(it, h)}</h2>` : '<div style="height:24px"></div>'}
+  <div class="body">${hl(it.text, h)}</div>
+  <div class="dates"><span>${when(it)}</span><span>${it.url}</span></div>
+  <button class="btn-primary" data-act="open">Open on ${PL[it.p]}</button>`;
+
+function openSel() {
+  const r = S.results[S.sel]; if (!r) return;
+  toast(`Opens ${r.it.url} in a new tab`);
+}
+let tt; function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1800); }
+
+function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === S.theme)));
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+function showVariant(v) {
+  S.v = v;
+  document.querySelectorAll('.variant').forEach(el => el.classList.toggle('active', el.id === 'variant-' + v));
+  document.querySelectorAll('.variant-tab').forEach(t => t.classList.toggle('active', t.dataset.v === v));
+  root().querySelector('.q').value = S.q;
+  render();
+  root().querySelector('.q').focus();
+}
+function scrollSel() { const el = root().querySelector('.row.sel'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, .row'); if (!t) return;
+  if (t.matches('.variant-tab')) return showVariant(t.dataset.v);
+  if (t.dataset.theme) { S.theme = t.dataset.theme; return applyTheme(); }
+  if (t.matches('.demo')) { S.demo = !S.demo; S.state = 'results'; markTools(); toast(S.demo ? 'Sample library loaded' : 'Sample library removed'); return render(); }
+  if (t.dataset.vp !== undefined) { document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('on', b === t)); document.querySelectorAll('.stage').forEach(s => s.style.maxWidth = t.dataset.vp === '0' ? '' : t.dataset.vp + 'px'); return; }
+  if (t.dataset.st) { S.state = t.dataset.st; S.demo = S.state !== 'empty'; if (S.state === 'results' && S.q === 'invoice template') { S.q = ''; root().querySelector('.q').value = ''; } markTools(); return render(); }
+  if (t.dataset.act === 'load') { S.demo = true; S.state = 'loading'; render(); setTimeout(() => { S.state = 'results'; markTools(); render(); toast('Sample library loaded'); }, 900); return; }
+  if (t.dataset.act === 'clear') { S.q = ''; root().querySelector('.q').value = ''; S.state = 'results'; markTools(); render(); root().querySelector('.q').focus(); return; }
+  if (t.dataset.act === 'open') return openSel();
+  if (t.matches('.row') && t.dataset.i) {
+    const i = +t.dataset.i;
+    if (S.v === 'c' && i !== S.sel) { S.sel = i; return render(); }
+    S.sel = i; render(); openSel();
+  }
+});
+function markTools() { document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === (S.demo ? S.state : 'empty'))); }
+
+document.addEventListener('input', e => {
+  if (!e.target.matches('.q')) return;
+  S.q = e.target.value; S.sel = 0; if (S.state !== 'empty') S.state = 'results'; markTools(); render();
+});
+document.addEventListener('keydown', e => {
+  const inInput = e.target.matches('input');
+  if (e.key === '/' && !inInput) { e.preventDefault(); root().querySelector('.q').focus(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!S.results.length) return;
+    e.preventDefault();
+    S.sel = Math.max(0, Math.min(S.results.length - 1, S.sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    render(); scrollSel(); return;
+  }
+  if (e.key === 'Enter' && inInput) { e.preventDefault(); openSel(); return; }
+  if (e.key === 'Escape') { if (S.q) { S.q = ''; e.target.value = ''; S.sel = 0; S.state = 'results'; markTools(); render(); } else if (inInput) e.target.blur(); }
+});
+
+applyTheme();
+render();
+root().querySelector('.q').focus();
+</script>
+</body>
+</html>
