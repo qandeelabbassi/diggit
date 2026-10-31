@@ -144,7 +144,7 @@ export function ResultRow({
             {highlight(snippet(item.text, terms), terms)}
           </p>
         </div>
-        {item.media && <MediaSlot media={item.media} />}
+        {item.media && <MediaSlot key={item.id} media={item.media} />}
       </div>
     </a>
   );
