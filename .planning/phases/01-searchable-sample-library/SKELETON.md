@@ -5,7 +5,7 @@
 
 ## Capability Proven End-to-End
 
-From the Diggit toolbar icon the user opens the full page (`app.html`), clicks `Load sample library`, and the 40 sample items are written to the on-device Dexie database and listed newest first, still there after a reload, from an unpacked build loaded in Chrome (plan 01-01, task 2; proven by `e2e/skeleton.spec.ts`).
+From the Diggit toolbar icon the user opens the full page (`app.html`), clicks `Load sample library`, and the 40 sample items are written to the on-device Dexie database and listed newest first, still there after a reload, from an unpacked build loaded in Chrome (plan 01-02, task 1, on the plan 01-01 toolchain; proven by `e2e/skeleton.spec.ts`).
 
 ## Architectural Decisions
 
@@ -27,10 +27,10 @@ From the Diggit toolbar icon the user opens the full page (`app.html`), clicks `
 ## Stack Touched in Phase 1
 
 - [ ] Project scaffold (WXT, React, TS, Tailwind, shadcn, ESLint, Vitest, Playwright) — plan 01-01
-- [ ] Routing — `app.html` plus the `#/sample/{id}` hash route — plans 01-01, 01-03
-- [ ] Database — real write (`seedDemo` in one transaction) and real read (`useLiveQuery` newest-first) — plan 01-01
-- [ ] UI — `Load sample library` button wired to the database — plan 01-01; search box wired to the offscreen Worker — plan 01-02
-- [ ] Deployment — documented local full-stack run: `pnpm build`, load `.output/chrome-mv3` unpacked — plan 01-01
+- [ ] Routing — `app.html` plus the `#/sample/{id}` hash route — plans 01-02, 01-04
+- [ ] Database — real write (`seedDemo` in one transaction) and real read (`useLiveQuery` newest-first) — plan 01-02
+- [ ] UI — `Load sample library` button wired to the database — plan 01-02; search box wired to the offscreen Worker — plan 01-03
+- [ ] Deployment — documented local full-stack run: `pnpm build`, load `.output/chrome-mv3` unpacked — plan 01-02 (toolchain from 01-01)
 
 ## Out of Scope (Deferred to Later Slices)
 

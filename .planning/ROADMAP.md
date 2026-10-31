@@ -33,14 +33,15 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Each result shows its platform, author/handle, a snippet with matched words highlighted, and a date labelled "posted" or "saved"; clicking a result opens the original item
   4. With a 10k-item sample library loaded, scrolling the newest-first list stays smooth
   5. User can switch between light, dark and system theme and every screen follows it; a component styled outside shadcn/ui tokens fails the lint check
-**Plans**: 5 plans
+**Plans**: 6 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Walking skeleton: package gate, WXT/shadcn scaffold, Dexie demo seed + newest-first list, tokens + SET-04 lint gate
-- [ ] 01-02-PLAN.md — Off-thread keyword search: offscreen Worker + MiniSearch behind SearchEngine, shared stemming tokenizer, 10k seeded library
-- [ ] 01-03-PLAN.md — Results: virtualized highlighted ResultRows, posted/saved dates, sample item page, keyboard-first search field
-- [ ] 01-04-PLAN.md — Header, light/dark/system theme without flash, Demo library switch, first-run/loading/no-match/error states, pickaxe + icons
-- [ ] 01-05-PLAN.md — Proof: kitchen sink screenshots + axe, 10k scroll trace, offscreen/versionchange checks, production build assertions
+- [ ] 01-01-PLAN.md — Toolchain: package gate, exact-pinned WXT/React/TS/Tailwind/shadcn scaffold, token system, SET-04 lint gate with proof test
+- [ ] 01-02-PLAN.md — Walking skeleton: toolbar → app.html → Load sample library → Dexie (one transaction) → newest-first list, Playwright harness
+- [ ] 01-03-PLAN.md — Off-thread keyword search: offscreen Worker + MiniSearch behind SearchEngine, shared stemming tokenizer, 10k seeded library, index-lag hold hook
+- [ ] 01-04-PLAN.md — Results: virtualized highlighted ResultRows, posted/saved dates, sample item page, keyboard-first search field
+- [ ] 01-05-PLAN.md — Header, light/dark/system theme without flash, Demo library switch, all UI-SPEC states with deterministic E2E hooks, pickaxe + icons
+- [ ] 01-06-PLAN.md — Proof: kitchen sink screenshots + axe, 10k scroll trace, offscreen/versionchange checks, production build assertions
 **UI hint**: yes
 
 ### Phase 2: Reddit Sync End to End
@@ -145,7 +146,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Searchable Sample Library | 0/5 | Planned | - |
+| 1. Searchable Sample Library | 0/6 | Planned | - |
 | 2. Reddit Sync End to End | 0/TBD | Not started | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
