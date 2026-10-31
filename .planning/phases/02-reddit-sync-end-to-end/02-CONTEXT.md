@@ -39,6 +39,9 @@ Out of this phase: semantic search (Phase 3), palette/overlay (Phase 4), other c
 - Tests: sanitised recorded Reddit JSON fixtures drive Vitest contract tests (parser, normaliser, state machine, back-off, merge/no-duplicate, no-delete-on-absence). Playwright E2E runs against a local fake Reddit server (e2e builds add a localhost host permission), covering import, resume after SW termination, no duplicates, re-sync, schema-change and logged-out states, and disconnect + delete.
 - Live verification: a manual smoke test at UAT with the user's real Reddit account (saves import; the saved list is identical before and after).
 
+### UI Lint Decision (user, 2026-11-01, during UI-SPEC review)
+- The generated shadcn `sheet.tsx` and `alert-dialog.tsx` overlays keep `bg-black/10`; a two-file ESLint override exempts exactly those files from the black/white colour ban (the user chose this over swapping in a token scrim).
+
 ### Claude's Discretion
 - Dexie schema additions (e.g. `syncState`, per-item `lastSeenAt`/`stillListed`/`nsfw`/`savedOrder`) and the version upgrade, connector/transport/registry file layout, message names, exact alarm names, and lease duration — within the decisions above.
 

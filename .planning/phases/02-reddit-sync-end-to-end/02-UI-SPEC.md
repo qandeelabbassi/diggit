@@ -1,7 +1,7 @@
 ---
 phase: "02"
 slug: "reddit-sync-end-to-end"
-status: draft
+status: approved
 shadcn_initialized: true
 preset: none
 extends: "../01-searchable-sample-library/01-UI-SPEC.md"
@@ -338,7 +338,7 @@ Performance: a sync writing items must not re-render the whole list or reset scr
 
 ## Enforcement (additions to Phase 1)
 
-- Generated `src/components/ui/sheet.tsx` and `src/components/ui/alert-dialog.tsx` contain `bg-black/10` on their overlays, which the `colorRules` pattern `bg-black|bg-white|...` rejects. Decided resolution (user-approved 2026-11-01, same pattern as the Phase 1 `toggle-group.tsx` exemption): add one more ESLint override in `eslint.config.js` for exactly those two files whose `no-restricted-classes` list is `colorRules` without the black/white rule, with a comment naming the reason. The files are not hand-edited; a later `shadcn add` re-run stays lint-clean. Fallback if the user declines: after `shadcn add`, swap `bg-black/10` for a token overlay in a wrapper (`SheetContent` is composed by the generated file, so this would need a small repo-owned copy; not preferred).
+- Generated `src/components/ui/sheet.tsx` and `src/components/ui/alert-dialog.tsx` contain `bg-black/10` on their overlays, which the `colorRules` pattern `bg-black|bg-white|...` rejects. Decided resolution (user-approved 2026-11-01, same per-file override mechanism as the Phase 1 `toggle-group.tsx` style-prop exemption (recorded in STATE.md); recorded in 02-CONTEXT.md): add one more ESLint override in `eslint.config.js` for exactly those two files whose `no-restricted-classes` list is `colorRules` without the black/white rule, with a comment naming the reason. The files are not hand-edited; a later `shadcn add` re-run stays lint-clean. Fallback if the user declines: after `shadcn add`, swap `bg-black/10` for a token overlay in a wrapper (`SheetContent` is composed by the generated file, so this would need a small repo-owned copy; not preferred).
 - The new composed components (`PlatformRow`, `PlatformsSheet`, `DisconnectDialog`, `SyncIndicator`, `PlatformsButton`) are app code: arbitrary-value, palette-colour, hex and `style` rules apply in full.
 - Kitchen sink additions (`kitchen-sink.html`, light and dark, wide and 520px): the header with each indicator state (idle, syncing, attention one, attention several); `PlatformsSheet` open in every Reddit row state in the Copywriting table plus the three `Coming soon` rows; `Sync all` enabled and disabled; `DisconnectDialog` with the box unticked, ticked, and absent (0 items), and with the `The current sync will stop.` sentence; `ResultRow` for a Reddit post with self-text, a link post without self-text, a saved comment, a removed comment, and a long subreddit/author; first run with `Connect a platform`; the importing state; the status line with the importing suffix. Playwright `toHaveScreenshot` baselines and an axe pass cover them; add `reducedMotion: 'reduce'` assertions for the sheet and dialog.
 - E2E assertions that map to this contract: connect flow state changes; error rows show the exact sentence and action for `auth_required` and `schema_changed` against the fake Reddit server; disconnect with the box ticked deletes only real Reddit items and leaves demo items; `Sync now` is disabled during back-off; the status line never shows `0 saved items` after a `schema_changed` run.
@@ -395,7 +395,7 @@ No third-party registries are declared, so the `npx shadcn view` vetting gate do
 
 Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confirm or override at plan time.
 
-1. DECIDED (user, 2026-11-01): overlay lint exemption. Generated `sheet.tsx` and `alert-dialog.tsx` use `bg-black/10`; a two-file ESLint override allows it in exactly those files, the same pattern as the Phase 1 `toggle-group.tsx` exemption. Not an open question; implement as written under Enforcement.
+1. DECIDED (user, 2026-11-01): overlay lint exemption. Generated `sheet.tsx` and `alert-dialog.tsx` use `bg-black/10`; a two-file ESLint override allows it in exactly those files, the same per-file override mechanism as the Phase 1 `toggle-group.tsx` style-prop exemption (recorded in STATE.md); recorded in 02-CONTEXT.md. Not an open question; implement as written under Enforcement.
 2. `Comment on ` prefix requires a `kind: 'post' | 'comment'` (or equivalent) field on `Item`; it is within CONTEXT's Dexie discretion. Without it, comments would look like posts.
 3. `Check for updates` uses `browser.runtime.requestUpdateCheck()`. Verify it behaves in dev/e2e builds (it may return `throttled` or `no_update`) and that Web Store installs return `update_available` correctly. Fallback if unreliable: replace the button with a link to the extension's Web Store page and keep the sentence unchanged.
 4. Which errors raise the header attention icon: default `auth_required`, `schema_changed`, `unknown`. `rate_limited`, `network` and `platform_blocked` self-heal and show only inside the sheet. Confirm that `platform_blocked` should not raise the icon.
@@ -413,12 +413,12 @@ Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confi
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: FLAG (overlay exemption user-approved, see 02-CONTEXT.md)
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: FLAG (inherited `px-px` on `<mark>` accepted as exception)
 - [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-01 (UI checker, revision 1)
