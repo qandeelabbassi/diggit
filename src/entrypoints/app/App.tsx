@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { Header } from '@/components/header';
 import { ResultList, optionId, type ResultListHandle } from '@/components/result-list';
 import { SampleItemView } from '@/components/sample-item-view';
 import { SearchField } from '@/components/search-field';
@@ -119,11 +120,7 @@ function Library() {
 
   return (
     <div className="@container min-h-svh">
-      <header className="flex h-16 items-center border-b border-border">
-        <div className="mx-auto w-full max-w-3xl px-6 @max-narrow:px-4">
-          <h1 className="text-base font-semibold">Diggit</h1>
-        </div>
-      </header>
+      <Header />
       <main className="mx-auto max-w-3xl px-6 @max-narrow:px-4">
         {total === 0 && (
           <div className="flex flex-col items-start gap-2 pt-6">

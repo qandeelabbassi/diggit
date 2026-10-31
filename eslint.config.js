@@ -64,6 +64,14 @@ export default defineConfig(
     },
   },
   {
+    // Classic browser scripts shipped as-is from public/.
+    files: ['public/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { document: 'readonly', localStorage: 'readonly', matchMedia: 'readonly' },
+    },
+  },
+  {
     files: ['src/components/ui/**/*.tsx'],
     rules: {
       'better-tailwindcss/no-restricted-classes': ['error', { restrict: colorRules }],
