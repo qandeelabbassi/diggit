@@ -560,20 +560,20 @@ Measured: `{longTasks: [], p50: 16.7, p95: 16.8, max: 33.3, domRows: 23}`. Do no
 | A8 | Web Store accepts the `offscreen` permission with the `WORKERS` reason and the justification string used (Phase 7 concern) | Pattern 2 | Resubmission risk later |
 | A9 | The 50k figures extrapolate the 10k design well enough for Phase 3 planning (single-letter query 198 ms round trip at 50k; Dexie `primaryKeys()` browse 497 ms at 50k) | Pattern 4 | Phase 6 must revisit browse at 50k (engine-held sorted ids avoid the IDB cursor) |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Stemming / substring behaviour vs the sketch.**
+1. **Stemming / substring behaviour vs the sketch.** RESOLVED: light stemming in the shared tokenizer (01-CONTEXT.md, Post-research decisions).
    - What we know: decided tuning (prefix + fuzzy, no stemmer) does not match `agency` to `agencies` or `pricing` to `priced`; the sketch demo did. SRCH-01 only requires prefix and typo tolerance. Phase 3's semantic leg covers morphology.
    - What's unclear: whether the user expects sketch-level leniency in Phase 1.
    - Recommendation: ship as decided; if desired, a 5-line suffix-stripping `processTerm` in the shared tokenizer is the only place to change (it must apply to both index and highlight). Raise as a one-line question at plan review, default "no stemming".
-2. **Amend UI-SPEC Enforcement for `components/ui/**`.**
+2. **Amend UI-SPEC Enforcement for `components/ui/**`.** RESOLVED: scoped amendment recorded in 01-UI-SPEC.md Enforcement and 01-CONTEXT.md.
    - What we know: the ban on arbitrary values cannot apply to shadcn-generated files (Pitfall 2).
    - Recommendation: record the scoped override as a deliberate spec amendment in plan 1 (planner should not re-open it). The user said "a component styled outside shadcn/ui tokens fails the lint check"; app components do.
-3. **Browse path (Dexie vs Worker).**
+3. **Browse path (Dexie vs Worker).** RESOLVED: page-side Dexie browse; Worker `browse()` still built and tested (01-CONTEXT.md).
    - What we know: UI-SPEC says "Empty query: browse mode ... no engine call needed" and requires browse to stay usable while the index builds; CONTEXT says the Worker returns ordered ids. Dexie browse is 51 ms at 10k, 497 ms at 50k.
    - Recommendation: Phase 1 page uses Dexie `orderBy('sortDate').reverse().primaryKeys()` in `useLiveQuery`; implement and unit-test `SearchEngine.browse()` anyway for Phase 4 and 50k. Confirm at plan review.
-4. **Where does `meta.seq` live relative to the UI-SPEC data model?** It is an extra `meta` table (key/value). Needed for index-lag detection; small, Phase 2 can swap it for a per-item change feed.
-5. **10k generator vocabulary.** Not tested for realism; the spike vocabulary is about 90 words (so result sets were huge, a worst case). A richer vocabulary only makes searches faster. Use at least a few hundred words so rare-term and no-match queries are testable.
+4. **Where does `meta.seq` live relative to the UI-SPEC data model?** RESOLVED: keep a `meta` key/value store in the v1 schema (01-CONTEXT.md, Claude's Discretion). It is an extra `meta` table (key/value). Needed for index-lag detection; small, Phase 2 can swap it for a per-item change feed.
+5. **10k generator vocabulary.** RESOLVED: generator uses a vocabulary of a few hundred words (Claude's Discretion). Not tested for realism; the spike vocabulary is about 90 words (so result sets were huge, a worst case). A richer vocabulary only makes searches faster. Use at least a few hundred words so rare-term and no-match queries are testable.
 
 ## Environment Availability
 

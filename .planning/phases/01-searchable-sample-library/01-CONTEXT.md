@@ -43,6 +43,8 @@ All visual, copy, interaction and demo-data decisions are locked in `01-UI-SPEC.
 - Lint scope: the arbitrary-value ban (`\[.+\]`) applies to app code only; generated `src/components/ui/*` keeps the palette-colour, font-weight, `no-conflicting-classes` and `no-unknown-classes` rules. Recorded as an amendment in `01-UI-SPEC.md` Enforcement.
 
 ### Claude's Discretion
+- Storage naming (decided at plan review 2026-10-31, within the discretion the user granted for internal shapes): Dexie database name `diggit`; v1 stores `items` and `meta` (key/value; `meta.seq` is bumped on every items write so the search Worker can detect index lag); the item date field is named `sortDate` (with `dateKind` saying whether it is posted or saved). These are on-disk names: later changes need a Dexie version upgrade.
+- 10k generator uses a vocabulary of a few hundred words so result sets are realistic.
 - Exact message contract names, worker file layout, generator vocabulary and seed, and the internal shape of the `SearchEngine` interface beyond the operations listed above.
 
 </decisions>
