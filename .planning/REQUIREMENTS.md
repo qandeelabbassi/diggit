@@ -62,7 +62,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Full View
 
-- [ ] **VIEW-01**: User can browse all saved items newest first without a query, scrolling smoothly at 10k+ items
+- [x] **VIEW-01**: User can browse all saved items newest first without a query, scrolling smoothly at 10k+ items
 - [ ] **VIEW-02**: User can filter by one or more platforms, with item counts per platform
 - [ ] **VIEW-03**: User can filter by date range, with dates labelled honestly as posted or saved
 - [ ] **VIEW-04**: User can sort by relevance (with a query), newest or oldest
@@ -79,8 +79,8 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 - [ ] **SET-01**: User can delete all local Diggit data with one confirmation
 - [ ] **SET-02**: User can delete one platform's data, and is offered this when disconnecting it
-- [ ] **SET-03**: User can choose light, dark or system theme
-- [ ] **SET-04**: All UI uses the shadcn/ui components and tokens only; off-system styling fails the lint check
+- [x] **SET-03**: User can choose light, dark or system theme
+- [x] **SET-04**: All UI uses the shadcn/ui components and tokens only; off-system styling fails the lint check
 
 ### Launch
 
@@ -174,7 +174,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | QS-03 | Phase 4 | Pending |
 | QS-04 | Phase 4 | Pending |
 | QS-05 | Phase 4 | Pending |
-| VIEW-01 | Phase 1 | Pending |
+| VIEW-01 | Phase 1 | Complete |
 | VIEW-02 | Phase 6 | Pending |
 | VIEW-03 | Phase 6 | Pending |
 | VIEW-04 | Phase 6 | Pending |
@@ -185,8 +185,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ONB-04 | Phase 7 | Pending |
 | SET-01 | Phase 6 | Pending |
 | SET-02 | Phase 2 | Pending |
-| SET-03 | Phase 1 | Pending |
-| SET-04 | Phase 1 | Pending |
+| SET-03 | Phase 1 | Complete |
+| SET-04 | Phase 1 | Complete |
 | LNCH-01 | Phase 1 | Complete |
 | LNCH-02 | Phase 7 | Pending |
 | LNCH-03 | Phase 7 | Pending |

@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Searchable Sample Library
-status: executing
-stopped_at: Completed 01-05-PLAN.md
-last_updated: "2026-10-31T20:42:12.633Z"
+status: verifying
+stopped_at: Completed 01-06-PLAN.md
+last_updated: "2026-10-31T21:07:56.350Z"
 last_activity: 2026-10-31
 last_activity_desc: Phase 01 execution started
-state_head: 3f14437e38e74a3b92afe50d2b5f837cf3389b5c
+state_head: a21173cfc68483be1260065755a591fb325ceb08
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 6
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-20)
 
 Phase: 01 (Searchable Sample Library) — EXECUTING
 Plan: 6 of 6
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-10-31 — Phase 01 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -61,6 +61,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P03 | 25min | 3 tasks | 16 files |
 | Phase 01 P04 | 25min | 3 tasks | 26 files |
 | Phase 01 P05 | 20 min | 3 tasks | 26 files |
+| Phase 01 P06 | 30 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -86,6 +87,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Seeding stays in a settling phase until the new rows reach the page, so first run never flashes; focus is forced to the search field after a seed
 - [Phase 01]: Theme persisted in WXT storage (storage permission added) and mirrored to localStorage; public/theme-init.js applies it before first paint; System follows the OS live (assumption A-01, confirm at verify-work)
 - [Phase 01]: Test seams live in src/lib/test-hooks.ts and every call site is guarded by MODE !== 'production', so production bundles contain no hooks
+- [Phase 01]: 01-06: build:e2e sets NODE_ENV=production so e2e and perf specs run React's production runtime — Dev JSX made 10% of 10k-scroll frames take 33ms or more (p95 49.9ms); production p95 is 16.7ms
+- [Phase 01]: 01-06: kitchen sink omits destructive Button and Badge variants — UI-SPEC has no destructive button in Phase 1 and both fail axe colour-contrast in light mode with #dc2626
 
 ### Pending Todos
 
@@ -106,6 +109,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-10-31T20:42:12.580Z
-Stopped at: Completed 01-05-PLAN.md
+Last session: 2026-10-31T21:07:56.295Z
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None
