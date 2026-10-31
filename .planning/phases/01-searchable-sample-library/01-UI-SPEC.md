@@ -1,10 +1,13 @@
 ---
 phase: "01"
 slug: "searchable-sample-library"
-status: draft
+status: approved
+reviewed_at: "2026-10-31"
 shadcn_initialized: false
 preset: none
 created: "2026-10-29"
+updated: "2026-10-31"
+sketch_sources: ["001-full-page-direction", "002-result-row-density", "003-empty-and-first-run", "004-pickaxe-mark-and-motion"]
 ---
 
 # Phase 1 — UI Design Contract
@@ -13,7 +16,31 @@ created: "2026-10-29"
 >
 > Scope: ONE surface, the full page (`app.html`). No popup, no overlay (Phase 4), no filters or sort control (Phase 6), no sync status (Phase 2), no semantic badge (Phase 3), no onboarding (Phase 7). Requirements covered: SRCH-01, SRCH-06, VIEW-01, SET-03, SET-04, LNCH-01.
 >
-> Sources: ROADMAP.md Phase 1 success criteria, REQUIREMENTS.md, `.planning/research/STACK.md` and `.claude/CLAUDE.md` (shadcn-only, Base UI base, tokens-only lint, no remote fonts). No CONTEXT.md and no phase RESEARCH.md exist; every value below not traceable to those files is a default chosen here and marked "default".
+> Revision 2026-10-31: rebased on the four validated sketches (`.claude/skills/sketch-findings-diggit/`, wrapped 2026-10-31). Sketch findings are LOCKED and win over the 2026-10-29 draft wherever they differ. Each sketch-derived decision is tagged `[S001]` to `[S004]`. Values tagged `[default]` fill a gap the sketches, ROADMAP, REQUIREMENTS and STACK.md do not answer; they are listed in "Open Items for the Planner" for confirmation. Everything else traces to ROADMAP.md Phase 1 success criteria, REQUIREMENTS.md, `.planning/research/STACK.md` and `.claude/CLAUDE.md` (shadcn-only, Base UI base, tokens-only lint, no remote fonts). No CONTEXT.md and no phase RESEARCH.md exist.
+
+---
+
+## Sketch Reconciliation
+
+Where the 2026-10-29 draft and the sketches disagreed, the sketch won. Planner and executor: do not reintroduce the draft behaviour in the right-hand column.
+
+| Area | Now (sketch, locked) | Draft behaviour removed |
+|------|----------------------|-------------------------|
+| Header controls | `Demo library` Switch plus a `Light / Dark / System` segmented ToggleGroup, both always visible [S001] | Demo-mode Popover with size picker, theme DropdownMenu, `Demo` badge by the wordmark |
+| Wordmark | Pickaxe mark (22px) + `Diggit`, 8px apart [S001, S004]. S004 specified a 10px gap; it was snapped to 8px (`gap-2`) by user decision on 2026-10-31 so every spacing value is a multiple of 4 | Text-only wordmark |
+| Result row | No border between rows; radius 8px; `muted` fill for hover and keyboard selection; title is 14px / 600; snippet is always 2 lines; optional 112x63 media slot [S001, S002] | `border-b` rows, 16px title, 3-line snippet when no title, no media |
+| Keyboard model | Focus stays in the search field; Up/Down move a selection; Enter opens it [S001] | Roving tabindex with focus moving onto rows, Home/End |
+| Typography | Sizes 12 / 14 / 16 only in Phase 1; weights 400 / 600 [S001] | 24px Display role |
+| Highlight | `--highlight` is a translucent indigo (14% light, 28% dark); `<mark>` keeps `foreground` text [S001] | Opaque `#E0E7FF` / `#3730A3` with a separate foreground token |
+| Dark borders and muted | border `#262626`, muted `#232323` [S001] | border white at 10%, muted `#262626` |
+| First run | Centred message under a disabled search box, heading `Nothing saved here yet`, struck pickaxe [S003, S004] | `Your library is empty` copy, media icon tile |
+| Loading | 5 skeleton rows with the exact row anatomy; status `Adding {n} sample items`; header pickaxe swings [S003, S004] | 6 skeleton rows, `Loading… {n} of {total}`, in-field spinner |
+| No match | `Nothing matches “{query}”` with a muted-colour pickaxe strike and spark [S003, S004] | `No matches for “{query}”` and different body copy |
+| Search field | `/` Kbd at the right, no spinner [S001] | In-field spinner |
+| Dates | `today`, `yesterday`, `N days ago`, `N weeks ago`, then `Mon YYYY` [S002 data helper `rel()`] | Day-precision absolute dates, 7-day cut-over |
+| Result cap | None. The list shows every match, virtualised [S001 status line shows the full count] | Cap of 200 with a "Showing the top 200" line |
+| Toasts | `Sample library loaded` and `Sample library removed` [S003] | No toasts |
+| Extension icon | Real pickaxe icon from Phase 1 (see "Brand Mark") [S004] | Placeholder icon until Phase 7 |
 
 ---
 
@@ -21,42 +48,43 @@ created: "2026-10-29"
 
 | Property | Value |
 |----------|-------|
-| Tool | shadcn (CLI 4.22.1, pinned in STACK.md). Not yet initialized: the repo is greenfield (no `package.json`, no `components.json`). Plan 1 of this phase runs `pnpm dlx shadcn@4.22.1 init -b base` |
-| Preset | none. Defaults: Base UI base, `neutral` base color, CSS variables on, then the token overrides in this file. If the user prefers a ui.shadcn.com/create preset string, it is applied at `init` and the token overrides below are re-applied on top |
+| Tool | shadcn (CLI 4.22.1, pinned in STACK.md). Not yet initialized: the repo is greenfield (no `package.json`, no `components.json`). Plan 1 of this phase runs `pnpm dlx shadcn@4.22.1 init -b base`, then applies the token block in "Color" |
+| Preset | none. Defaults: Base UI base, `neutral` base color, CSS variables on, then the sketch token overrides in this file replace shadcn's values [S001]. If the user prefers a ui.shadcn.com/create preset string, it is applied at `init` and the token block below is re-applied on top |
 | Component library | base (`@base-ui/react`); custom triggers use `render`, not `asChild` |
-| Icon library | lucide-react (import icons individually). No brand/platform logos anywhere in the UI (trademark rules, and lucide 1.x ships no brand icons) |
-| Font | Inter Variable, bundled via `@fontsource-variable/inter`, latin subset only; fallback `ui-sans-serif, system-ui, sans-serif`. Never a CDN. No mono font needed |
+| Icon library | lucide-react (import icons individually). No brand/platform logos anywhere in the UI (trademark rules, and lucide 1.x ships no brand icons) [S002: platform badges are text only]. The Diggit pickaxe is a custom SVG component, not a lucide icon |
+| Font | Inter Variable, bundled via `@fontsource-variable/inter`, latin subset only; fallback `ui-sans-serif, system-ui, sans-serif`. Never a CDN [S001]. No mono font needed |
 
 ---
 
 ## Component Inventory
 
-Could not enumerate installed components: greenfield repo, so no `package.json`, `components.json` or `components/ui` directory exists to enumerate (`npx shadcn info` needs an initialized project). Re-run after plan 1: `npx shadcn info` and `ls src/components/ui/*.tsx | wc -l` (cross-check both, record the mismatch line if they disagree), then replace this line with the standard provenance line.
+Could not enumerate: greenfield repo, so no `package.json`, `components.json` or `components/ui` directory exists yet, and `npx shadcn info` needs an initialized project.
 
-Planned set below was checked against the official registry, not against an install: `npx shadcn@4.22.1 search @shadcn --limit 200` on 2026-10-29 lists all of these as `ui` items. It is a non-exhaustive list of known-good components, never a closed allowlist. The executor may add any other shadcn component by `npx shadcn@4.22.1 add <name>` when a screen needs it, provided it is rendered on the kitchen-sink page.
+See Open Items 15 for the provenance record to write here after plan 1.
+
+Registry-side evidence for the planned set (not an install): on 2026-10-31, `curl -s -o /dev/null -w "%{http_code}" https://ui.shadcn.com/r/styles/base-nova/<name>.json` returned 200 for every name in the table below, and `npx shadcn@4.22.1 search @shadcn --limit 200` lists the same names as `ui` items (except `toast`, which exists only in the Base UI styles: `base-nova/toast.json` is 200, `radix-nova/toast.json` is 404). The table is a non-exhaustive list of known-good components, never a closed allowlist. The executor may add any other shadcn component by `npx shadcn@4.22.1 add <name>` when a screen needs it, provided it is rendered on the kitchen-sink page.
 
 | Component | Import path (after init) | Used for in this phase |
 |-----------|--------------------------|------------------------|
-| button | `@/components/ui/button` | Empty-state CTA, "Clear search", "Reload page", icon buttons |
-| input-group (+ input) | `@/components/ui/input-group` | Search field with leading search icon, trailing clear button and spinner |
-| badge | `@/components/ui/badge` | Platform tag on each result, "Demo" tag by the wordmark |
-| item | `@/components/ui/item` | Result row structure (see ResultRow). Use `asChild` to render an `<a>` if the installed version supports it; otherwise a plain `<a>` styled with the same tokens inside `ResultRow` |
-| switch, label | `@/components/ui/switch`, `label` | Demo mode toggle |
-| toggle-group | `@/components/ui/toggle-group` | Demo library size (Standard / Large) |
-| popover | `@/components/ui/popover` | Demo mode control panel |
-| dropdown-menu | `@/components/ui/dropdown-menu` | Theme picker (radio items) |
-| tooltip | `@/components/ui/tooltip` | Full date on hover, icon-button names |
-| skeleton | `@/components/ui/skeleton` | Loading rows |
-| spinner | `@/components/ui/spinner` | In-field "searching" and seeding progress |
-| empty | `@/components/ui/empty` | Empty library, zero results |
-| alert | `@/components/ui/alert` | Error states |
+| button | `@/components/ui/button` | `Load sample library` (default variant), `Clear search` (ghost), `Load sample library again`, `Reload page`, `Back to library`, clear-query icon button |
+| input-group (+ input) | `@/components/ui/input-group` | Search field: leading search icon, trailing `/` Kbd or clear button. Use `InputGroupInput` and `InputGroupAddon`, never a raw `Input` inside the group |
+| badge | `@/components/ui/badge` | Platform pill on every row (`variant="outline"`), text only |
+| switch, label | `@/components/ui/switch`, `label` | `Demo library` switch in the header |
+| toggle-group | `@/components/ui/toggle-group` | `Light / Dark / System` segmented theme control (single select) |
+| dropdown-menu | `@/components/ui/dropdown-menu` | Theme fallback below the narrow breakpoint only [default] |
+| tooltip | `@/components/ui/tooltip` | Full date and time on the date label; names for icon-only buttons |
+| skeleton | `@/components/ui/skeleton` | Loading rows (same box as a real row) |
+| empty | `@/components/ui/empty` | First-run, no-match and error messages, wrapped in one `StateMessage` component |
+| alert | `@/components/ui/alert` | Seeding-failure and database-failure messages |
 | card | `@/components/ui/card` | Sample item page |
-| kbd | `@/components/ui/kbd` | `/` shortcut hint in the search field |
-| separator | `@/components/ui/separator` | Header divider |
+| kbd | `@/components/ui/kbd` | `/` hint in the search field |
+| toast | `@/components/ui/toast` | `Sample library loaded` / `Sample library removed`. Base UI projects use the `toast` component, not Sonner (project shadcn rule `rules/composition.md`). The sketches used a hand-made toast [S003]; this is its shadcn equivalent |
 
-Not used in Phase 1 (do not add): `command`/cmdk (a 10k-row browse list cannot use it; it is introduced in Phase 4 for the top-N palette), `dialog`, `sonner`, `sidebar`, `table`, `select`.
+Not used in Phase 1 (do not add): `command`/cmdk (a 10k-row browse list cannot use it; it is introduced in Phase 4 for the top-N palette), `popover` (the draft's demo panel is gone), `spinner` (no spinner anywhere [S003]), `item` (the row anatomy is custom and fixed-height), `separator`, `dialog`, `sonner`, `sidebar`, `table`, `select`.
 
-Non-shadcn dependency this phase needs (flag for planner, not in STACK.md): `@tanstack/react-virtual` for list virtualization (SRCH criterion 4, VIEW-01). It carries no styling, so it does not breach the shadcn-only rule.
+Custom (non-shadcn) pieces, built only from shadcn parts plus token classes: `PickaxeMark`, `ResultRow`, `ResultList`, `StateMessage`, `SearchField`, `Header`.
+
+Non-shadcn dependency this phase needs (flag for planner, not in STACK.md): `@tanstack/react-virtual` for list virtualization (success criterion 4, VIEW-01). It carries no styling, so it does not breach the shadcn-only rule.
 
 ---
 
@@ -66,19 +94,23 @@ Declared values (all multiples of 4, Tailwind default scale):
 
 | Token | Value | Tailwind | Usage |
 |-------|-------|----------|-------|
-| xs | 4px | `1` | Gap between icon and label, gap between row text lines |
-| sm | 8px | `2` | Gap between badge and meta text, compact control padding |
-| md | 16px | `4` | Row padding (vertical and horizontal), field padding, section gap |
-| lg | 24px | `6` | Page horizontal padding, gap between header and search block |
-| xl | 32px | `8` | Empty-state internal spacing |
-| 2xl | 48px | `12` | Search field height (`h-12`) |
-| 3xl | 64px | `16` | Header height (`h-16`) |
+| xs | 4px | `1` | Title-to-snippet gap, gap between icon and label |
+| sm | 8px | `2` | Meta-line gap, meta-to-body gap, search block bottom margin, status line top padding |
+| md | 16px | `4` | Row padding, body column gap (text to thumbnail), header gap, button group gap |
+| lg | 24px | `6` | Page side padding (16px below the narrow breakpoint), search field top margin |
+| xl | 32px | `8` | Page-level section gaps (reserved, unused so far) |
+| 2xl | 48px | `12` | Search field height (`h-12`) [S001] |
+| 3xl | 64px | `16` | Header height (`h-16`) [S001]; vertical padding of the centred state messages [S003] |
 
-Exceptions (all multiples of 4, outside the 7 tokens, allowed because they are fixed dimensions rather than spacing):
-- Result row height is fixed at 128px (`h-32`) so virtualization needs no measuring.
-- Control heights follow shadcn defaults: 32px (`h-8`), 36px (`h-9`), 40px (`h-10`).
-- Icons are 16px (`size-4`); the empty-state media icon is 24px (`size-6`).
-- Page content column is `max-w-3xl` (768px), centered.
+Exceptions (fixed dimensions rather than spacing, plus sketch values that are not multiples of 4). Every one is a Tailwind scale token or a `@theme` token; none is an arbitrary value:
+- Result row height 128px (`h-32`) so virtualization needs no measuring [S002].
+- Media slot 112px wide (`w-28`) with `aspect-video`, which makes it 63px high [S002]. Narrow: 72px wide (`w-18`) with `aspect-4/3`, 54px high [S002].
+- Status line reserved height 36px (`min-h-9`) so the list never moves between states [S003].
+- Header pickaxe 22px (`size-5.5`) [S004]; first-run and no-match pickaxe 48px (`size-12`) [S004].
+- Play disc 26px (`size-6.5`) [S002].
+- Page column `max-w-3xl` (768px), centred [S001]. Narrow breakpoint 560px, defined as a `@theme` token `--container-narrow: 35rem` and used as `@max-narrow:` container variants [S001, S002]. The column is a container (`@container`).
+- Sticky search block height is 116px (24 top margin + 48 field + 8 + 36 status); the virtualizer receives this as scroll padding [default].
+- Control heights follow shadcn defaults: 32px (`h-8`), 36px (`h-9`), 40px (`h-10`). Icons use the size the shadcn component applies; standalone icons are 16px (`size-4`).
 
 No arbitrary spacing values (`p-[13px]`) anywhere; the lint rule in "Enforcement" rejects them.
 
@@ -86,164 +118,245 @@ No arbitrary spacing values (`p-[13px]`) anywhere; the lint rule in "Enforcement
 
 ## Typography
 
-Four sizes, two weights, all through Tailwind token classes.
+Three sizes, two weights, all through Tailwind token classes. The sketch scale also lists 18px and 24px [S001], but no Phase 1 element uses them (they belong only to rejected sketch variants), so they are NOT declared here; a later phase that needs one adds it in its own UI-SPEC.
 
 | Role | Size | Weight | Line Height | Tailwind | Used for |
 |------|------|--------|-------------|----------|----------|
-| Meta | 12px | 400 | 1.33 (16px) | `text-xs font-normal` | Author/handle, subreddit/channel, date label, status line, badges, helper text |
-| Body | 14px | 400 | 1.5 (21px) | `text-sm font-normal` | Result snippet, popover and menu text, empty/alert body |
-| Heading | 16px | 600 | 1.5 (24px) | `text-base font-semibold` | Result title, wordmark, search field text, popover title, sample-item card title |
-| Display | 24px | 600 | 1.2 (28.8px, use `leading-tight`) | `text-2xl font-semibold` | Empty-state heading only |
+| Meta | 12px | 400 | 1.33 (16px) | `text-xs font-normal` | Author, context, date label, status line, fine print, Kbd |
+| Badge | 12px | 600 | 1.33 (16px) | `text-xs font-semibold` | Platform pill, duration chip (the sketch used 10px; there is no 10px token and arbitrary values are banned, so 12px) |
+| Body | 14px | 400 | 1.5 (21px) | `text-sm font-normal leading-normal` | Snippet (`muted-foreground`), state-message paragraph, toast, switch label, segmented control labels |
+| Title | 14px | 600 | 1.5 (21px) | `text-sm font-semibold leading-normal` | Result title (4px bottom margin) [S002] |
+| Heading | 16px | 600 | 1.5 (24px) | `text-base font-semibold` | Wordmark, state-message heading, sample-item card title [S001, S003] |
+| Input | 16px | 400 | 1.5 (24px) | `text-base font-normal` | Search field text and placeholder [S001] |
 
-Weights are exactly 400 (regular) and 600 (semibold). shadcn primitives use `font-medium` (500) in places (Button, Label); to keep exactly two weights, `style.css` sets `--font-weight-medium: 600` inside `@theme`, so `font-medium` and `font-semibold` render identically. The lint rule bans `font-thin|extralight|light|bold|extrabold|black`. Verify on the kitchen-sink page that no shadcn primitive renders at another weight.
-
-Sizes: shadcn primitives that use `text-lg` or larger (for example dialog titles) are not used in this phase. If a later phase adds one, re-point it to the 16px or 24px role in its own UI-SPEC rather than adding a fifth size here.
+Weights are exactly 400 (regular) and 600 (semibold). shadcn primitives use `font-medium` (500) in places (Button, Label); to keep exactly two weights, `style.css` sets `--font-weight-medium: 600` inside `@theme`, so `font-medium` and `font-semibold` render identically. The lint rule bans `font-thin|extralight|light|bold|extrabold|black`. Verify on the kitchen-sink page that no shadcn primitive renders at another weight or at a size outside 12 / 14 / 16 (notably `EmptyTitle`, `ToggleGroup`, `Kbd`, `Alert`, toast). If one does, fix it in the wrapper component with token classes, never in `components/ui/*`.
 
 The search input is a wrapper component (`SearchField`) that sets `text-base md:text-base` so it stays 16px at every width (the shadcn input default drops to 14px at `md`). Do not edit `components/ui/input.tsx` for this.
 
-Highlighted matches (`<mark>`) keep the surrounding weight and size; they change background only.
+Highlighted matches (`<mark>`) keep the surrounding weight, size and the `foreground` text colour; they change background only [S001].
+
+Snippet: 14px / 1.5, `muted-foreground`, clamped to 2 lines (`line-clamp-2`) on every row, with or without a title [S002].
+
+Row height check (must hold, otherwise the 128px row overflows): padding 16 + meta 16 + gap 8 + title 21 + 4 + snippet 42 + padding 16 = 123px, 5px of slack.
 
 ---
 
 ## Color
 
-CSS-variable tokens in `src/assets/style.css` (shadcn's `:root` and `.dark` blocks). Hex values below are the sRGB equivalents to write as the `oklch()` tokens; contrast ratios are computed for the pairs listed.
+CSS-variable tokens in `src/assets/style.css` (shadcn's `:root` and `.dark` blocks). Values are the sketch theme `sources/themes/default.css` [S001]; hex and rgba are valid in this file (the hex ban applies to `.tsx`). Rows marked derived are not in the sketch and follow from it.
+
+```css
+:root {
+  --background: #ffffff;  --foreground: #0a0a0a;
+  --card: #ffffff;        --card-foreground: #0a0a0a;
+  --popover: #ffffff;     --popover-foreground: #0a0a0a;      /* derived: = card */
+  --primary: #4f46e5;     --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;   --secondary-foreground: #0a0a0a;    /* derived: = muted */
+  --muted: #f4f4f5;       --muted-foreground: #525252;        /* shadcn default #737373 overridden for contrast */
+  --accent: #f4f4f5;      --accent-foreground: #0a0a0a;       /* derived: shadcn's neutral hover fill, NOT the brand accent */
+  --destructive: #dc2626;
+  --border: #e5e5e5;      --input: #e5e5e5;                   /* --input derived: = border */
+  --ring: #4f46e5;                                            /* derived: = primary */
+  --highlight: rgba(79, 70, 229, 0.14);                       /* new token [S001] */
+  --scrim: rgba(0, 0, 0, 0.55);                               /* media play disc [S002] */
+  --scrim-strong: rgba(0, 0, 0, 0.7);                         /* media duration chip [S002] */
+  --scrim-foreground: #ffffff;
+  --radius: 0.5rem;
+}
+.dark {
+  --background: #0a0a0a;  --foreground: #fafafa;
+  --card: #171717;        --card-foreground: #fafafa;
+  --popover: #171717;     --popover-foreground: #fafafa;
+  --primary: #818cf8;     --primary-foreground: #0a0a0a;
+  --secondary: #232323;   --secondary-foreground: #fafafa;
+  --muted: #232323;       --muted-foreground: #a3a3a3;
+  --accent: #232323;      --accent-foreground: #fafafa;
+  --destructive: #ff6467;
+  --border: #262626;      --input: #262626;
+  --ring: #818cf8;
+  --highlight: rgba(129, 140, 248, 0.28);
+}
+```
+
+`@theme inline` registers `--color-highlight`, `--color-scrim`, `--color-scrim-strong`, `--color-scrim-foreground` (so `bg-highlight`, `bg-scrim`, `bg-scrim-strong`, `text-scrim-foreground` work) and sets `--radius-sm: 4px`, `--radius-md: 6px`, `--radius-lg: 8px` explicitly (the sketch radii; do not rely on shadcn's calc) [S001]. Also `--font-weight-medium: 600`, `--container-narrow: 35rem`, and `--animate-pulse: pulse 1.2s ease-in-out infinite` [S003].
 
 | Role | Light | Dark | Usage |
 |------|-------|------|-------|
-| Dominant 60% (`--background`, `--foreground`) | `#FFFFFF` / `#0A0A0A` | `#0A0A0A` / `#FAFAFA` | Page background, header, result rows at rest, all body text |
-| Secondary 30% (`--card`, `--muted`, `--secondary`, `--popover`, `--border`) | card `#FFFFFF`, muted/secondary `#F5F5F5`, border `#E5E5E5` | card `#171717`, muted/secondary `#262626`, border `#FFFFFF` at 10% | Row hover surface, popover and dropdown surfaces, Empty media tile, Skeleton, Alert, sample-item card, row dividers |
-| Accent 10% (`--primary`, `--primary-foreground`, `--ring`) | `#4F46E5` / `#FFFFFF` | `#818CF8` / `#0A0A0A` | See reserved list below |
-| Highlight (new token `--highlight`, `--highlight-foreground`) | `#E0E7FF` / `#0A0A0A` | `#3730A3` / `#FAFAFA` | `<mark>` background on matched words. Registered in `@theme inline` so it is used as `bg-highlight text-highlight-foreground` |
-| Muted text (`--muted-foreground`) | `#525252` (override of shadcn default `#737373`) | `#A3A3A3` | Meta text, placeholders, status line |
-| Destructive (`--destructive`) | `#DC2626` | `#FF6467` | Error Alert only. No destructive button exists in this phase |
+| Dominant 60% (`--background`, `--foreground`) | `#ffffff` / `#0a0a0a` | `#0a0a0a` / `#fafafa` | Page background, header, search block, rows at rest, all primary text |
+| Secondary 30% (`--card`, `--muted`, `--secondary`, `--popover`, `--border`) | card `#ffffff`, muted `#f4f4f5`, border `#e5e5e5` | card `#171717`, muted `#232323`, border `#262626` | Row hover and keyboard-selection fill (`bg-muted`), search field surface (`bg-card`), skeleton bars, thumbnail placeholder, segmented-control active segment, toast and dropdown surfaces, Alert, sample-item card, borders |
+| Accent 10% (`--primary`, `--primary-foreground`, `--ring`) | `#4f46e5` / `#ffffff` | `#818cf8` / `#0a0a0a` | See reserved list below |
+| Highlight (`--highlight`) | `rgba(79,70,229,.14)` | `rgba(129,140,248,.28)` | `<mark>` background (`bg-highlight`), and the 3px search-field focus ring |
+| Muted text (`--muted-foreground`) | `#525252` | `#a3a3a3` | Meta text, snippet, status line, placeholders, fine print, no-match pickaxe |
+| Destructive (`--destructive`) | `#dc2626` | `#ff6467` | Error Alert only. No destructive button exists in this phase |
 
-Contrast checks (WCAG AA, 4.5:1 for text): `#525252` on `#FFFFFF` 7.8:1 and on `#F5F5F5` 7.0:1 (the shadcn default `#737373` falls to 4.4:1 on the hover surface, which is why it is overridden); `#FFFFFF` on `#4F46E5` 6.3:1; `#0A0A0A` on `#818CF8` 6.9:1; `#0A0A0A` on `#E0E7FF` 17:1; `#FAFAFA` on `#3730A3` 9:1. Executor verifies with axe on the kitchen-sink page in both themes.
+Contrast checks (WCAG AA, 4.5:1 for text, 3:1 for graphics; computed from the hex values): `#525252` on `#ffffff` 7.8:1 and on `#f4f4f5` 7.1:1 (shadcn's default `#737373` falls to about 4.4:1 on the hover surface, which is why it is overridden [S001]); `#a3a3a3` on `#232323` 6.2:1; `#ffffff` on `#4f46e5` 6.3:1; `#0a0a0a` on `#818cf8` 6.9:1; `#4f46e5` pickaxe on `#ffffff` 6.3:1 and `#818cf8` on `#0a0a0a` 6.9:1; `<mark>` text `#0a0a0a` on the blended light highlight (about `#e6e5fb`) above 15:1, `#fafafa` on the blended dark highlight (about `#2b2e4d`) above 12:1; `#ffffff` on `--scrim-strong` over any image at least 8:1. Disabled controls (search box on first run, `opacity-60`) are exempt. Executor verifies with axe on the kitchen-sink page in both themes.
 
 Accent reserved for (explicit, nothing else may use `primary`):
-1. The empty-state primary button ("Load sample library").
-2. The checked state of the Demo mode Switch.
-3. The focus-visible ring (`--ring` = `--primary`) on every interactive element.
-4. The match highlight tint (via `--highlight`, derived from the same hue).
+1. The first-run primary button `Load sample library`.
+2. The checked state of the `Demo library` Switch.
+3. The focus-visible outline (2px, offset 2px) on every interactive element, and the search field's focused border (`border-primary`) [S001].
+4. The pickaxe mark in the header and in the first-run state (`text-primary`). The no-match pickaxe is `text-muted-foreground`, so the accent is not used on a dead end [S004].
+5. The match highlight tint and search-field focus ring (via `--highlight`, the same hue at low alpha).
 
-Everything else is neutral: platform badges are outline-neutral (no per-platform brand colors), links and titles use `foreground`, the Demo tag is `secondary`. No raw palette classes (`bg-indigo-500`), no hex in components, no `dark:` color overrides inside components (the tokens already switch).
+Everything else is neutral: platform badges are outline-neutral with `foreground` text (no per-platform brand colours) [S002], links and titles use `foreground`, the active theme segment uses `muted`. No raw palette classes (`bg-indigo-500`), no hex in components, no `dark:` colour overrides inside components (the tokens already switch).
 
-Theme mechanics (SET-03): `light | dark | system` stored in `chrome.storage.local` (WXT storage) and mirrored to `localStorage` key `diggit-theme`. `.dark` class is applied to `<html>` together with `color-scheme`. `system` follows `prefers-color-scheme` live. To avoid a wrong-theme flash, `app.html` loads a tiny external `theme-init.js` synchronously in `<head>` before the stylesheet (MV3 CSP forbids inline scripts) that reads the mirror and sets the class. Every screen, including the sample-item page and the kitchen sink, uses the same tokens, so all follow the choice.
+Theme mechanics (SET-03): `light | dark | system` stored in `chrome.storage.local` (WXT storage) and mirrored to `localStorage` key `diggit-theme`. `.dark` class is applied to `<html>` together with `color-scheme` (the sketches' `data-theme` attribute maps to this class [S001]). `system` follows `prefers-color-scheme` live. To avoid a wrong-theme flash, `app.html` loads a tiny external `theme-init.js` synchronously in `<head>` before the stylesheet (MV3 CSP forbids inline scripts) that reads the mirror and sets the class. Every screen, including the sample-item page and the kitchen sink, uses the same tokens, so all follow the choice.
 
 ---
 
 ## Copywriting Contract
 
-All strings are final unless noted. Curly quotes are intentional.
+All strings are final unless noted. Curly quotes are intentional. Strings tagged with a sketch are verbatim from it.
 
 | Element | Copy |
 |---------|------|
 | Page title / wordmark | `Diggit` |
-| Primary CTA | `Load sample library` |
-| Empty state heading (library empty, demo off) | `Your library is empty` |
-| Empty state body | `Diggit finds anything you've saved on X, Reddit, YouTube and LinkedIn, all on this device. Load a sample library to try search without connecting any account.` |
-| Search placeholder | `Search by keyword, author or subreddit` |
-| Search aria-label | `Search saved items` |
-| Search shortcut hint (Kbd) | `/` |
-| Clear button aria-label | `Clear search` |
-| Status line, browsing | `{n} items, newest first` (singular: `1 item, newest first`) |
-| Status line, searching | `{n} results` (singular: `1 result`) |
-| Status line, capped | `Showing the top 200 of {n} matches. Add a word to narrow them down.` |
-| Status line, index building | `Getting search ready…` |
-| Zero results heading | `No matches for “{query}”` |
-| Zero results body | `Try fewer words or check the spelling. Diggit already allows small typos and partial words.` |
-| Zero results action | `Clear search` |
-| Loading (seeding) | `Loading sample library… {n} of {total}` |
-| Error state (library/search unavailable) | Heading `Search isn't available right now`. Body `Diggit couldn't open its local library. Reload this page to try again. If it keeps happening, turn demo mode off and on.` Action `Reload page` |
-| Error state (seeding failed) | `Couldn't load the sample library. Try again.` Action `Try again`. Switch returns to off |
-| Demo tag (next to wordmark, only while on) | `Demo` |
-| Demo popover title | `Demo mode` |
-| Demo popover description | `Browse a sample library of fictional X, Reddit, YouTube and LinkedIn items. No account needed.` |
-| Demo size label | `Library size` |
-| Demo size options | `Standard (240 items)` and `Large (10,000 items)`. Helper under it: `Large is for checking speed.` |
-| Demo off helper | `Turning this off removes the sample items from this device. Your real saved items are never touched.` |
-| Theme trigger aria-label | `Choose theme` |
-| Theme options | `Light`, `Dark`, `System` |
-| Date label, posted | `Posted {relative or absolute}` e.g. `Posted 3 days ago`, `Posted Mar 4, 2025` |
-| Date label, saved | `Saved {relative or absolute}` e.g. `Saved Mar 4, 2026` |
-| Date tooltip | Full local date and time, e.g. `March 4, 2026 at 2:15 PM` |
+| Primary CTA (first run) | `Load sample library` [S003] |
+| Search placeholder, ready | `Search your saved posts, threads and videos` [S001] |
+| Search placeholder, first run | `Load a library to search` [S003] |
+| Search placeholder, loading | `Loading sample library…` [S003] |
+| Search accessible label (visually hidden) | `Search saved items` [S001] |
+| Search shortcut hint (Kbd) | `/` [S001] |
+| Clear button aria-label and tooltip | `Clear search` [default] |
+| First-run heading | `Nothing saved here yet` [S003] |
+| First-run body | `Try Diggit with a sample library of posts, threads and videos from X, Reddit, YouTube and LinkedIn, then search it like your own saves.` [S003] |
+| First-run fine print | `{n} made-up posts. Stored only on this device. Turn off Demo library to remove them.` `{n}` is the library size formatted with `Intl.NumberFormat` (`40`, `10,000`) [S003, count parameterised] |
+| First-run secondary action (large library) | `Load 10,000 items to test speed` (ghost Button, below the fine print) [default] |
+| Status line, browsing | `{n} saved items, newest first` (singular `1 saved item, newest first`) [S001] |
+| Status line, searching | `{n} results for “{query}”` (singular `1 result for “{query}”`) [S001, S003] |
+| Status line, loading | `Adding {n} sample items` [S003] |
+| Status line, index building | `Getting search ready…` [default] |
+| Status line, first run and no-match | empty (the line keeps its reserved height) [S003] |
+| No-match heading | `Nothing matches “{query}”` [S003] |
+| No-match body | `Try fewer words, or a word you remember from the post itself rather than its title.` [S003] |
+| No-match action | `Clear search` (ghost Button; clears the query and refocuses the field) [S003] |
+| Demo switch label | `Demo library` [S001] |
+| Theme control aria-label | `Theme` [S001] |
+| Theme options | `Light`, `Dark`, `System` [S001] |
+| Theme fallback trigger aria-label (narrow) | `Choose theme` [default] |
+| Toast, after seeding | `Sample library loaded` [S003] |
+| Toast, after removal | `Sample library removed` [S003] |
+| Error state (library/search unavailable) | Heading `Search isn't available right now`. Body `Diggit couldn't open its local library. Reload this page to try again. If it keeps happening, turn Demo library off and on.` Action `Reload page` [default, adapted from draft] |
+| Error state (seeding failed) | Alert text `Couldn't load the sample library. Nothing was added.` shown above the first-run content, button label becomes `Load sample library again`; the Switch stays off [default, adapted from draft] |
+| Date label, posted | `Posted {when}` e.g. `Posted 3 days ago`, `Posted Mar 2025` [S002] |
+| Date label, saved | `Saved {when}` e.g. `Saved 2 weeks ago`, `Saved Oct 2026` [S002] |
+| Date tooltip | Full local date and time, e.g. `March 4, 2026 at 2:15 PM` [default] |
+| Thumbnail labels | `Video thumbnail` (YouTube), `Post image` (images) [S002] |
 | Sample item page heading | `Sample item` |
 | Sample item page body | `This item is part of Diggit's demo library, so there is no original post to open. With your own accounts connected, this opens the original on {Platform}.` |
 | Sample item page action | `Back to library` |
-| Platform labels | `X`, `Reddit`, `YouTube`, `LinkedIn` |
-| Destructive confirmation | None required. Turning demo mode off deletes only items flagged `isDemo`, which one click regenerates, so the action uses the "Demo off helper" line instead of a dialog. It must never delete non-demo items (relevant from Phase 2). No other destructive action exists in this phase |
+| Sample item not found (unknown or removed id) | Heading `This sample item is gone`. Body `Demo items are removed when Demo library is turned off.` Action `Back to library` [default, user-confirmed 2026-10-31] |
+| Query echo in headings and status line | `{query}` is cut to 60 characters with a trailing `…` in the no-match heading and the searching status line; the search field itself holds the full query [default, user-confirmed 2026-10-31] |
+| Platform labels | `X`, `Reddit`, `YouTube`, `LinkedIn` [S002] |
+| Destructive confirmation | None required. Turning `Demo library` off deletes only items flagged `isDemo`, which one click regenerates; the `Sample library removed` toast confirms it. It must never delete non-demo items (relevant from Phase 2). No other destructive action exists in this phase |
 
-Date rule: relative ("3 days ago", "2 hours ago") for anything under 7 days old using `Intl.RelativeTimeFormat`; otherwise absolute `MMM d, yyyy` (omit the year only when it is the current year) using `Intl.DateTimeFormat`. The label word (Posted or Saved) comes from each item's `dateKind`; the date shown and the newest-first sort key are the same field, so what the user sees is what orders the list. Per-connector date semantics are finalized in Phase 6.
+Date rule [S002, from `rel()` in `sources/002-result-row-density/data.js`], on whole days since the item date, English locale: `today` (0 or fewer), `yesterday` (1), `N days ago` (2 to 6), `N weeks ago` (7 to 59 days, rounded), otherwise `Mon YYYY` via `Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' })`. The label word (`Posted` or `Saved`) comes from each item's `dateKind`; the date shown and the newest-first sort key are the same field, so what the user sees is what orders the list. Per-connector date semantics are finalized in Phase 6.
 
 ---
 
 ## Layout and Components
 
-Single column, window scroll (so the sticky header works and the browser scroll bar is the list scroll bar).
+Single centred column, window scroll (the browser scroll bar is the list scroll bar) [S001].
 
 ```
-┌ sticky top-0 z-10 bg-background ───────────────────────────────┐
-│ header h-16, px-6, border-b                                     │
-│   [Diggit] [Demo tag?]                  [Demo mode ▾] [Theme ▾] │
-│ search block px-6 py-4                                          │
-│   [🔍  Search by keyword…                    ⟳  ✕ | /]  h-12    │
-│   status line (text-xs muted-foreground)                        │
+┌ header h-16 px-6 border-b (scrolls away) ──────────────────────┐
+│ [⛏ 22px] Diggit        [●━ Demo library] [Light|Dark|System]   │
 └─────────────────────────────────────────────────────────────────┘
-  max-w-3xl centered column
-  Result list (virtualized, rows h-32, border-b)
+  max-w-3xl centred column, px-6 (px-4 below 560px)
+┌ sticky top-0 z-10 bg-background (search block) ────────────────┐
+│ mt-6                                                            │
+│ [🔍  Search your saved posts, threads and videos        /]  h-12│
+│ status line: text-xs muted, min-h-9, pt-2 pb-3                  │
+└─────────────────────────────────────────────────────────────────┘
+  Result list: virtualised, rows h-32, rounded-lg, no borders
+  [Badge] author   context                        Saved 3 days ago
+  Title (600)                                     ┌──────────┐
+  Two-line snippet with <mark>matches</mark>…     │ 112 x 63 │
+                                                  └──────────┘
 ```
 
-Entry point: clicking the Diggit toolbar icon opens `app.html` in a tab, or focuses the existing Diggit tab if one is open. There is no popup in this phase. A simple placeholder icon is acceptable; final branding is Phase 7.
+The header scrolls away; only the search block sticks, so more rows stay visible while the focus stays in the field [default; the sketches do not specify scrolling behaviour].
 
-Components (app-level compositions, in `src/components/`, built only from shadcn parts plus token classes):
+Entry point: clicking the Diggit toolbar icon opens `app.html` in a tab, or focuses the existing Diggit tab if one is open. There is no popup in this phase.
 
-- `Header`: wordmark, conditional Demo tag (Badge `secondary`), `DemoControl`, `ThemeMenu`.
-- `DemoControl`: ghost icon-text Button (`FlaskConical` icon, label `Demo mode`) opening a Popover containing the Switch with Label, the description, the `Library size` ToggleGroup (single select, two items), and the off helper. The size group is disabled while seeding. Changing size while on re-seeds.
-- `ThemeMenu`: ghost icon Button (`Sun`, `Moon` or `Monitor` icon matching the active choice) opening a DropdownMenu with a RadioGroup of Light, Dark, System.
-- `SearchField`: InputGroup. Leading `Search` icon, trailing slot: Spinner (visible only if a query has been running longer than 300 ms), Clear button (visible when the query is non-empty), Kbd `/` (visible when empty and unfocused). Autofocus on page load.
-- `StatusLine`: `aria-live="polite"`, text-xs muted, one line, truncates. Updates are announced at most once per 500 ms.
-- `ResultList`: virtualized with `@tanstack/react-virtual` window virtualizer, fixed `estimateSize` 128, overscan 8. Sets `role="list"`; each row `role="listitem"` with `aria-setsize` and `aria-posinset`. Inline `style` is allowed in this one file only (the virtualizer's offsets); the lint exception is scoped to `result-list.tsx` with a justification comment.
-- `ResultRow` (presentational, no data fetching, so Phase 4 can reuse it in the palette):
-  - Container: `<a href={item.url} target="_blank" rel="noopener noreferrer">`, `h-32`, `px-4 py-4` (16px), `border-b`, `hover:bg-muted`, `focus-visible:ring-2 ring-ring` with inset ring so it is not clipped.
-  - Line 1 (Meta, one line, truncates): Badge outline with platform name, then `author or handle` and `context` (X: `@handle`; Reddit: `u/name` then `r/subreddit`; YouTube: channel name; LinkedIn: author name), separated by a middle dot, then the date label pushed to the right (`ml-auto`, never wraps, `shrink-0`). Date has the Tooltip.
-  - Line 2 (Heading, `line-clamp-1`): item title (Reddit post title, YouTube video title). Omitted entirely when the item has no title (X posts, LinkedIn posts, Reddit comments).
-  - Line 3 (Body): snippet, `line-clamp-2`, or `line-clamp-3` when there is no title line. YouTube snippet is the description.
-  - Matched words in title, snippet, author and context are wrapped in `<mark class="bg-highlight text-highlight-foreground rounded-sm">`.
-  - Snippet window: about 160 characters centered on the first match (leading and trailing `…` when cut); when the match is only in author, title or context, or in browse mode, the snippet is the start of the text.
+Components (app-level compositions in `src/components/`, built only from shadcn parts plus token classes):
+
+- `Header`: `PickaxeMark` (22px, `text-primary`, variant `static`; `loop` while the library is seeding or the search index is building [S004]), 8px gap (`gap-2`), wordmark `Diggit` (Heading role). Right side: `DemoSwitch` and `ThemeControl`.
+- `DemoSwitch`: shadcn `Switch` with `Label` `Demo library`. Checked means demo items exist (live from the database). Turning it on from the empty state behaves exactly like `Load sample library` (standard library). Turning it off removes demo items, shows the removed toast and returns to first run. Disabled while seeding.
+- `ThemeControl`: `ToggleGroup` (`type` single, `variant="outline"`, `size="sm"`, `aria-label="Theme"`) with `Light`, `Dark`, `System`; the active item has the `muted` fill [S001]. Below the narrow container breakpoint it is hidden [S001] and replaced by a ghost icon Button (`Sun`, `Moon` or `Monitor` matching the active choice, aria-label `Choose theme`) opening a DropdownMenu radio group with the same three options [default], so SET-03 holds at every width.
+- `SearchField`: `InputGroup`, `h-12 rounded-lg`, `bg-card`, leading `Search` icon, 16px text, trailing `Kbd` `/` when the query is empty and `Clear search` icon button when it is not [S001, clear button default]. Focus: `border-primary` plus a 3px `highlight` ring (`ring-3 ring-highlight`) [S001]. Disabled (first run, loading): `opacity-60 cursor-not-allowed` [S003]. Attributes: `role="combobox"`, `aria-expanded`, `aria-controls` (the listbox id), `aria-autocomplete="list"`, `aria-activedescendant` (the selected row id), `autocomplete="off"`. Autofocus on load whenever the field is enabled.
+- `StatusLine`: `aria-live="polite"`, `text-xs text-muted-foreground`, `min-h-9`, `pt-2 pb-3`, one line, truncates. Updates are announced at most once per 500 ms.
+- `ResultList`: `role="listbox"`, `aria-label="Results"`, `aria-busy` while loading. Virtualised with `@tanstack/react-virtual` window virtualizer: fixed `estimateSize` 128, overscan 8, scroll padding start 116 so the sticky block never covers the selected row. Inline `style` is allowed in this one file only (the virtualizer's offsets); the lint exception is scoped to `result-list.tsx` with a justification comment. Each rendered row carries `aria-setsize` and `aria-posinset`.
+- `ResultRow` (presentational, no data fetching, so Phase 4 can reuse it in the palette) [S002]:
+  - Container: `<a href={item.url} target="_blank" rel="noopener noreferrer" role="option" tabIndex={-1} aria-selected>` (an anchor, so middle-click and Cmd/Ctrl-click are native). `block h-32 overflow-hidden rounded-lg p-4 transition-colors`, `hover:bg-muted`, selected `bg-muted`. No border, no left accent bar. Mouse-down on a row does not take focus from the search field.
+  - Meta line, full row width, `flex items-center gap-2 text-xs text-muted-foreground`: platform `Badge variant="outline"` (600, `foreground`, never shrinks), author, context (omitted when equal to the author, with no stray separator), then the date label pushed right (`ml-auto`, never shrinks, wrapped in the date Tooltip). Author and context each ellipsise (`truncate`, `min-w-0`).
+  - Body, 8px below the meta line (`mt-2`): `grid` of one column, or `grid-cols` text + 112px when the item has a media slot, `gap-4`, text column `min-w-0`. Title (Title role, `mb-1`) only when the item has one, then the snippet (`line-clamp-2`).
+  - Media slot: `w-28 aspect-video rounded-md border border-border overflow-hidden`, on the right of the body only (not the meta line), so dates align on every row with or without media and row height never changes [S001, S002]. Video items show a centred 26px play disc (`size-6.5 rounded-full bg-scrim`, lucide `Play`) and a duration chip bottom-right (`bg-scrim-strong text-scrim-foreground text-xs font-semibold px-1 rounded-sm`). Image posts show the image only. Below the narrow breakpoint the slot is `w-18 aspect-4/3` [S002]. The `<img>` uses `loading="lazy"` and `decoding="async"`; if it fails to load the slot falls back to a plain `bg-muted` block (no broken-image icon).
+  - Matched words in title, snippet, author and context are wrapped in `<mark class="bg-highlight text-foreground rounded-sm px-px">`. The tokens to mark come from the search engine's matched terms (including prefix, fuzzy and stemmed matches), not from a second matcher in the UI. Highlight split is on word boundaries (`/([\p{L}\p{N}']+)/u`).
+  - Snippet window [S001 `snippet()` helper]: the snippet starts at the beginning of the text unless the first match would sit beyond 64 characters; then it starts at the first word boundary about 40 characters before that match and gets a leading `…`. CSS `line-clamp-2` does the trailing cut. When the match is only in author, title or context, or in browse mode, the snippet is the start of the text.
   - Whole row is one link: no nested buttons or links inside it.
-- `EmptyLibrary`, `NoResults`, `ErrorState`: shadcn `Empty` (media icon tile at `size-6`, `text-2xl` title for EmptyLibrary and NoResults, `text-sm` body), vertically centered in the space under the search block (min height 320px via `min-h-80`).
-- `SampleItemView`: route `app.html#/sample/{id}`, a Card in the same column showing platform Badge, author and context, date label, full text, then the sample-item body copy and a `Back to library` ghost Button. This is what a demo item's link opens (new tab). It exists because demo items are fictional and must not send the user to fake URLs on real platforms or to a foreign domain. This is the default; the planner may revisit (see Open items).
+- `StateMessage`: shared wrapper over shadcn `Empty` for first run, no match and error. `text-center`, `py-16` (64px), `px-6`, paragraph `max-w-prose`-equivalent 52 characters wide, heading Heading role, paragraph Body role in `muted-foreground`, fine print Meta role. Place the pickaxe in `EmptyMedia` with `variant="default"` (no icon tile) [S003, S004]. First run: `PickaxeMark` 48px, `text-primary`, variant `strike` (one strike, no chips). No match: 48px, `text-muted-foreground`, variant `strike-spark`. The no-match container has `role="status"` so the message is announced while the status line stays empty.
+- `SkeletonRow`: the same 128px box and padding as `ResultRow`, `aria-hidden`: meta bars (64px badge, 120px author, 96px date pushed right), a 14px-high title bar at 70% width, two snippet bars at 95% and 80%, and a 112x63 media block on rows 2 and 4 of the 5. Built from shadcn `Skeleton` inside the same row component via a `loading` prop, so nothing shifts when results arrive [S003]. Bar widths use width tokens (`w-16`, `w-30`, `w-24`, `w-[70%]` is banned, so use fractions `w-7/10`, `w-19/20`, `w-4/5`).
+- `PickaxeMark` (see "Brand Mark"), `SampleItemView`, and `ErrorState`.
+- `SampleItemView`: route `app.html#/sample/{id}`, the shared `Header` above a Card in the same column showing platform Badge, author and context, date label, full text, then the sample-item body copy and a `Back to library` ghost Button. This is what a demo item's link opens (new tab). It exists because demo items are fictional and must not send the user to fake URLs on real platforms or to a foreign domain [default; see Open Items].
 
 Search behavior:
 - Empty query: browse mode, all items newest first, no engine call needed.
-- Non-empty query: keyword search (prefix match, fuzzy edit distance allowed for typos, fields: text, title, author/handle, subreddit/channel, description) runs in the search worker on every keystroke with no debounce; stale responses are dropped by query id. Results are relevance-ordered and capped at 200 rows. The previous results stay on screen while the next ones compute (no flicker, no blanking). The list scrolls to top when the query changes.
+- Non-empty query: keyword search (prefix match, fuzzy edit distance allowed for typos, fields: text, title, author/handle, subreddit/channel, description) runs in the search worker on every keystroke with no debounce; stale responses are dropped by query id. Results are relevance-ordered and uncapped. The previous results stay on screen while the next ones compute (no flicker, no blanking). The list scrolls to top and the selection resets to the first row whenever the query changes [S003]. If the planner adds an engine-side cap after measurement, the status line must say so (`Showing the top {cap} of {n} results`).
 - Search never touches the network.
+
+### Focal points
+
+Each primary state has one primary visual anchor (named first in the table); anything listed after it is a secondary anchor, and everything else is quieter than both.
+
+| State | Focal point (visual anchor) | Why it leads, and what stays quieter |
+|-------|-----------------------------|--------------------------------------|
+| Browse list with results | The search field (48px, `bg-card`, 16px text, primary border and 3px highlight ring while focused). Within the list, the selected row (`bg-muted` fill) is the secondary anchor and the highlighted `<mark>` words are the third | The field is the only 48px control and the only element with the accent ring; rows are flat, borderless and neutral, so the eye lands on the field first and then the selected row |
+| First run | The single filled indigo button `Load sample library` (primary anchor), with the 48px indigo pickaxe (one strike) above the heading as the secondary anchor that draws the eye down to it | The pickaxe and the primary button are the only accent-coloured elements on the screen; the search field is disabled at 60% opacity and the fine print and the `Load 10,000 items to test speed` ghost button are Meta-size and neutral |
+| Loading | The swinging header pickaxe (22px, the only moving element) over five skeleton rows | Skeleton bars are `muted` and pulse only in opacity; the search field is disabled and the status line (`Adding {n} sample items`) is 12px muted text |
+| No match | The heading `Nothing matches “{query}”` (16px, 600) with the 48px muted pickaxe above it, then the ghost `Clear search` button | The pickaxe is `text-muted-foreground`, not the accent, so a dead end is not highlighted; the action is a ghost button, not primary |
+
+---
+
+## Brand Mark
+
+All from sketch 004 (variant C, pickaxe and spark) [S004].
+
+- Drawing (24x24 viewBox): blade `M8.6 2.6Q19.4 4.6 21.4 15.4Q17.3 6.7 8.6 2.6Z` (solid fill), handle `M4.2 19.8 15.6 8.4` (stroke, round cap), collar circle at (15.9, 8.1) with radius `0.75 x stroke width`. Handle stroke 2.4 at 20px and below, 2 up to 32px, 1.6 above. Strike point for chips (21.2, 15.6); chip radius 1.1 up to 40px, 0.9 above. Colour is `currentColor`.
+- Component: one `PickaxeMark` with props `size` and `variant="static | loop | strike | strike-spark"`. Paths are the only hard-coded values; colour comes from `text-primary` or `text-muted-foreground`.
+- Where used in Phase 1: header 22px `static` (or `loop` while seeding / building the index); first-run 48px `strike` in `text-primary`; no-match 48px `strike-spark` in `text-muted-foreground`; extension icon PNGs and the page favicon.
+- Motion: `loop` is a 1s swing (`rotate -40deg, +4deg, 0`, `cubic-bezier(.55,0,.7,.2)`) with a faint ground line and three chips bursting at impact; `strike` runs once (.8s, `both` fill) with no chips; `strike-spark` runs once with the chip burst (`chip-once`), then rests. Pivot at the handle end (4.2, 19.8). Nothing else in the product animates: no motion on results, typing or row selection beyond the .15s background transition. `prefers-reduced-motion: reduce` turns every animation and transition off, hides the chips and shows the mark at rest.
+- Lint-safe implementation: keyframes and `--animate-pickaxe-swing`, `--animate-pickaxe-strike`, `--animate-chip`, `--animate-chip-once` live in `style.css` (`@theme`), and the pivot (`transform-origin: 4.2px 19.8px; transform-box: view-box`) and the three chip offsets (`--dx`/`--dy`: 0/-5px, 3px/-4px, 5px/0) are `@utility` entries there, so the TSX has no inline `style` and no arbitrary class.
+- Extension icons (`public/icon/16.png, 32.png, 48.png, 128.png`): the tile variant (white pickaxe on a `#4f46e5` rounded square, corner radius 22%, mark 64% of the tile), exported from the same paths, because a tile reads on both light and dark Chrome toolbars where the indigo line mark may be too faint [S004 keeps the tile "available for the Chrome toolbar and store icon PNGs"; the choice to use it is a default]. Final store art is Phase 7.
+- Avoid: heavy or symmetric heads (they read as an anchor), animating the mark during search or on results, brand colours other than the `primary` token, gradients [S004].
 
 ---
 
 ## Interaction Contract
 
+Keyboard model [S001, S003]: DOM focus stays in the search field; the selection is a virtual cursor exposed with `aria-activedescendant`.
+
 | Action | Behavior |
 |--------|----------|
-| Page load | Search field focused; theme applied before first paint; if demo is on, list renders from the local DB immediately |
-| Type in search | Results update per keystroke; status line shows result count |
-| `/` (when focus is not in a text field) | Focus the search field |
+| Page load | Theme applied before first paint. Until the first database read resolves, the search box is disabled and 5 skeleton rows show (no flash of the first-run message). Then: library empty gives first run; library populated gives the browse list with the search field focused and the first row selected |
+| Type in search | Results update per keystroke; typos and partial words match; status line shows `{n} results for “{query}”`; selection resets to row 1; list scrolls to top |
+| `/` (when focus is not in a text field and the field is enabled) | Focus the search field |
 | `Esc` in search field | Clears the query if non-empty; otherwise blurs the field |
-| `ArrowDown` in search field | Moves focus to the first result row |
-| `ArrowUp` / `ArrowDown` on a row | Moves focus to previous / next row (scrolls it into view); `ArrowUp` on the first row returns focus to the search field. Roving tabindex: the list is a single Tab stop |
-| `Enter` on a row | Opens the item in a new tab (native link behavior) |
-| Click, middle-click, Cmd/Ctrl+click on a row | Native link behavior: new tab (foreground or background) |
-| `Home` / `End` on a row | Jump to first / last row |
-| Toggle Demo mode on | Switch disabled, list shows loading state, library is seeded in the background, then the list appears and the Demo tag shows |
-| Toggle Demo mode off | Demo items removed, list returns to the empty state |
+| `ArrowDown` / `ArrowUp` in search field | Moves the selection to the next / previous result (clamped at both ends, no wrap) and scrolls it into view with the nearest edge, clear of the sticky block |
+| `Enter` in search field | Opens the selected item in a new tab (activates its anchor) |
+| Click, middle-click, Cmd/Ctrl+click on a row | Native link behavior: new tab (foreground or background). Does not move focus out of the search field |
+| Hover (rows, buttons) | Background change only, `transition-colors` at 150 ms; hover does not change the selection; no movement or scaling |
+| `Load sample library` (or Switch on) | Search box shows `Loading sample library…` and is disabled, status shows `Adding {n} sample items`, 5 skeleton rows show, header pickaxe loops, Switch is disabled. On success: results replace the skeletons in place, search is enabled and focused, toast `Sample library loaded`, Switch turns on. On failure: see Copywriting (seeding failed) |
+| `Load 10,000 items to test speed` | Same flow with the generated 10,000-item library |
+| Switch off | Demo items removed, toast `Sample library removed`, first-run state returns; the query is cleared |
 | Choose theme | Applies immediately, persists, no reload |
-| Hover (rows, buttons) | Background change only, 150 ms color transition; no movement or scaling |
+| `Clear search` (button or no-match action) | Clears the query and returns focus to the search field |
 
-Motion: only color/opacity transitions from `tw-animate-css` defaults on popover and menu open. No animation on result updates. Respect `prefers-reduced-motion` (no transitions).
+Motion budget [S003, S004]: only the empty, loading and no-match states animate (pickaxe strike, swing, chips, skeleton pulse at 1.2s opacity 1 to .5), plus the toast fade at .2s. Results, typing and row selection never animate beyond the .15s background transition. `prefers-reduced-motion` turns every transition and animation off.
 
-Accessibility: every interactive element reachable by keyboard with a visible focus ring; icon-only buttons have an `aria-label`; `<mark>` text keeps AA contrast (listed above); list semantics expose position in set; the status line is the only live region; touch target size rules do not apply (desktop-only extension).
+Accessibility: every interactive element is reachable by keyboard with a visible focus indicator (2px `primary` outline, offset 2px) [S001]; icon-only buttons have an `aria-label`; the results list is a listbox with positions exposed through `aria-setsize` and `aria-posinset`; skeleton rows are `aria-hidden`; the status line is the polite live region (and the no-match container, because the status line is empty there); `<mark>` text keeps AA contrast (listed above). Touch-target size rules do not apply (desktop-only extension).
 
-Performance contract (from Phase 1 success criteria): with the Large library (10,000 items) the rendered DOM holds roughly 20 to 30 rows at any time, scrolling shows no dropped-frame hitching, and each keystroke's results paint without blocking the input.
+Performance contract (from Phase 1 success criteria): with the 10,000-item library the rendered DOM holds roughly 20 to 30 rows at any time, scrolling the newest-first list shows no dropped-frame hitching, and each keystroke's results paint without blocking the input.
 
 ---
 
@@ -251,9 +364,9 @@ Performance contract (from Phase 1 success criteria): with the Large library (10
 
 Required deliverables so off-system styling fails the lint check:
 
-- ESLint with `eslint-plugin-better-tailwindcss` (`settings['better-tailwindcss'].entryPoint` set to `src/assets/style.css`): `no-conflicting-classes` and `no-restricted-classes` as errors. `no-unknown-classes` alone does not catch arbitrary values in Tailwind v4, so the restriction rules must include regexes for: any arbitrary value (`\[.+\]`, covering `w-[317px]` and `bg-[#fff]`), raw palette color utilities (`(bg|text|border|ring|fill|stroke|from|via|to|outline|divide|decoration|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}`), `bg-black|bg-white|text-black|text-white`, and the banned font weights above. The callees `cn`, `cva`, `clsx`, `twMerge` are linted.
+- ESLint with `eslint-plugin-better-tailwindcss` (`settings['better-tailwindcss'].entryPoint` set to `src/assets/style.css`): `no-conflicting-classes` and `no-restricted-classes` as errors. `no-unknown-classes` alone does not catch arbitrary values in Tailwind v4, so the restriction rules must include regexes for: any arbitrary value (`\[.+\]`, covering `w-[317px]` and `bg-[#fff]`), raw palette colour utilities (`(bg|text|border|ring|fill|stroke|from|via|to|outline|divide|decoration|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}`), `bg-black|bg-white|text-black|text-white`, and the banned font weights above. The callees `cn`, `cva`, `clsx`, `twMerge` are linted. Custom `@utility` and `@theme` entries in `style.css` (pickaxe pivot, chip offsets, animations, `highlight`, `scrim*`) are known to the plugin through the entry point and are the only sanctioned way to add a value the scale lacks.
 - A lint rule (no-restricted-syntax or equivalent) forbidding the `style` prop and hex/rgb/hsl/oklch literals in `.tsx` files, with the single scoped exception in `result-list.tsx`. `components/ui/*` (shadcn-owned) is linted under the same rules, so re-running `shadcn add` that introduces an off-token class is caught.
-- Kitchen-sink page: an unlisted WXT HTML entrypoint (`kitchen-sink.html`), excluded from production builds, rendering every component in the inventory table plus `ResultRow` in each state (with title, without title, long text, highlighted, posted, saved), in light and dark. Playwright `toHaveScreenshot` baselines (one fixed OS image, animations disabled, bundled font only) and an axe run cover it.
+- Kitchen-sink page: an unlisted WXT HTML entrypoint (`kitchen-sink.html`), excluded from production builds, rendering every component in the inventory table plus: `ResultRow` in each state (with title, without title, with video thumbnail and duration, with image, thumbnail load failure, long text, highlighted, posted, saved, hover, selected), `SkeletonRow`, first-run, loading, no-match and error `StateMessage`s, the header at wide and narrow widths, and `PickaxeMark` in every variant and size (16, 22, 32, 48, 128), in light and dark. Playwright `toHaveScreenshot` baselines (one fixed OS image, animations disabled, bundled font only) and an axe run cover it.
 - Customizations live in `style.css` tokens or wrapper components, never edits to `components/ui/*` (a later `shadcn add` overwrites them).
 - A deliberate off-system test fixture (one component with `w-[317px]` and `bg-[#123456]`) must be shown to fail `pnpm lint`, committed as a lint rule test, to prove criterion 5.
 
@@ -263,33 +376,42 @@ Required deliverables so off-system styling fails the lint check:
 
 Presentation requirements the sample data must satisfy so the UI can be judged and tested:
 
-- Standard library, 240 hand-written fictional items; Large library, 10,000 synthetic items from the generator (same shape). All clearly fictional; no real people, handles or private data.
-- Every item: `platform`, `author` or `handle`, `text`, `url`, `dateKind` (`posted` or `saved`), and one date. Reddit adds `subreddit` and `title` (posts) or no title (saved comments); YouTube adds `title`, `channel`, `description`; X and LinkedIn have no title.
-- Distribution across all four platforms, both date kinds, and dates from minutes ago to several years back, so relative and absolute formats both appear.
-- Includes edge content for visual tests: a 2,000-character post, an 80-character handle, an unbroken 200-character string, an item with an accented name, an item with an emoji, a title-less comment, and a pair of items sharing a rare word with one differing by a likely typo.
+- Standard library: 40 hand-written fictional items, taken from the sketch sample set (`.claude/skills/sketch-findings-diggit/sources/002-result-row-density/data.js`: 10 X, 11 Reddit, 10 YouTube, 9 LinkedIn; 38 saved, 2 posted) and converted to the item schema. The sketch's absolute dates are replaced by "days before seeding" offsets so relative and `Mon YYYY` formats both appear at any install date (offsets span about 2 days to about 2 years). The first-run fine print says `40 made-up posts` [S003]. Large library: 10,000 synthetic items from the generator (same shape). All clearly fictional; no real people, handles or private data.
+- Every item: `platform`, `author`, `context` (optional), `title` (optional), `text`, `url`, `dateKind` (`posted` or `saved`), one date, and an optional media descriptor (`kind: video | image`, `thumbnail`, `duration` for video). Author and context map as in the sketch: X = display name + `@handle`; Reddit = `u/name` + `r/subreddit` and a title for posts, no title for saved comments; YouTube = channel name (context may repeat it and is then hidden) + title and description as text; LinkedIn = name + headline, no title.
+- Media: every YouTube item has a video thumbnail with a duration; 5 of the non-video items have an image (as in the sketch set). Demo thumbnails are bundled placeholder SVGs (`public/demo-thumbs/thumb-1.svg` to `thumb-6.svg`, gradient fills, chosen deterministically from the item id), never remote images [default]; this keeps the package offline-safe and removes any need for inline styles.
+- Distribution across all four platforms, both date kinds, and dates from a couple of days to about two years back.
+- Includes edge content for visual tests: a 2,000-character post, an 80-character handle, an unbroken 200-character string, an item with an accented name, an item with an emoji, a title-less comment, a video with a long title, and a pair of items sharing a rare word with one differing by a likely typo.
 - Items carry an `isDemo` flag; demo items link to `app.html#/sample/{id}`.
 
 ---
 
 ## UI Considerations
 
-Applicable state considerations resolved: 11 covered, 2 backstop, 0 unresolved.
+Applicable state considerations resolved: 17 covered, 4 backstop, 0 unresolved. Re-probed 2026-10-31 after checker approval (12 elements, 68 raw considerations, deduplicated against the rows below; 4 new rows added from user decisions).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
-| empty | list-collection: library list | ✅ covered | With no items and demo off, the list area renders the `Your library is empty` Empty state with the `Load sample library` button (Copywriting Contract) |
-| empty | list-collection: search results | ✅ covered | A query with no matches renders `No matches for “{query}”` with a `Clear search` button; the search field keeps focus and the query |
-| loading | list-collection: library list | ✅ covered | While the demo library seeds, the list shows 6 Skeleton rows at 128px and the status line reads `Loading sample library… {n} of {total}`; the list is never blank |
+| empty | list-collection: library list | ✅ covered | With no items, the list area renders the first-run `Nothing saved here yet` message with `Load sample library`, under a disabled search box (Copywriting Contract) |
+| empty | list-collection: search results | ✅ covered | A query with no matches renders `Nothing matches “{query}”` with a `Clear search` button and a muted pickaxe strike; the query stays in the field until cleared |
+| loading | list-collection: library list | ✅ covered | While the library seeds, the list shows 5 skeleton rows with the exact 128px row anatomy, the status line reads `Adding {n} sample items` and the header pickaxe swings; the list is never blank |
+| loading | list-collection: initial database read | ✅ covered | Until the first read resolves, 5 skeleton rows show and the search box is disabled, so the first-run message never flashes before data appears |
 | loading | interactive-control: search field | ✅ covered | While the keyword index is building, browse stays usable, the status line reads `Getting search ready…`, and a query typed meanwhile runs as soon as the index is ready |
-| loading | interactive-control: demo switch | ✅ covered | The Switch and size group are disabled while seeding, preventing double-seeding |
-| error | list-collection: library list | ✅ covered | A database or search-worker failure renders the `Search isn't available right now` Alert with `Reload page`; the app never shows a blank page |
-| error | interactive-control: demo switch | ✅ covered | A seeding failure shows `Couldn't load the sample library. Try again.` in the popover with `Try again`, and the Switch returns to off |
-| partial | list-collection: result row | ✅ covered | Missing title, author, subreddit or context fields are omitted with their separators; the row never renders `undefined`, empty dots or a blank gap; no title gives the snippet 3 lines |
-| overflow | list-collection: result row | ✅ covered | Meta line truncates with ellipsis (date stays visible), title clamps to 1 line, snippet to 2 or 3 lines; row height never changes |
-| zero-one-many | list-collection: status line | ✅ covered | Counts use `Intl.PluralRules`: `1 item` / `1 result` singular, plural otherwise; the cap line shows only when matches exceed 200 |
-| populated | list-collection: 10k browse list | 🧪 backstop | Scripted Playwright scroll over the Large library records a performance trace and asserts no long task over 50 ms; no explicit evidence means human_needed |
-| long-text | static-content: result row, sample item | 🧪 backstop | Kitchen-sink screenshot baselines for the 2,000-character post, 80-character handle and unbroken 200-character string, in both themes; text wraps with `min-w-0` and `wrap-anywhere` and never widens the column |
+| error | list-collection: library list | ✅ covered | A database or search-worker failure renders the `Search isn't available right now` message with `Reload page`; the app never shows a blank page |
+| error | interactive-control: demo switch | ✅ covered | A seeding failure shows `Couldn't load the sample library. Nothing was added.` in an Alert on the first-run state with a `Load sample library again` button, and the Switch stays off |
+| disabled | interactive-control: search field and demo switch | ✅ covered | The search field is disabled at 60% opacity with the placeholder `Load a library to search` on first run and `Loading sample library…` while seeding; the Switch is disabled while seeding, preventing double-seeding |
+| partial | list-collection: result row | ✅ covered | Missing title, context or media are omitted without separators or gaps; the row never renders `undefined`, empty dots or a blank gap; a title-less row shows only the 2-line snippet and keeps its 128px height |
+| partial | static-content: media slot | ✅ covered | A thumbnail that fails to load falls back to a plain `bg-muted` block of the same 112x63 size; row height and date alignment never change |
+| overflow | list-collection: result row | ✅ covered | Meta items truncate with ellipsis (badge and date stay visible), title clamps to one line, snippet to 2 lines; row height never changes |
+| long-text | interactive-control: search field, no-match heading, status line | ✅ covered | A pasted long query stays whole in the field (horizontal scroll inside the input); the no-match heading and searching status line echo it cut to 60 characters with `…`, so neither wraps nor widens the column (Copywriting Contract) |
+| empty | static-content: sample item page | ✅ covered | An unknown or removed `#/sample/{id}` renders the `This sample item is gone` card with `Back to library`; a Skeleton card shows while the item is looked up, so the not-found message never flashes for a valid id |
+| partial | interactive-control: demo switch seeding | ✅ covered | Seeding writes all items in one Dexie transaction: an interrupted load (tab closed, crash) leaves zero demo items, so the next open shows first run, never a half-filled library |
+| overflow | static-content: toast | ✅ covered | One toast at a time: a new toast replaces the visible one; each auto-dismisses after 4 s and is announced politely, so rapid Demo library toggles never stack toasts |
+| zero-one-many | list-collection: status line | ✅ covered | Counts use `Intl.PluralRules`: `1 saved item` / `1 result` singular, plural otherwise |
 | populated | list-collection: matches | ✅ covered | Matched words render as `<mark>` with the highlight token in title, snippet, author and context; a match only in an unrendered field leaves the row unhighlighted but still listed |
+| populated | list-collection: 10k browse list | 🧪 backstop | Scripted Playwright scroll over the 10,000-item library records a performance trace and asserts no long task over 50 ms; no explicit evidence means human_needed |
+| long-text | static-content: result row, sample item | 🧪 backstop | Kitchen-sink screenshot baselines for the 2,000-character post, 80-character handle and unbroken 200-character string, in both themes; text wraps with `min-w-0` and `wrap-anywhere` on the sample item page and never widens the column |
+| narrow | static-content: header and row at under 560px | 🧪 backstop | Screenshot baselines at a 520px container: segmented theme control replaced by the dropdown trigger, 72x54 thumbnail, 16px side padding, no horizontal scrolling |
+| motion | static-content: pickaxe and skeleton | 🧪 backstop | Playwright with `reducedMotion: 'reduce'` asserts `document.getAnimations()` is empty in first-run, loading and no-match states |
 
 ---
 
@@ -297,7 +419,7 @@ Applicable state considerations resolved: 11 covered, 2 backstop, 0 unresolved.
 
 | Registry | Blocks Used | Safety Gate |
 |----------|-------------|-------------|
-| shadcn official | button, input-group, input, badge, item, switch, label, toggle-group, popover, dropdown-menu, tooltip, skeleton, spinner, empty, alert, card, kbd, separator | not required |
+| shadcn official | button, input-group, input, badge, switch, label, toggle-group, dropdown-menu, tooltip, skeleton, empty, alert, card, kbd, toast | not required |
 
 No third-party registries are declared for this phase, so the `npx shadcn view` vetting gate does not apply. Any third-party registry added later must go through that gate before it appears in a UI-SPEC.
 
@@ -305,24 +427,34 @@ No third-party registries are declared for this phase, so the `npx shadcn view` 
 
 ## Open Items for the Planner
 
-1. Preset: no preset string was supplied; defaults (Base UI, neutral) are assumed. Confirm at `shadcn init`.
-2. `@tanstack/react-virtual` is a new dependency not listed in STACK.md. Alternative is a hand-rolled fixed-height windowing (about 60 lines, possible because rows are fixed at 128px); pick one in plan 1.
-3. Demo item links open `app.html#/sample/{id}` (default, zero network, honest). Success criterion 3 says "clicking a result opens the original item"; confirm this satisfies it for demo items, since real items open the real platform URL.
-4. Sort key and date label come from `dateKind` per item for now; Phase 6 may change the semantics. Keep the field names stable.
-5. Fontsource: choose the latin-only entry of `@fontsource-variable/inter` so the packaged build stays small; verify in the build output.
-6. Verify the `--font-weight-medium: 600` and `--muted-foreground` overrides render as specified on the kitchen-sink page before building screens on them.
-7. Dexie `versionchange` with the offscreen document open is a known Phase 1 verification item (ROADMAP Planning Notes); the error state above is the user-facing fallback if the database cannot open.
+Gaps the sketches and upstream files did not answer; each has a default above. Confirm or override at plan time.
+
+1. Large (10,000-item) library entry point: the sketches only show a header Switch and one Load button, but success criterion 4 needs the 10k library. Default: a ghost `Load 10,000 items to test speed` button on the first-run state (to switch size, turn the Switch off and load the other). Alternative: a dev-only URL flag.
+2. Theme control below 560px: the sketch hides the segmented control with no replacement. Default: a ghost icon button with a DropdownMenu so SET-03 holds at every width.
+3. Scrolling: header scrolls away, search field and status line stick (116px). Sketches are silent. Alternative: no sticky behaviour at all.
+4. Toast: Base UI `toast` component (not Sonner), per the project shadcn rule and the registry check above. Needs a toast provider mounted once in `app.html`'s root.
+5. Demo thumbnails: bundled placeholder SVGs rather than remote or generated-inline gradients (the sketch's per-item hue needed an inline style, which the lint forbids).
+6. Standard library size is 40 (matches the locked `40 made-up posts` copy and the existing sketch data). Growing it later only changes the number in the copy.
+7. Extension icon: the tile variant of the pickaxe for the manifest PNGs; the line mark is used inside the UI.
+8. Clear-query icon button replaces the `/` hint when the query is non-empty; `Esc` also clears. The result cap of 200 from the draft is dropped.
+9. Demo item links open `app.html#/sample/{id}` (zero network, honest). Success criterion 3 says "clicking a result opens the original item"; confirm this satisfies it for demo items, since real items open the real platform URL.
+10. `@tanstack/react-virtual` is a new dependency not listed in STACK.md. Alternative is hand-rolled fixed-height windowing (about 60 lines, possible because rows are fixed at 128px); pick one in plan 1.
+11. Sort key and date label come from `dateKind` per item for now; Phase 6 may change the semantics. Keep the field names stable.
+12. Fontsource: choose the latin-only entry of `@fontsource-variable/inter` so the packaged build stays small; verify in the build output.
+13. Verify on the kitchen-sink page before building screens on them: the `--font-weight-medium: 600` override, the `--muted-foreground` override, explicit radii of 4 / 6 / 8, `EmptyTitle` / `ToggleGroup` / `Kbd` / toast resolving to 12 / 14 / 16px only, and `aspect-4/3`, `size-5.5`, `size-6.5`, `w-18`, `min-h-9` resolving under Tailwind 4.3.3.
+14. Dexie `versionchange` with the offscreen document open is a known Phase 1 verification item (ROADMAP Planning Notes); the error state above is the user-facing fallback if the database cannot open.
+15. Component inventory provenance, after plan 1: replace the `Could not enumerate` line in Component Inventory with this form: ``Enumerated by `npx shadcn info` — <N> components — shadcn@<resolved version from node_modules or pnpm-lock.yaml> — <YYYY-MM-DD>.`` Cross-check `<N>` with `ls src/components/ui/*.tsx | wc -l`; if the two disagree, record the larger filesystem-backed count and add the line `Mismatch: shadcn info reported <A>, filesystem has <B>.` directly beneath.
 
 ---
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: FLAG (accepted: greenfield repo, re-enumerate after plan 1)
 
-**Approval:** pending
+**Approval:** approved 2026-10-31 (gsd-ui-checker, after 1 revision)
