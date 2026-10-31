@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 01
 current_phase_name: Searchable Sample Library
 status: executing
-stopped_at: Phase 1 UI-SPEC approved
-last_updated: "2026-10-31T16:03:20.378Z"
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-10-31T19:33:10.271Z"
 last_activity: 2026-10-31
 last_activity_desc: Phase 01 execution started
-state_head: 2138fc999390ea34212fc5f144a1ee3353970a83
+state_head: 6e111f24320d8fee82f1d1c88084ea3183b2877f
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 6
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-10-20)
 ## Current Position
 
 Phase: 01 (Searchable Sample Library) — EXECUTING
-Plan: 1 of 6
-Status: Executing Phase 01
+Plan: 2 of 6
+Status: Ready to execute
 Last activity: 2026-10-31 — Phase 01 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -52,6 +52,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01 P01 | 10 min | 3 tasks | 34 files |
 
 ## Accumulated Context
 
@@ -64,6 +69,9 @@ Recent decisions affecting current work:
 - [Roadmap]: Demo-data mode (LNCH-01) lands in Phase 1 as the test path for all later phases; shadcn-only lint (SET-04) also lands in Phase 1
 - [Roadmap]: Connectors ordered least to most fragile (Reddit in Phase 2; YouTube, X, then LinkedIn last in Phase 5)
 - [Roadmap]: Half-memory test set, model choice, fusion tuning and re-ranker trial all live in Phase 3; overlay/hostile-page work is its own slice (Phase 4)
+- [Phase 01]: Pinned shadcn runtime package to exactly 4.22.1 (same as approved CLI); init had added ^4.23.0
+- [Phase 01]: Body font-family/size restated in an unlayered rule: Chrome injects unlayered body system-ui at 75% into extension pages, beating @layer base
+- [Phase 01]: SET-04 lint: arbitrary-value and space-* bans scoped to app code; components/ui keeps palette, black/white and weight bans; toggle-group.tsx exempt from style-prop ban
 
 ### Pending Todos
 
@@ -84,6 +92,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-10-31T11:51:06.907Z
-Stopped at: Phase 1 UI-SPEC approved
-Resume file: .planning/phases/01-searchable-sample-library/01-UI-SPEC.md
+Last session: 2026-10-31T19:33:10.210Z
+Stopped at: Completed 01-01-PLAN.md
+Resume file: None

@@ -23,6 +23,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Searchable Sample Library
+
 **Goal**: User can load Diggit unpacked in Chrome, open its full page, and find items in a sample library by keyword. This is built on the foundation every later phase reuses: MV3 scaffold, local database, off-thread search, and shadcn-only UI.
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
@@ -33,18 +34,21 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Each result shows its platform, author/handle, a snippet with matched words highlighted, and a date labelled "posted" or "saved"; clicking a result opens the original item
   4. With a 10k-item sample library loaded, scrolling the newest-first list stays smooth
   5. User can switch between light, dark and system theme and every screen follows it; a component styled outside shadcn/ui tokens fails the lint check
-**Plans**: 6 plans
+
+**Plans**: 1/6 plans executed
 
 Plans:
-- [ ] 01-01-PLAN.md — Toolchain: package gate, exact-pinned WXT/React/TS/Tailwind/shadcn scaffold, token system, SET-04 lint gate with proof test
+- [x] 01-01-PLAN.md — Toolchain: package gate, exact-pinned WXT/React/TS/Tailwind/shadcn scaffold, token system, SET-04 lint gate with proof test
 - [ ] 01-02-PLAN.md — Walking skeleton: toolbar → app.html → Load sample library → Dexie (one transaction) → newest-first list, Playwright harness
 - [ ] 01-03-PLAN.md — Off-thread keyword search: offscreen Worker + MiniSearch behind SearchEngine, shared stemming tokenizer, 10k seeded library, index-lag hold hook
 - [ ] 01-04-PLAN.md — Results: virtualized highlighted ResultRows, posted/saved dates, sample item page, keyboard-first search field
 - [ ] 01-05-PLAN.md — Header, light/dark/system theme without flash, Demo library switch, all UI-SPEC states with deterministic E2E hooks, pickaxe + icons
 - [ ] 01-06-PLAN.md — Proof: kitchen sink screenshots + axe, 10k scroll trace, offscreen/versionchange checks, production build assertions
+
 **UI hint**: yes
 
 ### Phase 2: Reddit Sync End to End
+
 **Goal**: User's real Reddit saved posts and comments sync into Diggit and become searchable. They arrive through the shared sync engine that every later connector reuses, which provides resumable import, polite background sync and honest per-platform status.
 **Mode:** mvp
 **Depends on**: Phase 1
@@ -55,10 +59,12 @@ Plans:
   3. User sees Reddit's status (connected, syncing with item count, last synced time, or a plain-language error with the next step such as "Log in to Reddit") and can press "Sync now" for Reddit or for all platforms. New saves also arrive on their own in the background while Chrome is open, one request at a time with back-off
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 3: Half-Memory Search
+
 **Goal**: A vague half-memory finds the right saved item in the top few results. Meaning-based search runs on-device and merges with keyword results, and its quality is measured on a real half-memory test set rather than assumed.
 **Mode:** mvp
 **Depends on**: Phase 2
@@ -69,10 +75,12 @@ Plans:
   3. Keyword results appear within ~100 ms as the user types at 10k items, and meaning-based results merge in shortly after (benchmarked at 10k and 50k). While the semantic index is still building, keyword search already works and the search page shows "semantic index N / M" and the model status
   4. Meaning-based search runs entirely on-device with the bundled model: the DevTools network tab shows no item text leaving the browser and no model download
   5. Running the half-memory test set (40-100 real queries, data never committed) reports top-3 hit rate, top-10 hit rate and MRR. Those numbers back each of these choices: the shipped embedding model (picked from 2-3 candidates), the merge weights, the similarity cut-off, and whether the on-device re-ranker ships
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 4: Quick Search Palette
+
 **Goal**: From any web page, a keyboard shortcut opens Diggit's search as a command palette that is fully isolated from the page. Where an overlay can't run, the shortcut falls back to the extension popup.
 **Mode:** mvp
 **Depends on**: Phase 3
@@ -83,10 +91,12 @@ Plans:
   3. Typing in the palette never triggers the host page's own shortcuts (e.g. YouTube's playback keys). The palette looks and behaves the same on hostile pages: odd root font sizes, dark color schemes, strict CSP and fullscreen video
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 5: YouTube, X and LinkedIn
+
 **Goal**: User's YouTube Watch Later and Liked videos, X bookmarks and (opt-in) LinkedIn saved posts sync and are searchable alongside Reddit. The connectors are added from least to most fragile: YouTube, then X, then LinkedIn last. Each is a self-contained connector, and one platform's failure never affects the others.
 **Mode:** mvp
 **Depends on**: Phase 2, Phase 3
@@ -97,9 +107,11 @@ Plans:
   3. LinkedIn is off by default; turning it on shows a plain-language account-risk notice, and saved posts import only after the user accepts it
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
+
 **Plans**: TBD
 
 ### Phase 6: Full View and Settings
+
 **Goal**: The full view becomes the user's control centre. User can filter, sort and browse everything, see each platform's health and coverage, choose an embedding provider, and wipe their data.
 **Mode:** mvp
 **Depends on**: Phase 5
@@ -110,10 +122,12 @@ Plans:
   3. An empty or zero-result search explains why: nothing indexed yet, still importing, or filters excluding everything
   4. User can opt in to their own OpenAI-compatible API key after a consent screen stating that item text will be sent to that provider, and can test the key. Switching provider re-embeds every item in the background while keyword search keeps working, and vectors from different models are never mixed
   5. User can delete all local Diggit data with one confirmation, after which the library is empty
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 7: Onboarding and Web Store Launch
+
 **Goal**: A new user can install Diggit from the Chrome Web Store and get started safely. First-run onboarding discloses what stays private before reading anything, and the packaged build's permissions, disclosures and listing match what it actually does.
 **Mode:** mvp
 **Depends on**: Phase 6
@@ -124,6 +138,7 @@ Plans:
   3. Onboarding teaches the shortcut, can be skipped, and can be reopened later from inside Diggit
   4. The packaged build requests only the permissions each feature needs, each with a written justification. It loads no remote code and works with the network disabled, except for platform sync and the opt-in API
   5. The privacy policy, store listing and in-product disclosure match actual behaviour and state that Diggit is not affiliated with X, Reddit, YouTube or LinkedIn. The source code is public and linked from the listing, and Diggit is submitted to the Chrome Web Store
+
 **Plans**: TBD
 **UI hint**: yes
 
@@ -146,7 +161,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Searchable Sample Library | 0/6 | Planned | - |
+| 1. Searchable Sample Library | 1/6 | In Progress | - |
 | 2. Reddit Sync End to End | 0/TBD | Not started | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
