@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import type { ErrorKind } from '@/connectors/types';
 
 export type Platform = 'x' | 'reddit' | 'youtube' | 'linkedin';
 
@@ -17,6 +18,13 @@ export interface Item {
   media?: { kind: 'video' | 'image'; thumbnail: string; duration?: string };
   /** 0 | 1, never a boolean: booleans are not valid IndexedDB keys. */
   isDemo: 0 | 1;
+  /** Phase 2 fields; none are indexed, so booleans are allowed. */
+  kind?: 'post' | 'comment';
+  nsfw?: boolean;
+  lastSeenAt?: number;
+  stillListed?: boolean;
+  /** Platform listing order: higher is newer, kept stable across re-syncs. */
+  savedOrder?: number;
 }
 
 export interface MetaRow {
@@ -24,12 +32,46 @@ export interface MetaRow {
   value: number;
 }
 
+export interface SyncStateRow {
+  platform: Platform;
+  connected: boolean;
+  accountName?: string;
+  job?: {
+    id: string;
+    mode: 'backfill' | 'incremental';
+    cursor: string | null;
+    pageIndex: number;
+    itemsSeen: number;
+    startedAt: number;
+  };
+  /** `swId` lets a lease from a dead service-worker instance be treated as stale. */
+  lease?: { holder: string; swId: string; expiresAt: number };
+  backoff?: { attempts: number; until: number };
+  error?: { kind: ErrorKind; at: number; retryAt?: number };
+  consecutive403?: number;
+  lastRequestAt?: number;
+  lastSyncedAt?: number;
+  lastFullImport?: { at: number; outcome: 'reachedEnd' | 'hitCap' };
+  firstImportDone: boolean;
+  failedVersion?: string;
+  skipped: number;
+}
+
 export const db = new Dexie('diggit') as Dexie & {
   items: EntityTable<Item, 'id'>;
   meta: EntityTable<MetaRow, 'key'>;
+  syncState: EntityTable<SyncStateRow, 'platform'>;
 };
 
 db.version(1).stores({ items: 'id, sortDate, platform, isDemo', meta: 'key' });
+
+// Version 2 adds the syncState table and the real/demo compound index. No
+// upgrade function: existing rows are kept as they are.
+db.version(2).stores({
+  items: 'id, sortDate, platform, isDemo, [platform+isDemo]',
+  meta: 'key',
+  syncState: 'platform',
+});
 
 // Deliberately no versionchange handler: a subscriber that returns false would
 // skip Dexie's default handler and block schema upgrades from other contexts.
