@@ -60,11 +60,11 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 13 plans
+**Plans**: 1/13 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 02-01-PLAN.md — Data layer: Dexie v2 + shared connector types + atomic page store; zod legitimacy gate (wave 1)
+- [x] 02-01-PLAN.md — Data layer: Dexie v2 + shared connector types + atomic page store; zod legitimacy gate (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 02-02-PLAN.md — Reddit connector: zod schemas, normaliser, error classification, contract tests (wave 2)
@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
-| 2. Reddit Sync End to End | 0/TBD | Not started | - |
+| 2. Reddit Sync End to End | 1/13 | In Progress | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |

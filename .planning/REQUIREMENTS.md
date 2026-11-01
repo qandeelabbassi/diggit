@@ -14,7 +14,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [ ] **CONN-03**: User's Reddit saved posts and saved comments are imported using their existing logged-in session
 - [ ] **CONN-04**: User's YouTube Watch Later and Liked videos are imported using their existing logged-in session
 - [ ] **CONN-05**: User's LinkedIn saved posts are imported; LinkedIn is off by default and is enabled only after the user accepts a plain-language account-risk notice
-- [ ] **CONN-06**: On first connect, Diggit imports the platform's full saved history, and the import resumes where it stopped after the browser closes or the extension restarts, without losing or duplicating items
+- [x] **CONN-06**: On first connect, Diggit imports the platform's full saved history, and the import resumes where it stopped after the browser closes or the extension restarts, without losing or duplicating items
 
 ### Sync
 
@@ -23,7 +23,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [ ] **SYNC-03**: User can see each platform's status: connected, syncing (with item count), last synced time, or an error with a plain-language explanation and what to do next
 - [ ] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
 - [ ] **SYNC-05**: When a platform's response format changes, user sees a "Diggit needs an update" error for that platform; Diggit never treats an unrecognised response as "0 items" or deletes anything because of it
-- [ ] **SYNC-06**: Items stay searchable after they drop off a platform's saved list (e.g. past Reddit's 1,000-item cap), and re-syncs never create duplicates
+- [x] **SYNC-06**: Items stay searchable after they drop off a platform's saved list (e.g. past Reddit's 1,000-item cap), and re-syncs never create duplicates
 - [ ] **SYNC-07**: Diggit never changes anything on any platform (no unsave, like, or other write action)
 - [ ] **SYNC-08**: A new platform can be added as one self-contained connector without changing any existing connector
 
@@ -144,13 +144,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CONN-03 | Phase 2 | Pending |
 | CONN-04 | Phase 5 | Pending |
 | CONN-05 | Phase 5 | Pending |
-| CONN-06 | Phase 2 | Pending |
+| CONN-06 | Phase 2 | Complete |
 | SYNC-01 | Phase 2 | Pending |
 | SYNC-02 | Phase 2 | Pending |
 | SYNC-03 | Phase 2 | Pending |
 | SYNC-04 | Phase 5 | Pending |
 | SYNC-05 | Phase 2 | Pending |
-| SYNC-06 | Phase 2 | Pending |
+| SYNC-06 | Phase 2 | Complete |
 | SYNC-07 | Phase 2 | Pending |
 | SYNC-08 | Phase 5 | Pending |
 | SRCH-01 | Phase 1 | Complete |
