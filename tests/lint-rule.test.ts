@@ -69,6 +69,30 @@ describe('SET-04 lint gate', () => {
     expect(count(palette, 'better-tailwindcss/no-restricted-classes')).toBeGreaterThanOrEqual(1);
   });
 
+  describe('overlay black/white exemption (CONTEXT UI Lint Decision, 2026-11-01)', () => {
+    const scrim = `export const A = () => <div className="bg-black/10" />;`;
+
+    it('passes bg-black/10 in exactly the generated sheet and alert-dialog', async () => {
+      for (const file of ['src/components/ui/sheet.tsx', 'src/components/ui/alert-dialog.tsx']) {
+        expect(count(await lint(scrim, file), 'better-tailwindcss/no-restricted-classes')).toBe(0);
+      }
+    });
+
+    it('still fails bg-black/10 in app code and in other generated primitives', async () => {
+      for (const file of ['src/components/platform-row.tsx', 'src/components/ui/dialog.tsx']) {
+        expect(count(await lint(scrim, file), 'better-tailwindcss/no-restricted-classes')).toBeGreaterThanOrEqual(1);
+      }
+    });
+
+    it('keeps the other colour rules in the exempt files', async () => {
+      const palette = await lint(
+        `export const A = () => <div className="bg-red-500" />;`,
+        'src/components/ui/sheet.tsx',
+      );
+      expect(count(palette, 'better-tailwindcss/no-restricted-classes')).toBeGreaterThanOrEqual(1);
+    });
+  });
+
   it('passes a compliant component using only tokens, scale values and variants', async () => {
     const messages = await lint(COMPLIANT, 'src/components/fixture.tsx');
     expect(messages).toEqual([]);
