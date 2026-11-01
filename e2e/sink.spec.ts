@@ -286,6 +286,9 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(dialog.getByRole('button', { name: 'Disconnect Reddit and delete items' })).toBeVisible();
         await settle();
         await expectInsideDialog(dialog, { oneRow: width >= 640 });
+        if (width === 1280 && trigger === 'Open disconnect dialog') {
+          await expect(dialog).toHaveScreenshot(`disconnect-dialog-destructive-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+        }
 
         await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
         await expect(dialog).toHaveCount(0);
