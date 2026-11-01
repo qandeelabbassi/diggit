@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { NormalizedItem, Page } from '@/connectors/types';
 import { db } from '@/db/db';
 import { getSeq } from '@/db/items';
-import { commitPage, getSyncState, type SyncJob } from '@/sync/store';
+import { acquireLease, commitPage, getSyncState, releaseLease, upsertSyncState, type SyncJob } from '@/sync/store';
 
 function makeItem(n: number, text = `saved text ${n}`): NormalizedItem {
   return {
@@ -112,5 +112,40 @@ describe('commitPage', () => {
     expect(await db.items.get('reddit:t3_9')).toBeUndefined();
     expect(await getSeq()).toBe(seqBefore);
     expect(await getSyncState('reddit')).toEqual(stateBefore);
+  });
+});
+
+describe('lease', () => {
+  const lease = { holder: 'a', swId: 'sw1', now: 1_000, leaseMs: 45_000 };
+
+  it('is granted when free and refused to another holder of the same service worker', async () => {
+    expect(await acquireLease('reddit', lease)).toBe(true);
+    expect(await acquireLease('reddit', { ...lease, holder: 'b', now: 2_000 })).toBe(false);
+    expect((await getSyncState('reddit'))?.lease).toEqual({ holder: 'a', swId: 'sw1', expiresAt: 46_000 });
+  });
+
+  it('is taken over when expired or when it belongs to another service worker instance', async () => {
+    await acquireLease('reddit', lease);
+    expect(await acquireLease('reddit', { ...lease, holder: 'b', now: 46_000 })).toBe(true);
+    expect(await acquireLease('reddit', { ...lease, holder: 'c', swId: 'sw2', now: 47_000 })).toBe(true);
+    expect((await getSyncState('reddit'))?.lease?.holder).toBe('c');
+  });
+
+  it('renews for the same holder and is released only by its holder', async () => {
+    await acquireLease('reddit', lease);
+    expect(await acquireLease('reddit', { ...lease, now: 5_000 })).toBe(true);
+    await releaseLease('reddit', 'someone-else');
+    expect((await getSyncState('reddit'))?.lease?.expiresAt).toBe(50_000);
+    await releaseLease('reddit', 'a');
+    expect((await getSyncState('reddit'))?.lease).toBeUndefined();
+  });
+
+  it('commitPage renews the lease only for the holder that owns it', async () => {
+    await upsertSyncState('reddit', { job });
+    await acquireLease('reddit', lease);
+    await commitPage('reddit', makePage(), job, undefined, { holder: 'a', expiresAt: 99_000 });
+    expect((await getSyncState('reddit'))?.lease?.expiresAt).toBe(99_000);
+    await commitPage('reddit', makePage(), job, undefined, { holder: 'zzz', expiresAt: 5 });
+    expect((await getSyncState('reddit'))?.lease?.expiresAt).toBe(99_000);
   });
 });

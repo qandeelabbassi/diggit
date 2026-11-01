@@ -1,9 +1,9 @@
 import { ConnectorError, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
-import { runSlice } from './engine';
-import { REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
-import { upsertSyncState } from './store';
+import { runSlice, type SliceResult } from './engine';
+import { PLATFORMS, REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
+import { getSyncState, upsertSyncState } from './store';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -13,6 +13,16 @@ export const E2E_ORIGIN_KEY = 'e2e.redditOrigin';
 
 /** Storage key the non-production builds use to pick the transport (default `sw-fetch`). */
 export const E2E_TRANSPORT_KEY = 'e2e.transport';
+
+/** Non-production storage keys: request pacing override (ms) and a named failpoint to throw at. */
+export const E2E_PACING_KEY = 'e2e.pacingMs';
+export const E2E_FAILPOINT_KEY = 'e2e.failpoint';
+
+/** One id per service worker instance: a lease taken under another id belongs to a dead instance. */
+export const SW_ID = crypto.randomUUID();
+
+export const SYNC_ALARM = 'diggit-sync';
+export const RESUME_ALARM = 'diggit-resume';
 
 /** 'sw-fetch+tab' is sw-fetch with one retry through an already-open Reddit tab. */
 export type TransportKind = 'sw-fetch' | 'tab-fetch' | 'sw-fetch+tab';
@@ -65,6 +75,12 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   const granted = await browser.permissions.contains({ origins: [`${origin}/*`] });
   if (!granted) return { ok: false };
 
+  // Already connected: keep the job, lease, account name and items; just make sure it is running.
+  if ((await getSyncState(platform))?.connected) {
+    await requestRun(platform);
+    return { ok: true };
+  }
+
   const controller = new AbortController();
   let account: { name: string };
   try {
@@ -83,10 +99,116 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
     job: { id: crypto.randomUUID(), mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
   });
 
-  void runSlice({ connector, platform, now: Date.now, signal: controller.signal }).catch((error: unknown) =>
-    recordError(platform, error),
-  );
+  void runPlatform(platform);
   return { ok: true };
+}
+
+/**
+ * Starts a slice for each eligible platform without awaiting it, and returns the started list.
+ * Eligibility comes from Dexie only: connected, not syncing (a live lease of this service worker)
+ * and not backing off. 'all' resolves in PLATFORMS order. The engine's lease still guards against
+ * a racing second start.
+ */
+export async function requestRun(target: Platform | 'all'): Promise<Platform[]> {
+  const wanted = PLATFORMS.filter((info) => info.available && (target === 'all' || info.id === target));
+  const started: Platform[] = [];
+  for (const info of wanted) {
+    const row = await getSyncState(info.id);
+    const at = Date.now();
+    if (!row?.connected || hasLiveLease(row, at)) continue;
+    if (row.backoff && row.backoff.until > at) continue;
+    started.push(info.id);
+    void runPlatform(info.id);
+  }
+  return started;
+}
+
+/** Pacing from the non-production override, else undefined (the engine default of 2-5 s). */
+async function resolvePacing(): Promise<{ minMs: number; maxMs: number } | undefined> {
+  if (import.meta.env.MODE === 'production') return undefined;
+  const stored = (await browser.storage.local.get(E2E_PACING_KEY))[E2E_PACING_KEY];
+  return typeof stored === 'number' && stored >= 0 ? { minMs: stored, maxMs: stored } : undefined;
+}
+
+async function resolveFailpoint(): Promise<((name: string) => void) | undefined> {
+  if (import.meta.env.MODE === 'production') return undefined;
+  const stored = (await browser.storage.local.get(E2E_FAILPOINT_KEY))[E2E_FAILPOINT_KEY];
+  if (typeof stored !== 'string' || stored === '') return undefined;
+  return (name) => {
+    if (name === stored) throw new Error(`failpoint:${name}`);
+  };
+}
+
+/** True when another slice in THIS service worker instance holds an unexpired lease. */
+function hasLiveLease(row: Awaited<ReturnType<typeof getSyncState>>, at: number): boolean {
+  return row?.lease !== undefined && row.lease.swId === SW_ID && row.lease.expiresAt > at;
+}
+
+/**
+ * Runs one slice for a platform with the real clock, sleep and random. A 'more' or 'leased' end
+ * arms the one-shot resume alarm so the work continues after this service worker goes idle.
+ */
+export async function runPlatform(
+  platform: Platform,
+  opts: { budgetMs?: number; signal?: AbortSignal } = {},
+): Promise<SliceResult> {
+  const { connector } = await buildConnector(platform);
+  const pacing = await resolvePacing();
+  const failpoint = await resolveFailpoint();
+  const result = await runSlice({
+    connector,
+    platform,
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random: Math.random,
+    holder: crypto.randomUUID(),
+    swId: SW_ID,
+    signal: opts.signal ?? new AbortController().signal,
+    ...(opts.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {}),
+    ...(pacing ? { pacing } : {}),
+    ...(failpoint ? { failpoint } : {}),
+  }).catch((error: unknown): SliceResult => ({ status: 'error', error }));
+  if (result.status === 'error') await recordError(platform, result.error);
+  if (result.status === 'more' || result.status === 'leased') {
+    await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
+  }
+  return result;
+}
+
+/** Creates the periodic sync alarm when it is missing; called on every service worker start. */
+export async function ensureAlarms(): Promise<void> {
+  const existing = await browser.alarms.get(SYNC_ALARM);
+  if (!existing) {
+    await browser.alarms.create(SYNC_ALARM, { periodInMinutes: 30, persistAcrossSessions: true });
+  }
+}
+
+let resuming: Promise<void> | null = null;
+
+/**
+ * Continues every connected platform that has an unfinished job, is not backing off and is not
+ * already being worked on by this service worker instance. Single-flight, so the top-level call,
+ * onStartup, onInstalled and alarms share one pass. Incremental syncs of finished platforms join
+ * this loop in a later plan.
+ */
+export function resumeIfNeeded(): Promise<void> {
+  resuming ??= (async () => {
+    for (const info of PLATFORMS) {
+      if (!info.available) continue;
+      const row = await getSyncState(info.id);
+      const at = Date.now();
+      if (!row?.connected || !row.job) continue;
+      if (row.backoff && row.backoff.until > at) continue;
+      if (hasLiveLease(row, at)) {
+        await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
+        continue;
+      }
+      await runPlatform(info.id);
+    }
+  })().finally(() => {
+    resuming = null;
+  });
+  return resuming;
 }
 
 async function recordError(platform: Platform, error: unknown): Promise<void> {

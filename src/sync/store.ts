@@ -97,6 +97,7 @@ export async function commitPage(
   page: Page,
   job: SyncJob,
   seam?: { afterMerge?: () => void },
+  renew?: { holder: string; expiresAt: number },
 ): Promise<SyncJob> {
   const advanced: SyncJob = {
     ...job,
@@ -108,6 +109,11 @@ export async function commitPage(
     await mergeItems(page.items, { now: Date.now(), orderBase: 0 - job.pageIndex * 100 });
     seam?.afterMerge?.();
     const existing = await db.syncState.get(platform);
+    // The lease is renewed in the same transaction, and only while this holder still owns it.
+    const lease =
+      renew && existing?.lease?.holder === renew.holder
+        ? { ...existing.lease, expiresAt: renew.expiresAt }
+        : existing?.lease;
     await db.syncState.put({
       connected: false,
       firstImportDone: false,
@@ -115,8 +121,45 @@ export async function commitPage(
       ...existing,
       platform,
       job: advanced,
+      lease,
     });
     await bumpSeq();
   });
   return advanced;
+}
+
+/**
+ * Compare-and-set on the platform's lease in ONE rw transaction. Succeeds when there is no lease,
+ * the lease expired, it belongs to another service worker instance (that instance is dead: MV3
+ * runs one per extension), or the holder matches (renewal). Awaits nothing but Dexie.
+ */
+export async function acquireLease(
+  platform: Platform,
+  args: { holder: string; swId: string; now: number; leaseMs: number },
+): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    const lease = existing?.lease;
+    const free =
+      !lease || lease.expiresAt <= args.now || lease.swId !== args.swId || lease.holder === args.holder;
+    if (!free) return false;
+    await db.syncState.put({
+      connected: false,
+      firstImportDone: false,
+      skipped: 0,
+      ...existing,
+      platform,
+      lease: { holder: args.holder, swId: args.swId, expiresAt: args.now + args.leaseMs },
+    });
+    return true;
+  });
+}
+
+/** Clears the lease only when `holder` still owns it. */
+export async function releaseLease(platform: Platform, holder: string): Promise<void> {
+  await db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (existing?.lease?.holder !== holder) return;
+    await db.syncState.put({ ...existing, lease: undefined });
+  });
 }
