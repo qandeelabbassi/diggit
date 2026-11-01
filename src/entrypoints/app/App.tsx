@@ -81,6 +81,8 @@ function Library() {
   const [dbFailed, setDbFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  // Once the user moves the selection it follows that item, so rows arriving above it never move it.
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const search = useSearch(query);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<ResultListHandle>(null);
@@ -90,6 +92,8 @@ function Library() {
   const reddit = useDerivedStatus('reddit');
   const attentionCount = reddit.status.attention ? 1 : 0;
   const syncingAny = reddit.status.syncing;
+  // A first import is running: connected, syncing, and the first full walk has not finished.
+  const firstImportRunning = reddit.status.syncing && reddit.row?.connected === true && reddit.row.firstImportDone === false;
 
   // Toast once when the first import finishes while this page is open.
   const wasImporting = useRef<boolean | undefined>(undefined);
@@ -108,11 +112,11 @@ function Library() {
   const building = search.status === 'building';
   const searching = query.trim() !== '' && search.status === 'ready' && search.response !== null;
 
-  let view: 'error' | 'seeding' | 'pending' | 'first-run' | 'no-match' | 'list';
+  let view: 'error' | 'seeding' | 'pending' | 'importing' | 'first-run' | 'no-match' | 'list';
   if (dbFailed || search.status === 'error') view = 'error';
   else if (seeding) view = 'seeding';
   else if (total === undefined) view = 'pending';
-  else if (total === 0) view = 'first-run';
+  else if (total === 0) view = !reddit.ready ? 'pending' : firstImportRunning ? 'importing' : 'first-run';
   else if (searching && search.response?.total === 0) view = 'no-match';
   else view = 'list';
 
@@ -121,11 +125,14 @@ function Library() {
   const ids = (searching ? search.response?.ids : browseIds) ?? NO_IDS;
   const matched = searching ? search.response?.terms : undefined;
   const terms = useMemo(() => new Set(matched ?? []), [matched]);
-  const selected = Math.min(selectedIndex, Math.max(0, ids.length - 1));
+  const followed = selectedId === undefined ? -1 : ids.indexOf(selectedId);
+  const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, ids.length - 1));
 
-  const fieldDisabled = dbFailed || view === 'pending' || view === 'seeding' || view === 'first-run';
+  const fieldDisabled =
+    dbFailed || view === 'pending' || view === 'seeding' || view === 'importing' || view === 'first-run';
   let placeholder = SEARCH_PLACEHOLDER;
   if (view === 'seeding') placeholder = 'Loading sample library…';
+  else if (view === 'importing') placeholder = 'Importing from Reddit…';
   else if (view === 'first-run') placeholder = 'Load a library to search';
 
   // A database that cannot open is an error state, not a blank page.
@@ -158,6 +165,7 @@ function Library() {
   function changeQuery(next: string) {
     setQuery(next);
     setSelectedIndex(0);
+    setSelectedId(undefined);
     window.scrollTo({ top: 0 });
   }
 
@@ -168,6 +176,7 @@ function Library() {
       if (ids.length === 0) return;
       const next = Math.min(ids.length - 1, Math.max(0, selected + (event.key === 'ArrowDown' ? 1 : -1)));
       setSelectedIndex(next);
+      setSelectedId(ids[next]);
       listRef.current?.scrollToIndex(next, { align: 'auto' });
     } else if (event.key === 'Enter') {
       event.preventDefault();
@@ -222,11 +231,15 @@ function Library() {
 
   let statusText = '';
   if (view === 'seeding') statusText = `Adding ${formatCount(seedSize)} sample items`;
+  else if (view === 'importing') statusText = 'Importing your Reddit saves';
   else if (view === 'list' || view === 'error') {
     if (total !== undefined && total > 0) {
       if (building) statusText = 'Getting search ready…';
-      else if (searching && search.response) statusText = countLabel(search.response.total, 'search', query.trim());
-      else statusText = countLabel(total, 'browse');
+      else {
+        if (searching && search.response) statusText = countLabel(search.response.total, 'search', query.trim());
+        else statusText = countLabel(total, 'browse');
+        if (view === 'list' && firstImportRunning) statusText += ' · Still importing from Reddit';
+      }
     }
   }
 
@@ -273,9 +286,15 @@ function Library() {
           />
           <StatusLine text={statusText} />
         </div>
-        {(view === 'pending' || view === 'seeding') && <SkeletonRows />}
+        {(view === 'pending' || view === 'seeding' || view === 'importing') && <SkeletonRows />}
         {view === 'first-run' && (
-          <StateMessage kind="first-run" sampleCount={STANDARD_LIBRARY} failed={seedError} onLoad={(size) => void load(size)} />
+          <StateMessage
+            kind="first-run"
+            sampleCount={STANDARD_LIBRARY}
+            failed={seedError}
+            onLoad={(size) => void load(size)}
+            onConnect={() => setPlatformsOpen(true)}
+          />
         )}
         {view === 'no-match' && <StateMessage kind="no-match" query={query.trim()} onClear={clearAndFocus} />}
         {view === 'error' && <StateMessage kind="error" />}
