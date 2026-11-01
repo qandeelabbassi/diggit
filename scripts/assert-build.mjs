@@ -71,7 +71,7 @@ pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedS
 const jsFiles = files.filter((f) => f.endsWith('.js'));
 const background = read(path.join(OUT, 'background.js'));
 if (background.includes('diggitTestHooks')) fail('background.js contains diggitTestHooks');
-const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure'];
+const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure'];
 for (const file of jsFiles) {
   const text = read(file);
   for (const needle of HOOK_STRINGS) {

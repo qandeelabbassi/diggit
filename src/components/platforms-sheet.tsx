@@ -1,0 +1,128 @@
+import { RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { browser } from 'wxt/browser';
+import { PlatformRow } from '@/components/platform-row';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { useNow, useSyncStatus } from '@/hooks/use-sync-status';
+import { permissionOverride } from '@/lib/test-hooks';
+import { notify } from '@/lib/notify';
+import { bgMsg } from '@/messaging/protocol';
+import { PLATFORMS, REDDIT_PERMISSION_ORIGIN } from '@/sync/registry';
+import { deriveStatus } from '@/sync/status';
+
+const REDDIT_LOGIN_URL = 'https://www.reddit.com/login';
+const UPDATE_LOCK_MS = 5_000;
+
+export interface PlatformsSheetProps {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+}
+
+/** The right-hand Platforms sheet: one row per platform in PLATFORMS order, plus `Sync all`. */
+export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
+  const { ready, row, count } = useSyncStatus('reddit');
+  // Re-render once a minute while open so `Synced 5 min ago` keeps up.
+  const now = useNow(open ? 60_000 : 3_600_000);
+  const [connecting, setConnecting] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const [updateLocked, setUpdateLocked] = useState(false);
+  const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(lockTimer.current), []);
+
+  async function connect() {
+    // Synchronous, before the permission prompt: the row reads `Waiting for Chrome…`.
+    setConnecting(true);
+    setDeclined(false);
+    try {
+      // The request must be the first async call: Chrome only prompts inside the click gesture.
+      // `permissionOverride` is null in production builds; e2e builds cannot click the prompt.
+      const override = permissionOverride();
+      const granted =
+        override ?? (await browser.permissions.request({ origins: [REDDIT_PERMISSION_ORIGIN] }));
+      if (!granted) {
+        setDeclined(true);
+        return;
+      }
+      const result = await bgMsg.sendMessage('sync.connect', { platform: 'reddit' });
+      if (result.ok) notify('Reddit connected. Importing your saves.');
+    } catch {
+      setDeclined(true);
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  function syncNow() {
+    void bgMsg.sendMessage('sync.run', { platform: 'reddit' });
+  }
+
+  function login() {
+    void browser.tabs.create({ url: REDDIT_LOGIN_URL });
+    // One sync when the user comes back to this tab.
+    window.addEventListener('focus', () => void bgMsg.sendMessage('sync.run', { platform: 'reddit' }), { once: true });
+  }
+
+  async function checkUpdates() {
+    setUpdateLocked(true);
+    clearTimeout(lockTimer.current);
+    lockTimer.current = setTimeout(() => setUpdateLocked(false), UPDATE_LOCK_MS);
+    const found = await browser.runtime
+      .requestUpdateCheck()
+      .then((result) => result.status === 'update_available')
+      .catch(() => false);
+    notify(found ? 'Update found. Diggit will apply it shortly.' : "Diggit is up to date. A fix for Reddit isn't released yet.");
+  }
+
+  const status = deriveStatus(row, { now, count, connecting, declined });
+  const connected = row?.connected === true;
+  let syncAllDisabled = !ready || !connected || status.syncNowDisabled;
+  let syncAllLabel = 'Sync all';
+  if (connected && status.syncing) syncAllLabel = 'Syncing…';
+  if (!ready) syncAllDisabled = true;
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        // The declined note clears when the sheet closes.
+        if (!next) setDeclined(false);
+        onOpenChange(next);
+      }}
+    >
+      <SheetContent side="right" className="data-[side=right]:sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>Platforms</SheetTitle>
+          <SheetDescription>Connect the places you save things. Diggit only reads, and never changes anything.</SheetDescription>
+        </SheetHeader>
+        <div className="flex flex-col gap-2 px-4">
+          <Button variant="outline" disabled={syncAllDisabled} onClick={() => void bgMsg.sendMessage('sync.run', { platform: 'all' })}>
+            <RefreshCw aria-hidden="true" />
+            {syncAllLabel}
+          </Button>
+          {!connected && <p className="text-xs text-muted-foreground">Connect a platform to sync it.</p>}
+        </div>
+        <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4" aria-live="polite">
+          {PLATFORMS.map((info) => (
+            <PlatformRow
+              key={info.id}
+              info={info}
+              row={row}
+              count={count}
+              now={now}
+              connecting={connecting}
+              declined={declined}
+              loading={!ready}
+              checkUpdatesDisabled={updateLocked}
+              onConnect={() => void connect()}
+              onSyncNow={syncNow}
+              onLogin={login}
+              onCheckUpdates={() => void checkUpdates()}
+            />
+          ))}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

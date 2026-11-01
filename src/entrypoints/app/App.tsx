@@ -1,6 +1,9 @@
 import { Component, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DemoSwitch } from '@/components/demo-switch';
 import { Header } from '@/components/header';
+import { PlatformsButton } from '@/components/platforms-button';
+import { PlatformsSheet } from '@/components/platforms-sheet';
+import { SyncIndicator } from '@/components/sync-indicator';
 import { ResultList, optionId, type ResultListHandle } from '@/components/result-list';
 import { SampleItemView } from '@/components/sample-item-view';
 import { SEARCH_PLACEHOLDER, SearchField } from '@/components/search-field';
@@ -13,6 +16,7 @@ import { buildStandardLibrary } from '@/demo/standard-library';
 import { useBrowseIds } from '@/hooks/use-browse-ids';
 import { useRoute } from '@/hooks/use-route';
 import { useSearch } from '@/hooks/use-search';
+import { useDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { awaitSeedGate, seedFailureProbe, useFirstReadHeld } from '@/lib/test-hooks';
@@ -82,6 +86,21 @@ function Library() {
   const listRef = useRef<ResultListHandle>(null);
   const seedingRef = useRef(false);
   const forceFocus = useRef(false);
+  const [platformsOpen, setPlatformsOpen] = useState(false);
+  const reddit = useDerivedStatus('reddit');
+  const attentionCount = reddit.status.attention ? 1 : 0;
+  const syncingAny = reddit.status.syncing;
+
+  // Toast once when the first import finishes while this page is open.
+  const wasImporting = useRef<boolean | undefined>(undefined);
+  const firstImportDone = reddit.row?.firstImportDone;
+  useEffect(() => {
+    if (firstImportDone === undefined) return;
+    if (wasImporting.current === true && firstImportDone) {
+      notify(`Reddit import finished. ${formatCount(reddit.count)} items are searchable.`);
+    }
+    wasImporting.current = !firstImportDone;
+  }, [firstImportDone, reddit.count]);
 
   // The seed only counts as done once the new rows reach the page, so first run never flashes in between.
   if (phase === 'settling' && total !== undefined && total > 0) setPhase('idle');
@@ -218,7 +237,15 @@ function Library() {
 
   return (
     <div className="@container min-h-svh">
-      <Header busy={seeding || building}>
+      <Header busy={seeding || building || syncingAny}>
+        <div className="flex items-center gap-2">
+          <SyncIndicator syncing={syncingAny} attentionCount={attentionCount} />
+          <PlatformsButton
+            onClick={() => setPlatformsOpen(true)}
+            attention={attentionCount > 0 ? 'Reddit needs attention' : undefined}
+          />
+        </div>
+        <PlatformsSheet open={platformsOpen} onOpenChange={setPlatformsOpen} />
         <DemoSwitch
           disabled={seeding}
           onTurnOn={() => void load('standard')}

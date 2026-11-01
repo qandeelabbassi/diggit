@@ -3,6 +3,9 @@ import type { Platform } from '@/db/db';
 /** The one origin the Reddit connector talks to in production. */
 export const REDDIT_API_ORIGIN = 'https://www.reddit.com';
 
+/** The host access the Connect button asks Chrome for, inside the click handler (a user gesture). */
+export const REDDIT_PERMISSION_ORIGIN = 'https://www.reddit.com/*';
+
 /**
  * How Reddit requests are sent. 'sw-fetch' is the service worker with the user's cookies. The live
  * spike (02-05, recorded in 02-SPIKE.md) showed both transports work, so sw-fetch is the primary.

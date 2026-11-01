@@ -1,0 +1,177 @@
+import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { startFakeReddit, FAKE_ACCOUNT, SESSION_COOKIE, type FakeReddit, type SavedChild } from './fake-reddit-server';
+import { expect, openApp, test as base } from './fixtures';
+
+type Hooks = Record<string, (...args: unknown[]) => Promise<unknown>>;
+
+function hook<T = unknown>(sw: Worker, name: string, ...args: unknown[]): Promise<T> {
+  return sw.evaluate(
+    ([hookName, hookArgs]) =>
+      (globalThis as unknown as { diggitTestHooks: Hooks }).diggitTestHooks[hookName as string]!(
+        ...(hookArgs as unknown[]),
+      ),
+    [name, args] as const,
+  ) as Promise<T>;
+}
+
+const test = base.extend<{ reddit: FakeReddit; snapshot: SavedChild[] }>({
+  // eslint-disable-next-line no-empty-pattern
+  reddit: async ({}, use) => {
+    const server = await startFakeReddit({ count: 250 });
+    await use(server);
+    await server.close();
+  },
+  snapshot: async ({ reddit }, use) => {
+    const snapshot = reddit.saved();
+    await use(snapshot);
+    // SYNC-07: nothing but allowed GETs reached the server, and its list is unchanged.
+    reddit.assertReadOnly(snapshot);
+  },
+});
+
+async function prepare(sw: Worker, context: BrowserContext, reddit: FakeReddit): Promise<void> {
+  await context.addCookies([
+    {
+      name: SESSION_COOKIE,
+      value: 'e2e-session',
+      domain: reddit.host,
+      path: '/',
+      expires: Math.floor(Date.now() / 1000) + 86_400,
+    },
+  ]);
+  await hook(sw, 'setRedditOrigin', reddit.origin);
+  await hook(sw, 'setPacing', 100);
+}
+
+async function openSheet(page: Page) {
+  await page.getByRole('button', { name: /^Platforms/ }).click();
+  const row = page.getByTestId('platform-reddit');
+  await expect(row).toBeVisible();
+  return row;
+}
+
+test('connect from the sheet', async ({ sw, context, reddit, snapshot }) => {
+  test.setTimeout(90_000);
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  const row = await openSheet(page);
+  await expect(row).toContainText('Not connected');
+
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+  await expect(row).toContainText('Syncing…');
+  await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
+  await expect(row).toContainText(`u/${FAKE_ACCOUNT}`);
+  await expect(row.getByRole('button', { name: 'Sync Reddit now' })).toBeEnabled();
+});
+
+test('declined prompt keeps Connect Reddit and says nothing was connected', async ({ sw, context, reddit, snapshot }) => {
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  await page.evaluate(() =>
+    (globalThis as unknown as { diggitPageHooks: Record<string, () => void> }).diggitPageHooks.denyPermission!(),
+  );
+  const row = await openSheet(page);
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+  await expect(row).toContainText('Diggit needs access to reddit.com to read your saves. Nothing was connected.');
+  await expect(row.getByRole('button', { name: 'Connect Reddit' })).toBeEnabled();
+  expect(reddit.requests()).toHaveLength(0);
+});
+
+test('nothing connected: Sync all is disabled with its note, other platforms are Coming soon', async ({
+  sw,
+  context,
+  reddit,
+  snapshot,
+}) => {
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  await openSheet(page);
+  await expect(page.getByRole('button', { name: 'Sync all' })).toBeDisabled();
+  await expect(page.getByText('Connect a platform to sync it.')).toBeVisible();
+  for (const id of ['x', 'youtube', 'linkedin']) {
+    await expect(page.getByTestId(`platform-${id}`)).toContainText('Coming soon');
+  }
+});
+
+test('logged out: sentence, Log in button, account line and header attention', async ({
+  sw,
+  context,
+  reddit,
+  snapshot,
+}) => {
+  test.setTimeout(60_000);
+  expect(snapshot).toHaveLength(250);
+  reddit.logout(1);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  const row = await openSheet(page);
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+
+  await expect(row).toContainText("You're logged out of Reddit. Log in, then choose Sync now.", { timeout: 30_000 });
+  await expect(row.getByRole('button', { name: 'Log in to Reddit' })).toBeVisible();
+  await expect(row).toContainText(`u/${FAKE_ACCOUNT}`);
+  await expect(page.getByRole('status').filter({ hasText: 'Reddit needs attention' })).toBeVisible();
+  await expect(page.getByTestId('attention-icon')).toBeVisible();
+});
+
+test('schema change: Check for updates shows one of the two update toasts', async ({ sw, context, reddit, snapshot }) => {
+  test.setTimeout(60_000);
+  expect(snapshot).toHaveLength(250);
+  reddit.schemaChange(1);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  const row = await openSheet(page);
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+
+  await expect(row).toContainText('Diggit needs an update for Reddit.', { timeout: 30_000 });
+  const check = row.getByRole('button', { name: 'Check for updates' });
+  await check.click();
+  await expect(check).toBeDisabled();
+  await expect(
+    page.getByText(/Update found\. Diggit will apply it shortly\.|Diggit is up to date\. A fix for Reddit isn't released yet\./),
+  ).toBeVisible();
+});
+
+test('rate limited: Sync now is disabled and the row names the retry time', async ({ sw, context, reddit, snapshot }) => {
+  test.setTimeout(60_000);
+  expect(snapshot).toHaveLength(250);
+  reddit.rateLimit(120, 1);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  const row = await openSheet(page);
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+
+  await expect(row).toContainText('Retrying at', { timeout: 30_000 });
+  await expect(row.getByRole('button', { name: 'Sync Reddit now' })).toBeDisabled();
+  // A rate limit heals on its own, so the header stays quiet.
+  await expect(page.getByTestId('attention-icon')).toHaveCount(0);
+});
+
+test('header: Syncing… during import, nothing after, finish toast exactly once', async ({
+  sw,
+  context,
+  reddit,
+  snapshot,
+}) => {
+  test.setTimeout(90_000);
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit);
+  const page = await openApp(sw, context);
+  const indicator = page.getByRole('status').filter({ hasText: /Syncing…/ });
+  const row = await openSheet(page);
+  await row.getByRole('button', { name: 'Connect Reddit' }).click();
+  await expect(indicator).toBeVisible();
+  await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
+  await expect(page.getByText('Reddit import finished. 250 items are searchable.')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /Syncing…|needs attention/ })).toHaveCount(0);
+  await expect(page.getByTestId('attention-icon')).toHaveCount(0);
+
+  // A later sync does not repeat the toast.
+  await page.getByText('Reddit import finished. 250 items are searchable.').waitFor({ state: 'detached', timeout: 15_000 });
+  await row.getByRole('button', { name: 'Sync Reddit now' }).click();
+  await expect(row).toContainText('Synced just now · 250 items');
+  await expect(page.getByText('Reddit import finished.')).toHaveCount(0);
+});
