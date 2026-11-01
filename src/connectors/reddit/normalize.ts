@@ -23,7 +23,8 @@ const PLACEHOLDER_BODIES = new Set(['[removed]', '[deleted]']);
 export function lightenMarkdown(raw: string): string {
   return raw
     .slice(0, MAX_RAW_CHARS)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // Bounded quantifiers and no newlines: an unclosed `[` must not rescan the whole body.
+    .replace(/!?\[([^\]\n]{0,500})\]\([^)\n]{0,2000}\)/g, '$1')
     .replace(/^[ \t]{0,3}(#{1,6}|>)[ \t]?/gm, '')
     .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
     .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, '$1$2')

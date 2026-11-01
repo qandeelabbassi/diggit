@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createRedditConnector } from '@/connectors/reddit';
-import { REDDIT_WEB_ORIGIN } from '@/connectors/reddit/normalize';
+import { lightenMarkdown, REDDIT_WEB_ORIGIN } from '@/connectors/reddit/normalize';
 import { ConnectorError, type RawResponse, type Transport } from '@/connectors/types';
 
 function fixture(name: string): string {
@@ -507,5 +507,21 @@ describe('per-child failure share and rate hints (SYNC-05)', () => {
     expect(
       (await pageOf([good(1)], { 'x-ratelimit-remaining': '1', 'x-ratelimit-reset': '-5' })).rateHint,
     ).toBeUndefined();
+  });
+});
+
+describe('lightenMarkdown on hostile input (WR-01)', () => {
+  it('finishes quickly on tens of thousands of unclosed link openers', () => {
+    for (const hostile of ['['.repeat(40_000), '[x]('.repeat(10_000)]) {
+      const started = performance.now();
+      lightenMarkdown(hostile);
+      expect(performance.now() - started).toBeLessThan(1000);
+    }
+  });
+
+  it('still strips ordinary links and images down to their label', () => {
+    expect(lightenMarkdown('see [the docs](https://example.invalid/a) and ![pic](https://x.invalid/p.png)')).toBe(
+      'see the docs and pic',
+    );
   });
 });
