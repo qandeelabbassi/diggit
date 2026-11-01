@@ -106,6 +106,7 @@ export default defineBackground(() => {
       probeReddit,
       setPacing,
       failAt,
+      alarm: (name: string) => browser.alarms.get(name),
       syncState: (platform: Platform) => getSyncState(platform),
       runSync: (platform: Platform, opts?: { budgetMs?: number }) =>
         runPlatform(platform, opts).then((result) => result.status),

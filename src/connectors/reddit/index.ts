@@ -33,11 +33,24 @@ async function readJson(res: RawResponse): Promise<unknown> {
   }
 }
 
+/** Both headers are optional and untrusted: only finite, non-negative numbers make a hint. */
+function readRateHint(res: RawResponse): { remaining: number; resetSec: number } | undefined {
+  const parse = (name: string): number | undefined => {
+    const raw = res.header(name);
+    if (raw === null || raw.trim() === '') return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  };
+  const remaining = parse('x-ratelimit-remaining');
+  const resetSec = parse('x-ratelimit-reset');
+  return remaining === undefined || resetSec === undefined ? undefined : { remaining, resetSec };
+}
+
 export function createRedditConnector(options: RedditConnectorOptions): Connector {
   const { origin, transport } = options;
   let accountName: string | null = null;
 
-  async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
+  async function fetchJson(url: string, signal: AbortSignal): Promise<{ json: unknown; res: RawResponse }> {
     const res = await transport.get(url, { signal });
     const verdict = classify(res);
     if (verdict.kind !== 'ok') {
@@ -46,11 +59,11 @@ export function createRedditConnector(options: RedditConnectorOptions): Connecto
         retryAfterSec: verdict.retryAfterSec,
       });
     }
-    return readJson(res);
+    return { json: await readJson(res), res };
   }
 
   async function account(signal: AbortSignal): Promise<{ name: string }> {
-    const json = await fetchJson(`${origin}/api/me.json`, signal);
+    const { json } = await fetchJson(`${origin}/api/me.json`, signal);
     // Logged-out `me.json` has historically been an empty object with HTTP 200.
     if (typeof json === 'object' && json !== null && Object.keys(json).length === 0) {
       throw new ConnectorError('auth_required', 'Reddit reports no logged-in account', { status: 200 });
@@ -72,7 +85,7 @@ export function createRedditConnector(options: RedditConnectorOptions): Connecto
     let url = `${origin}/user/${encodeURIComponent(name)}/saved.json?limit=100&raw_json=1`;
     if (cursor) url += `&after=${encodeURIComponent(cursor)}`;
 
-    const json = await fetchJson(url, signal);
+    const { json, res } = await fetchJson(url, signal);
     const envelope = Listing.safeParse(json);
     if (!envelope.success) {
       throw new ConnectorError('schema_changed', 'Reddit listing envelope has an unexpected shape');
@@ -97,8 +110,13 @@ export function createRedditConnector(options: RedditConnectorOptions): Connecto
     if (invalid > 0 && invalid / children.length > MAX_FAILED_SHARE) {
       throw new ConnectorError('schema_changed', 'Too many Reddit items failed to parse');
     }
+    // A non-empty page where nothing at all was usable is a format change, never "0 new items".
+    if (children.length > 0 && items.length === 0) {
+      throw new ConnectorError('schema_changed', 'No Reddit item on the page could be read');
+    }
 
-    return { items, next: after, childCount: children.length, skipped };
+    const rateHint = readRateHint(res);
+    return { items, next: after, childCount: children.length, skipped, ...(rateHint ? { rateHint } : {}) };
   }
 
   return { platform: 'reddit', account, getPage };

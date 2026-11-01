@@ -454,3 +454,58 @@ describe('account name safety', () => {
     expect(requests.at(-1)).toBe(`${ORIGIN}/user/Some-User_1/saved.json?limit=100&raw_json=1`);
   });
 });
+
+describe('per-child failure share and rate hints (SYNC-05)', () => {
+  const GOOD = SAVED_CHILDREN.find((child) => child.kind === 't3')!;
+  const good = (n: number) => ({ ...GOOD, data: { ...GOOD.data, name: `t3_good${n}` } });
+  const bad = (n: number) => ({ kind: 't3', data: { name: `t3_bad${n}`, title: 5 } });
+
+  async function pageOf(children: unknown[], headers?: Record<string, string>) {
+    const body = JSON.stringify({ kind: 'Listing', data: { after: null, children } });
+    const { transport } = stubTransport((url) =>
+      url.includes('saved.json') ? { body, ...(headers ? { headers } : {}) } : undefined,
+    );
+    return createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+  }
+
+  it('exactly 20% failing skips those children and writes the rest', async () => {
+    const page = await pageOf([good(1), good(2), good(3), good(4), bad(1)]);
+    expect(page.items).toHaveLength(4);
+    expect(page.skipped).toBe(1);
+    expect(page.childCount).toBe(5);
+  });
+
+  it('more than 20% failing is schema_changed', async () => {
+    const error = await rejection(pageOf([good(1), good(2), good(3), bad(1), bad(2)]));
+    expect(error.kind).toBe('schema_changed');
+  });
+
+  it('every child of a non-empty page failing is schema_changed', async () => {
+    const error = await rejection(pageOf([bad(1)]));
+    expect(error.kind).toBe('schema_changed');
+    const unknownOnly = await rejection(pageOf([{ kind: 't5', data: {} }]));
+    expect(unknownOnly.kind).toBe('schema_changed');
+  });
+
+  it('an empty page is not a failure', async () => {
+    const page = await pageOf([]);
+    expect(page.items).toEqual([]);
+    expect(page.skipped).toBe(0);
+  });
+
+  it('fills rateHint from x-ratelimit-remaining and x-ratelimit-reset when both parse', async () => {
+    const page = await pageOf([good(1)], { 'x-ratelimit-remaining': '1.0', 'x-ratelimit-reset': '30' });
+    expect(page.rateHint).toEqual({ remaining: 1, resetSec: 30 });
+  });
+
+  it('leaves rateHint unset when a header is missing or junk', async () => {
+    expect((await pageOf([good(1)])).rateHint).toBeUndefined();
+    expect((await pageOf([good(1)], { 'x-ratelimit-remaining': '1' })).rateHint).toBeUndefined();
+    expect(
+      (await pageOf([good(1)], { 'x-ratelimit-remaining': 'abc', 'x-ratelimit-reset': '30' })).rateHint,
+    ).toBeUndefined();
+    expect(
+      (await pageOf([good(1)], { 'x-ratelimit-remaining': '1', 'x-ratelimit-reset': '-5' })).rateHint,
+    ).toBeUndefined();
+  });
+});
