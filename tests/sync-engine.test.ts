@@ -290,14 +290,22 @@ describe('error persistence (SYNC-05)', () => {
     expect(second.backoff!.until - T0).toBe(300_000);
   });
 
-  it('a raw fetch TypeError (offline) is recorded as network with a back-off, not unknown', async () => {
-    const result = await runSlice(fixedDeps(failing(new TypeError('Failed to fetch'))));
+  it('a transport network failure (ConnectorError network) is recorded as network with a back-off', async () => {
+    const result = await runSlice(fixedDeps(failing(new ConnectorError('network', 'Network request failed'))));
     expect(result.status).toBe('error');
     const row = (await getSyncState('reddit'))!;
     expect(row.error?.kind).toBe('network');
     expect(row.backoff?.attempts).toBe(1);
     expect(row.consecutiveUnknown).toBeUndefined();
     expect(row.job?.cursor).toBeNull();
+  });
+
+  it('an ordinary TypeError from a connector (a bug, not the network) is recorded as unknown', async () => {
+    const result = await runSlice(fixedDeps(failing(new TypeError("Cannot read properties of undefined (reading 'x')"))));
+    expect(result.status).toBe('error');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.error?.kind).toBe('unknown');
+    expect(row.consecutiveUnknown).toBe(1);
   });
 
   it('a request timeout (TimeoutError) is recorded as network', async () => {

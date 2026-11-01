@@ -84,6 +84,19 @@ describe('createFetchTransport is read-only (SYNC-07)', () => {
     expect((timeout as ConnectorError).kind).toBe('network');
   });
 
+  it('turns a failure while reading the body into a network ConnectorError', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('network error'));
+      },
+    });
+    fetchStub.mockResolvedValueOnce(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    const res = await transport().get(`${REDDIT_API_ORIGIN}/api/me.json`, { signal: signal() });
+    const failure = await res.text().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ConnectorError);
+    expect((failure as ConnectorError).kind).toBe('network');
+  });
+
   it('has no method parameter on the Transport interface', () => {
     expect(Object.keys(transport())).toEqual(['get']);
     expect(transport().get.length).toBeLessThanOrEqual(2);

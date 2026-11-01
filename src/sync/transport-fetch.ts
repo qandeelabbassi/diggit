@@ -1,4 +1,4 @@
-import { ConnectorError, toErrorKind, type Transport } from '@/connectors/types';
+import { ConnectorError, type Transport } from '@/connectors/types';
 
 export interface TransportAllowlist {
   /** The only origin a request may go to, e.g. `https://www.reddit.com`. */
@@ -47,9 +47,7 @@ export function createFetchTransport(allow: TransportAllowlist): Transport {
   };
 }
 
-/** A fetch that never produced a response (offline, DNS, timeout) is the `network` kind. */
-function networkError(error: unknown): unknown {
-  return toErrorKind(error) === 'network' && !(error instanceof ConnectorError)
-    ? new ConnectorError('network', 'Network request failed')
-    : error;
+/** A fetch (or body read) that rejected never produced a usable response: the `network` kind. */
+function networkError(error: unknown): ConnectorError {
+  return error instanceof ConnectorError ? error : new ConnectorError('network', 'Network request failed');
 }

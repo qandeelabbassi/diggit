@@ -72,16 +72,15 @@ export class ConnectorError extends Error {
 }
 
 /**
- * One classification for every catch site. `fetch()` rejects with a TypeError when offline or on a
- * DNS/connection failure, and an `AbortSignal.timeout()` rejects with a TimeoutError; both are the
- * `network` kind (retried with back-off), not `unknown`.
+ * One classification for every catch site. Connection failures are converted to
+ * `ConnectorError('network')` at the source (the transports), so this stays narrow: a bare
+ * `TypeError` is a programming error (null dereference, bad URL), not a network problem, and must
+ * stay `unknown` so it stops retrying and shows the attention state. Only an `AbortSignal.timeout()`
+ * rejection (TimeoutError) is a network kind here.
  */
 export function toErrorKind(error: unknown): ErrorKind {
   if (error instanceof ConnectorError) return error.kind;
-  if (error instanceof TypeError) return 'network';
-  if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-    return 'network';
-  }
+  if (error instanceof DOMException && error.name === 'TimeoutError') return 'network';
   return 'unknown';
 }
 
