@@ -1,6 +1,6 @@
-import type { Connector } from '@/connectors/types';
+import { ConnectorError, type Connector } from '@/connectors/types';
 import type { Platform } from '@/db/db';
-import { acquireLease, commitPage, getSyncState, releaseLease, upsertSyncState } from './store';
+import { acquireLease, commitPage, getSyncState, recordError, releaseLease, upsertSyncState } from './store';
 
 export type SliceStatus = 'done' | 'more' | 'leased' | 'error' | 'aborted';
 
@@ -21,6 +21,10 @@ export interface SliceDeps {
   /** Unique per service worker instance; a lease from another swId is stale. */
   swId: string;
   signal: AbortSignal;
+  /** Extension version, pinned as `failedVersion` when the platform's format changes. */
+  version?: string;
+  /** True when a person asked for this run (a button), false for alarms and startup. */
+  userInitiated?: boolean;
   /** Wall-clock budget for one slice; a service worker request chain must stay well under 5 min. */
   budgetMs?: number;
   leaseMs?: number;
@@ -81,6 +85,16 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
     }
   } catch (error) {
     if (signal.aborted) return { status: 'aborted' };
+    // The failure is persisted before the lease is released; a failed write must not hide the
+    // original error.
+    await recordError(platform, error instanceof ConnectorError ? error.kind : 'unknown', {
+      status: error instanceof ConnectorError ? error.status : undefined,
+      retryAfterSec: error instanceof ConnectorError ? error.retryAfterSec : undefined,
+      userInitiated: deps.userInitiated ?? false,
+      version: deps.version ?? '',
+      now: now(),
+      random,
+    }).catch(() => undefined);
     return { status: 'error', error };
   } finally {
     await releaseLease(platform, holder);

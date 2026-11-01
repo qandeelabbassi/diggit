@@ -100,6 +100,14 @@ export interface FakeReddit {
   saved(): SavedChild[];
   /** Comment fullname to the unique word in its body. */
   uniqueWords(): Map<string, string>;
+  /**
+   * Failure switches. Each takes effect once `afterSaved` saved.json requests have been served
+   * (default 0: immediately), so a spec can let exactly N pages through first.
+   */
+  logout(afterSaved?: number): void;
+  rateLimit(seconds: number, afterSaved?: number): void;
+  schemaChange(afterSaved?: number): void;
+  restore(): void;
   /** Throws on any non-GET request, any path off the two allowed ones, or a changed saved list. */
   assertReadOnly(snapshot: SavedChild[]): void;
   close(): Promise<void>;
@@ -108,6 +116,9 @@ export interface FakeReddit {
 export async function startFakeReddit({ count = 250 }: { count?: number } = {}): Promise<FakeReddit> {
   const { children, words } = buildSaved(count);
   const log: LoggedRequest[] = [];
+  type Fault = { kind: 'logout' } | { kind: 'rateLimit'; seconds: number } | { kind: 'schemaChange' };
+  let fault: { fault: Fault; afterSaved: number } | null = null;
+  let savedServed = 0;
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://fake.invalid');
@@ -135,6 +146,23 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
       json(200, {});
       return;
     }
+
+    // Injected failures apply to the two API endpoints only, after the configured number of pages.
+    const isApi = url.pathname === '/api/me.json' || url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`;
+    if (req.method === 'GET' && isApi && fault && savedServed >= fault.afterSaved) {
+      const active = fault.fault;
+      if (active.kind === 'logout') {
+        res.writeHead(403, { 'content-type': 'text/html; charset=UTF-8' });
+        res.end('<html><body>Forbidden</body></html>');
+      } else if (active.kind === 'rateLimit') {
+        res.writeHead(429, { 'content-type': 'application/json; charset=UTF-8', 'retry-after': String(active.seconds) });
+        res.end(JSON.stringify({ message: 'Too Many Requests', error: 429 }));
+      } else {
+        json(200, { kind: 'Listing', data: { items: [], cursor: null } });
+      }
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`) savedServed += 1;
 
     // A plain page a tab can be opened on, so the tab-fetch transport has an origin to run in.
     if (req.method === 'GET' && url.pathname === '/') {
@@ -189,6 +217,18 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
     host: '127.0.0.1',
     requests: () => log.map((entry) => ({ ...entry })),
     saved: () => structuredClone(children),
+    logout: (afterSaved = 0) => {
+      fault = { fault: { kind: 'logout' }, afterSaved };
+    },
+    rateLimit: (seconds, afterSaved = 0) => {
+      fault = { fault: { kind: 'rateLimit', seconds }, afterSaved };
+    },
+    schemaChange: (afterSaved = 0) => {
+      fault = { fault: { kind: 'schemaChange' }, afterSaved };
+    },
+    restore: () => {
+      fault = null;
+    },
     uniqueWords: () => new Map(words),
     assertReadOnly(snapshot) {
       for (const entry of log) {

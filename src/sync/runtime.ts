@@ -3,7 +3,7 @@ import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult } from './engine';
 import { PLATFORMS, REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
-import { getSyncState, upsertSyncState } from './store';
+import { getSyncState, recordError, upsertSyncState } from './store';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -86,7 +86,16 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   try {
     account = await connector.account(controller.signal);
   } catch (error) {
-    await recordError(platform, error);
+    await recordError(platform, error instanceof ConnectorError ? error.kind : 'unknown', {
+      ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
+      ...(error instanceof ConnectorError && error.retryAfterSec !== undefined
+        ? { retryAfterSec: error.retryAfterSec }
+        : {}),
+      userInitiated: true,
+      version: currentVersion(),
+      now: Date.now(),
+      random: Math.random,
+    });
     return { ok: false };
   }
 
@@ -99,7 +108,7 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
     job: { id: crypto.randomUUID(), mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
   });
 
-  void runPlatform(platform);
+  void runPlatform(platform, { userInitiated: true });
   return { ok: true };
 }
 
@@ -118,7 +127,7 @@ export async function requestRun(target: Platform | 'all'): Promise<Platform[]> 
     if (!row?.connected || hasLiveLease(row, at)) continue;
     if (row.backoff && row.backoff.until > at) continue;
     started.push(info.id);
-    void runPlatform(info.id);
+    void runPlatform(info.id, { userInitiated: true });
   }
   return started;
 }
@@ -150,7 +159,7 @@ function hasLiveLease(row: Awaited<ReturnType<typeof getSyncState>>, at: number)
  */
 export async function runPlatform(
   platform: Platform,
-  opts: { budgetMs?: number; signal?: AbortSignal } = {},
+  opts: { budgetMs?: number; signal?: AbortSignal; userInitiated?: boolean } = {},
 ): Promise<SliceResult> {
   const { connector } = await buildConnector(platform);
   const pacing = await resolvePacing();
@@ -164,15 +173,26 @@ export async function runPlatform(
     holder: crypto.randomUUID(),
     swId: SW_ID,
     signal: opts.signal ?? new AbortController().signal,
+    version: currentVersion(),
+    userInitiated: opts.userInitiated ?? false,
     ...(opts.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {}),
     ...(pacing ? { pacing } : {}),
     ...(failpoint ? { failpoint } : {}),
   }).catch((error: unknown): SliceResult => ({ status: 'error', error }));
-  if (result.status === 'error') await recordError(platform, result.error);
-  if (result.status === 'more' || result.status === 'leased') {
+  // The engine already persisted the error; this only schedules the wake-up.
+  const row = await getSyncState(platform);
+  const backoffUntil = row?.backoff?.until;
+  if (backoffUntil !== undefined && backoffUntil > Date.now() && result.status !== 'done') {
+    // One-shot resume exactly when the back-off ends (alarms are the only wake-up that survives).
+    await browser.alarms.create(RESUME_ALARM, { when: backoffUntil });
+  } else if (result.status === 'more' || result.status === 'leased') {
     await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
   }
   return result;
+}
+
+function currentVersion(): string {
+  return browser.runtime.getManifest().version;
 }
 
 /** Creates the periodic sync alarm when it is missing; called on every service worker start. */
@@ -199,6 +219,8 @@ export function resumeIfNeeded(): Promise<void> {
       const at = Date.now();
       if (!row?.connected || !row.job) continue;
       if (row.backoff && row.backoff.until > at) continue;
+      // The format changed under this extension version: wait for an update (a manual sync still tries).
+      if (row.failedVersion !== undefined && row.failedVersion === currentVersion()) continue;
       if (hasLiveLease(row, at)) {
         await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
         continue;
@@ -209,9 +231,4 @@ export function resumeIfNeeded(): Promise<void> {
     resuming = null;
   });
   return resuming;
-}
-
-async function recordError(platform: Platform, error: unknown): Promise<void> {
-  const kind = error instanceof ConnectorError ? error.kind : 'unknown';
-  await upsertSyncState(platform, { error: { kind, at: Date.now() } });
 }

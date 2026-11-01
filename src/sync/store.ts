@@ -1,6 +1,7 @@
-import type { NormalizedItem, Page } from '@/connectors/types';
+import type { ErrorKind, NormalizedItem, Page } from '@/connectors/types';
 import { db, type Item, type Platform, type SyncStateRow } from '@/db/db';
 import { bumpSeq } from '@/db/items';
+import { nextDelay } from './backoff';
 
 export type SyncJob = NonNullable<SyncStateRow['job']>;
 
@@ -122,6 +123,12 @@ export async function commitPage(
       platform,
       job: advanced,
       lease,
+      // A good page proves the platform is reachable and the format known: every failure
+      // marker from earlier runs is over.
+      error: undefined,
+      backoff: undefined,
+      consecutive403: undefined,
+      failedVersion: undefined,
     });
     await bumpSeq();
   });
@@ -161,5 +168,68 @@ export async function releaseLease(platform: Platform, holder: string): Promise<
     const existing = await db.syncState.get(platform);
     if (existing?.lease?.holder !== holder) return;
     await db.syncState.put({ ...existing, lease: undefined });
+  });
+}
+
+export interface RecordErrorOptions {
+  status?: number;
+  retryAfterSec?: number;
+  userInitiated: boolean;
+  /** The extension version now running; a `schema_changed` pins it as `failedVersion`. */
+  version: string;
+  now: number;
+  random: () => number;
+}
+
+/**
+ * Persists one failed run in ONE transaction. Keeps the job and cursor, never touches items, and
+ * stores only `{ kind, at, retryAt }` in the error row (never bodies, URLs or cookies).
+ * `rate_limited` and `network` back off exponentially; `auth_required` does not (the user must
+ * act); `schema_changed` pauses periodic sync until the extension version changes.
+ */
+export async function recordError(
+  platform: Platform,
+  kind: ErrorKind,
+  opts: RecordErrorOptions,
+): Promise<SyncStateRow> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    const attempts = (existing?.backoff?.attempts ?? 0) + 1;
+    let backoff: SyncStateRow['backoff'];
+    let failedVersion = existing?.failedVersion;
+
+    if (kind === 'rate_limited' || kind === 'network' || kind === 'unknown') {
+      backoff = { attempts, until: opts.now + nextDelay(attempts, opts.retryAfterSec, opts.random) };
+    } else if (kind === 'schema_changed') {
+      failedVersion = opts.version;
+    }
+
+    const next: SyncStateRow = {
+      connected: false,
+      firstImportDone: false,
+      skipped: 0,
+      ...existing,
+      platform,
+      error: { kind, at: opts.now, ...(backoff ? { retryAt: backoff.until } : {}) },
+      backoff,
+      failedVersion,
+    };
+    await db.syncState.put(next);
+    return next;
+  });
+}
+
+/** Sets a pause without counting a failure (a rate-limit header, not an error). */
+export async function pauseUntil(platform: Platform, until: number): Promise<void> {
+  await db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    await db.syncState.put({
+      connected: false,
+      firstImportDone: false,
+      skipped: 0,
+      ...existing,
+      platform,
+      backoff: { attempts: existing?.backoff?.attempts ?? 0, until },
+    });
   });
 }

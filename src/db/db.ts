@@ -49,6 +49,10 @@ export interface SyncStateRow {
   backoff?: { attempts: number; until: number };
   error?: { kind: ErrorKind; at: number; retryAt?: number };
   consecutive403?: number;
+  /** How many of the consecutive 403s came from user-initiated syncs. */
+  consecutive403UserRuns?: number;
+  /** Consecutive `unknown` failures; at 3 automatic retries stop until the user syncs. */
+  consecutiveUnknown?: number;
   lastRequestAt?: number;
   lastSyncedAt?: number;
   lastFullImport?: { at: number; outcome: 'reachedEnd' | 'hitCap' };
