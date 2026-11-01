@@ -5,7 +5,9 @@ import { getSeq } from '@/db/items';
 import {
   acquireLease,
   commitPage,
+  disconnectPlatform,
   getSyncState,
+  markDisconnected,
   markUnlisted,
   releaseLease,
   startJob,
@@ -48,6 +50,8 @@ beforeEach(async () => {
   await db.items.clear();
   await db.meta.clear();
   await db.syncState.clear();
+  // Pages are only written for a connected platform.
+  await upsertSyncState('reddit', { connected: true });
 });
 
 describe('commitPage', () => {
@@ -258,5 +262,139 @@ describe('startJob', () => {
     expect(await startJob('reddit', { now: 5 })).toEqual(job);
     await upsertSyncState('reddit', { connected: false, job: undefined });
     expect(await startJob('reddit', { now: 5 })).toBeUndefined();
+  });
+});
+
+describe('disconnectPlatform (SET-02)', () => {
+  const seed = (id: string, over: Partial<Item> = {}) =>
+    db.items.put({
+      id,
+      platform: 'reddit',
+      author: 'a',
+      text: 't',
+      url: 'https://example.invalid',
+      dateKind: 'saved',
+      sortDate: 1,
+      isDemo: 0,
+      ...over,
+    });
+
+  async function seedLibrary(): Promise<void> {
+    await seed('reddit:a');
+    await seed('reddit:b');
+    await seed('reddit:demo-1', { isDemo: 1 });
+    await seed('x:a', { platform: 'x' });
+    await upsertSyncState('reddit', {
+      connected: true,
+      accountName: 'someone',
+      job,
+      lease: { holder: 'h', swId: 's', expiresAt: 9_999 },
+      backoff: { attempts: 2, until: 9_999 },
+      error: { kind: 'network', at: 1 },
+      lastSyncedAt: 50,
+    });
+  }
+
+  it('with deleteData removes only the platform real items, bumps seq once and clears the row', async () => {
+    await seedLibrary();
+    const outcome = await disconnectPlatform('reddit', { deleteData: true });
+    expect(outcome).toEqual({ deleted: 2 });
+    expect((await db.items.toArray()).map((row) => row.id).sort()).toEqual(['reddit:demo-1', 'x:a']);
+    expect(await getSeq()).toBe(1);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.accountName).toBeUndefined();
+    expect(row.job).toBeUndefined();
+    expect(row.lease).toBeUndefined();
+    expect(row.backoff).toBeUndefined();
+    expect(row.error).toBeUndefined();
+  });
+
+  it('without deleteData keeps every item and leaves seq alone', async () => {
+    await seedLibrary();
+    const outcome = await disconnectPlatform('reddit', { deleteData: false });
+    expect(outcome).toEqual({ deleted: 0 });
+    expect(await db.items.count()).toBe(4);
+    expect(await getSeq()).toBe(0);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.job).toBeUndefined();
+    expect(row.lastSyncedAt).toBe(50);
+  });
+
+  it('deleting twice removes 0 the second time, does not throw and keeps demo rows', async () => {
+    await seedLibrary();
+    expect((await disconnectPlatform('reddit', { deleteData: true })).deleted).toBe(2);
+    expect((await disconnectPlatform('reddit', { deleteData: true })).deleted).toBe(0);
+    expect(await db.items.get('reddit:demo-1')).toBeDefined();
+    expect(await db.items.get('x:a')).toBeDefined();
+  });
+
+  it('works on a platform that never had a row', async () => {
+    await db.syncState.clear();
+    expect(await disconnectPlatform('reddit', { deleteData: true })).toEqual({ deleted: 0 });
+    expect((await getSyncState('reddit'))?.connected).toBe(false);
+  });
+});
+
+describe('a page that lands after a disconnect', () => {
+  it('commitPage writes nothing once the platform is disconnected', async () => {
+    await upsertSyncState('reddit', { connected: true, job });
+    await disconnectPlatform('reddit', { deleteData: true });
+    const seqBefore = await getSeq();
+
+    await commitPage('reddit', makePage(), job, undefined, undefined, {
+      at: 5,
+      outcome: 'reachedEnd',
+      markUnlisted: true,
+    });
+
+    expect(await db.items.count()).toBe(0);
+    expect(await getSeq()).toBe(seqBefore);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.job).toBeUndefined();
+    expect(row.lastFullImport).toBeUndefined();
+  });
+
+  it('commitPage writes nothing when the platform has no row at all', async () => {
+    await db.syncState.clear();
+    await commitPage('reddit', makePage(), job);
+    expect(await db.items.count()).toBe(0);
+    expect(await getSyncState('reddit')).toBeUndefined();
+  });
+});
+
+describe('markDisconnected (site access revoked outside Diggit)', () => {
+  it('sets connected false, clears the job, lease and back-off, and keeps every item', async () => {
+    await commitPage('reddit', makePage(), job);
+    await upsertSyncState('reddit', {
+      lease: { holder: 'h', swId: 's', expiresAt: 9_999 },
+      backoff: { attempts: 1, until: 9_999 },
+      error: { kind: 'rate_limited', at: 1 },
+    });
+    const seq = await getSeq();
+
+    expect(await markDisconnected('reddit')).toBe(true);
+
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.job).toBeUndefined();
+    expect(row.lease).toBeUndefined();
+    expect(row.backoff).toBeUndefined();
+    expect(row.error).toBeUndefined();
+    expect(await db.items.count()).toBe(3);
+    expect(await getSeq()).toBe(seq);
+  });
+
+  it('is a no-op when the platform is already disconnected or has no row', async () => {
+    await disconnectPlatform('reddit', { deleteData: false });
+    const before = await getSyncState('reddit');
+    expect(await markDisconnected('reddit')).toBe(false);
+    expect(await getSyncState('reddit')).toEqual(before);
+
+    await db.syncState.clear();
+    expect(await markDisconnected('reddit')).toBe(false);
+    expect(await getSyncState('reddit')).toBeUndefined();
   });
 });
