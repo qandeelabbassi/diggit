@@ -157,6 +157,42 @@ describe('runSlice lease', () => {
   });
 });
 
+describe('lease renewal while waiting (WR-05)', () => {
+  it('renews the lease before each request, so a long pacing wait never leaves it expired', async () => {
+    const d = deps(listing(), { pacing: { minMs: 30_000, maxMs: 30_000 }, budgetMs: 1_000_000, leaseMs: 45_000 });
+    const remaining: number[] = [];
+    const connector: Connector = {
+      ...listing(),
+      getPage: async (cursor, signal) => {
+        const row = await getSyncState('reddit');
+        remaining.push(row!.lease!.expiresAt - d.now());
+        return listing().getPage(cursor, signal);
+      },
+    };
+    await runSlice({ ...d, connector });
+    // Three pages, each preceded by a 30 s wait: every request starts on a freshly extended lease.
+    expect(remaining).toHaveLength(3);
+    for (const left of remaining) expect(left).toBe(45_000);
+  });
+
+  it('ends leased without a request when another holder took the lease over', async () => {
+    const requests: Array<string | null> = [];
+    const connector = listing(requests, () => undefined);
+    const d = deps(connector);
+    const stealing: Connector = {
+      ...connector,
+      account: async () => {
+        await upsertSyncState('reddit', { lease: { holder: 'thief', swId: 'sw-1', expiresAt: d.now() + 60_000 } });
+        return { name: 'tester' };
+      },
+    };
+    const result = await runSlice({ ...d, connector: stealing });
+    expect(result.status).toBe('leased');
+    expect(requests).toHaveLength(0);
+    expect((await getSyncState('reddit'))?.lease?.holder).toBe('thief');
+  });
+});
+
 describe('runSlice pacing, budget and abort', () => {
   it('keeps consecutive requests at least 2000 ms apart, even across a fresh runSlice', async () => {
     const c = clock();

@@ -275,6 +275,24 @@ export async function acquireLease(
   });
 }
 
+/**
+ * Extends the lease while `holder` still owns it and the platform is still connected, in ONE rw
+ * transaction. 'disconnected' means the row was disconnected (its lease cleared) under the caller;
+ * 'lost' means another holder owns the lease now. Never creates a lease, so it cannot revive one.
+ */
+export async function renewLease(
+  platform: Platform,
+  args: { holder: string; now: number; leaseMs: number },
+): Promise<'renewed' | 'disconnected' | 'lost'> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected) return 'disconnected';
+    if (existing.lease?.holder !== args.holder) return 'lost';
+    await db.syncState.put({ ...existing, lease: { ...existing.lease, expiresAt: args.now + args.leaseMs } });
+    return 'renewed';
+  });
+}
+
 /** Clears the lease only when `holder` still owns it. */
 export async function releaseLease(platform: Platform, holder: string): Promise<void> {
   await db.transaction('rw', db.syncState, async () => {

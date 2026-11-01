@@ -8,6 +8,7 @@ import {
   pauseUntil,
   recordError,
   releaseLease,
+  renewLease,
   startJob,
   upsertSyncStateIfConnected,
   type FinishJob,
@@ -72,6 +73,13 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
   const started = now();
   let accountChecked = false;
 
+  /** Null when the lease was extended, else the slice result to end with. */
+  const renew = async (): Promise<SliceResult | null> => {
+    const outcome = await renewLease(platform, { holder, now: now(), leaseMs });
+    if (outcome === 'renewed') return null;
+    return { status: outcome === 'lost' ? 'leased' : 'aborted' };
+  };
+
   if (!(await acquireLease(platform, { holder, swId, now: now(), leaseMs }))) return { status: 'leased' };
   try {
     if (deps.startIfIdle) {
@@ -92,6 +100,10 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       }
       // A write that is refused means the platform was disconnected under this slice: end quietly.
       if (!(await upsertSyncStateIfConnected(platform, { lastRequestAt: now() }))) return { status: 'aborted' };
+      // The lease is renewed before every request, so a slow iteration (pacing wait plus two
+      // 20 s requests) cannot outlive it and let a second runner walk the same job.
+      const early = await renew();
+      if (early) return early;
 
       if (!accountChecked) {
         // The connector caches the name, so this replaces the lookup its first getPage would make.
@@ -110,6 +122,8 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         }
       }
 
+      const late = await renew();
+      if (late) return late;
       const page = await connector.getPage(
         job.cursor,
         AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
