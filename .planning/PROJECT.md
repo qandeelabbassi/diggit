@@ -19,24 +19,27 @@ A vague half-memory finds the right saved item in the top few results, instantly
 
 ### Validated
 
-(None yet — ship to validate)
+- ✓ Exact keyword search over the local library, in a full-page view, with light and dark mode — Phase 1
+- ✓ All data stored locally (Dexie/IndexedDB); no accounts, analytics or tracking — Phase 1
+- ✓ Reddit saved posts and saved comments, pulled through the user's existing logged-in session (no OAuth app) — Phase 2
+- ✓ Shared sync engine every connector plugs into: resumable full backfill, then automatic incremental sync every 30 min, plus manual "Sync now" — Phase 2
+- ✓ Per-platform status (connected / syncing with count / last synced / plain-language error with next step) — Phase 2
+- ✓ Read-only against Reddit: GET-only transport, limited to two endpoints — Phase 2
+- ✓ Disconnect a platform, with the option to delete only that platform's items — Phase 2
 
 ### Active
 
 **Sync / connectors**
-- [ ] Pull saved items using the user's existing logged-in browser sessions (no OAuth apps, no Diggit accounts)
+- [ ] Pull saved items using the user's existing logged-in browser sessions (no OAuth apps, no Diggit accounts) — proven for Reddit; X, YouTube, LinkedIn remain
 - [ ] X / Twitter bookmarks
-- [ ] Reddit saved posts and saved comments
 - [ ] YouTube Watch Later and Liked videos
 - [ ] LinkedIn saved posts
-- [ ] Full backfill on first sync, then automatic periodic incremental sync in the background while Chrome is open, plus a manual "Sync now"
-- [ ] Each platform is an isolated connector behind one shared interface — adding a platform is additive and cannot affect the others
-- [ ] Per-platform sync status (connected / syncing / last synced / error with a clear human explanation); a failing platform never blocks sync or search of the others
-- [ ] Strictly read-only — never writes, unsaves, likes or otherwise mutates anything on any platform
+- [ ] Each platform is an isolated connector behind one shared interface — adding a platform is additive and cannot affect the others (interface and engine built in Phase 2; isolation proven once a second connector ships)
+- [ ] A failing platform never blocks sync or search of the others (per-platform status shipped in Phase 2; cross-platform isolation to prove with the second connector)
+- [ ] Strictly read-only — never writes, unsaves, likes or otherwise mutates anything on any platform (verified for Reddit)
 
 **Indexing & search**
 - [ ] Index what the platform shows: post text, titles, author/handle, subreddit, video title and description, dates, URL
-- [ ] Exact keyword search
 - [ ] Meaning-based (semantic) search that handles vague half-memories
 - [ ] Keyword and semantic combined into one ranked result list
 - [ ] Embeddings computed on-device by default (nothing leaves the browser)
@@ -48,8 +51,6 @@ A vague half-memory finds the right saved item in the top few results, instantly
 - [ ] Global keyboard shortcut opens a command-palette style search: an overlay on the current page where possible, falling back to the extension popup where overlays can't run (chrome:// pages, Web Store, etc.)
 - [ ] Full view (extension page) with filters by platform and date, connected-platform status, and sync trigger
 - [ ] First-run onboarding: explains what Diggit does and what stays private, shows which platforms are detected as logged in, starts the first sync
-- [ ] Clean, minimal design in light and dark mode
-- [ ] All data stored locally on the device; no accounts, no analytics/tracking
 
 **Launch**
 - [ ] Built to Chrome Web Store standards (Manifest V3, minimal justified permissions, privacy policy / data disclosure) and submitted at the end of v1
@@ -89,11 +90,11 @@ A vague half-memory finds the right saved item in the top few results, instantly
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Public Chrome Web Store launch as v1 target | User wants a public product; drives MV3 compliance, permissions minimalism and polish | — Pending |
-| Use existing logged-in sessions, not official APIs | No official API exposes saved items for a free, account-less extension | — Pending |
-| Isolated connector per platform behind one interface | New platforms must be additive; one failing must not affect others | — Pending |
+| Use existing logged-in sessions, not official APIs | No official API exposes saved items for a free, account-less extension | ✓ Works for Reddit (Phase 2): service-worker fetch with session cookies, one-shot tab-fetch fallback |
+| Isolated connector per platform behind one interface | New platforms must be additive; one failing must not affect others | ✓ Shared sync engine + connector registry built in Phase 2; Reddit is the first connector |
 | On-device embeddings by default; opt-in user-supplied API key | Keeps "private by default" while allowing higher quality for users who choose it; no Diggit server | — Pending |
 | Index what the platform shows (no transcripts/articles) in v1 | Fast and reliable; deeper content deferred | — Pending |
-| Auto background sync + manual "Sync now" | Saved items stay fresh without user effort | — Pending |
+| Auto background sync + manual "Sync now" | Saved items stay fresh without user effort | ✓ Phase 2: 30-min persisted alarm, leased resumable slices, 2-5 s pacing, Retry-After and persisted back-off |
 | Quick search: page overlay with popup fallback | Command-palette feel where possible; works everywhere | — Pending |
 | WXT + React + TypeScript | MV3-native, Vite-based; mature command-palette ecosystem | ✓ Confirmed by research |
 | MiniSearch + own vector scan + RRF instead of Orama | ~3x faster hybrid at 50k, exact vector search, tunable fusion | — Pending |
@@ -101,6 +102,10 @@ A vague half-memory finds the right saved item in the top few results, instantly
 | shadcn/ui as the sole component + token system | Prevents UI drift; CSS-variable tokens give light/dark for free; components owned in repo | — Pending |
 | Drift guardrails: lint bans non-token classes and arbitrary values; kitchen-sink page; UI-SPEC.md before first UI phase | shadcn alone doesn't stop ad-hoc `className` styling | — Pending |
 | Overlay as an extension-origin iframe, not a shadow root | Shadow root leaked keystrokes to the host page in testing; iframe isolates input, CSS and fonts | — Pending |
+| Platform host access is an optional permission requested on Connect, never install-time | Minimal permissions for Web Store review; user grants access per platform | ✓ Phase 2 (reddit.com optional host only; build check rejects host_permissions) |
+| Never delete items that drop off a platform's saved list; mark them unlisted instead | A partial or changed response must never wipe the user's library | ✓ Phase 2 (`stillListed=false`; schema change raises an error instead of reporting 0 items) |
+| zod pinned to exactly 4.4.3 (not 4.6.7) | User decision during Phase 2; supersedes the research version | ✓ Phase 2 |
+| Destructive confirmations use a solid `bg-destructive` fill, not the generated tint | The tint measured 3.97:1 contrast; solid fill holds 4.8:1 at rest and on hover | ✓ Phase 2 (G-02-10) |
 | v1 success = half-memory recall, instant at 10k+, survives breakage; store submission is the final step | User's stated "done" signals | — Pending |
 
 ## Evolution
@@ -121,4 +126,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-20 after research and requirements*
+*Last updated: 2026-11-02 after Phase 2*
