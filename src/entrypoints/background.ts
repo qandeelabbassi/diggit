@@ -9,7 +9,9 @@ import {
   RESUME_ALARM,
   SYNC_ALARM,
   connectPlatform,
+  disconnect,
   ensureAlarms,
+  handleAccessRemoved,
   requestRun,
   resumeIfNeeded,
   runPlatform,
@@ -23,6 +25,9 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SYNC_ALARM || alarm.name === RESUME_ALARM) wake();
   });
+  // Site access revoked in chrome://extensions (or given back by our own disconnect): mark the
+  // platform disconnected and keep its items. Idempotent.
+  browser.permissions.onRemoved.addListener((removed) => void handleAccessRemoved(removed).catch(() => undefined));
   browser.runtime.onStartup.addListener(wake);
   browser.runtime.onInstalled.addListener(wake);
   wake();
@@ -80,6 +85,10 @@ export default defineBackground(() => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return { started: await requestRun(data.platform) };
   });
+  bgMsg.onMessage('sync.disconnect', async ({ data, sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
+    return disconnect(data.platform, data.deleteData);
+  });
 
   // Test hook for Playwright (a toolbar click cannot be simulated). Never in production.
   if (import.meta.env.MODE !== 'production') {
@@ -113,6 +122,7 @@ export default defineBackground(() => {
       connect: (platform: Platform) => connectPlatform(platform),
       itemCount: (platform: Platform) => realItems(platform).count(),
       itemIds: (platform: Platform) => realItems(platform).primaryKeys(),
+      demoCount: () => db.items.where('isDemo').equals(1).count(),
     };
   }
 });

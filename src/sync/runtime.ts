@@ -2,8 +2,22 @@ import { ConnectorError, type Connector, type Transport } from '@/connectors/typ
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult } from './engine';
-import { PLATFORMS, REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
-import { getSyncState, isAutoRetryStopped, recordError, upsertSyncState } from './store';
+import {
+  PLATFORMS,
+  REDDIT_API_ORIGIN,
+  REDDIT_PATHS,
+  REDDIT_PERMISSION_ORIGIN,
+  REDDIT_TAB_FALLBACK,
+  REDDIT_TRANSPORT,
+} from './registry';
+import {
+  disconnectPlatform,
+  getSyncState,
+  isAutoRetryStopped,
+  markDisconnected as markRowDisconnected,
+  recordError,
+  upsertSyncState,
+} from './store';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -164,6 +178,30 @@ export async function runPlatform(
   platform: Platform,
   opts: { budgetMs?: number; signal?: AbortSignal; userInitiated?: boolean; forceBackfill?: boolean } = {},
 ): Promise<SliceResult> {
+  // Every slice gets its own controller, registered so a disconnect can stop it (a normal end).
+  const controller = new AbortController();
+  opts.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+  if (opts.signal?.aborted) controller.abort();
+  running.set(platform, (running.get(platform) ?? new Set()).add(controller));
+  try {
+    return await runPlatformSlice(platform, { ...opts, signal: controller.signal });
+  } finally {
+    running.get(platform)?.delete(controller);
+  }
+}
+
+/** The abort controllers of the slices currently running in this service worker, per platform. */
+const running = new Map<Platform, Set<AbortController>>();
+
+/** Aborts every slice running for the platform; the engine ends them without an error row. */
+function abortRunning(platform: Platform): void {
+  for (const controller of running.get(platform) ?? []) controller.abort();
+}
+
+async function runPlatformSlice(
+  platform: Platform,
+  opts: { budgetMs?: number; signal: AbortSignal; userInitiated?: boolean; forceBackfill?: boolean },
+): Promise<SliceResult> {
   const { connector } = await buildConnector(platform);
   const pacing = await resolvePacing();
   const failpoint = await resolveFailpoint();
@@ -175,7 +213,7 @@ export async function runPlatform(
     random: Math.random,
     holder: crypto.randomUUID(),
     swId: SW_ID,
-    signal: opts.signal ?? new AbortController().signal,
+    signal: opts.signal,
     version: currentVersion(),
     userInitiated: opts.userInitiated ?? false,
     startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
@@ -193,6 +231,52 @@ export async function runPlatform(
     await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
   }
   return result;
+}
+
+/**
+ * Disconnects a platform. The running slice is aborted first, then ONE Dexie transaction clears the
+ * job, lease and back-off (and, with `deleteData`, deletes the platform's real items), and last the
+ * optional host permission is given back. Nothing is ever sent to the platform. A permission that
+ * is already gone, or one `remove` refuses, does not fail the disconnect.
+ */
+export async function disconnect(platform: Platform, deleteData: boolean): Promise<{ deleted: number }> {
+  if (platform !== 'reddit') throw new Error(`No connector for ${platform}`);
+  (await resolveFailpoint())?.('disconnect');
+  abortRunning(platform);
+  const { deleted } = await disconnectPlatform(platform, { deleteData });
+  await revokeAccess();
+  return { deleted };
+}
+
+/**
+ * Marks a platform disconnected (keeping its items) and stops any slice running for it. A no-op when
+ * it is already disconnected, so it is safe to call from Diggit's own disconnect and from the
+ * browser event that follows.
+ */
+export async function markDisconnected(platform: Platform): Promise<boolean> {
+  abortRunning(platform);
+  return markRowDisconnected(platform);
+}
+
+/**
+ * `permissions.onRemoved`: the user revoked Reddit's site access (for example in chrome://extensions),
+ * or Diggit's own disconnect gave it back. Either way the platform is marked disconnected and the
+ * items stay. A stale event for access that has been granted again since is ignored.
+ */
+export async function handleAccessRemoved(removed: { origins?: string[] }): Promise<void> {
+  if (!removed.origins?.some((origin) => origin === REDDIT_PERMISSION_ORIGIN)) return;
+  if (await browser.permissions.contains({ origins: [REDDIT_PERMISSION_ORIGIN] })) return;
+  await markDisconnected('reddit');
+}
+
+async function revokeAccess(): Promise<void> {
+  // E2E builds hold localhost as a REQUIRED host permission, which `remove` rejects.
+  if (import.meta.env.MODE === 'e2e') return;
+  try {
+    await browser.permissions.remove({ origins: [REDDIT_PERMISSION_ORIGIN] });
+  } catch {
+    // Already revoked (for example from chrome://extensions): nothing left to give back.
+  }
 }
 
 function currentVersion(): string {

@@ -1,6 +1,7 @@
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
+import { DisconnectDialog } from '@/components/disconnect-dialog';
 import { PlatformRow } from '@/components/platform-row';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -27,6 +28,7 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
   const [connecting, setConnecting] = useState(false);
   const [declined, setDeclined] = useState(false);
   const [updateLocked, setUpdateLocked] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(lockTimer.current), []);
@@ -119,9 +121,11 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
               onSyncNow={syncNow}
               onLogin={login}
               onCheckUpdates={() => void checkUpdates()}
+              onDisconnect={() => setDisconnectOpen(true)}
             />
           ))}
         </div>
+        <DisconnectDialog open={disconnectOpen} onOpenChange={setDisconnectOpen} count={count} syncing={status.syncing} />
       </SheetContent>
     </Sheet>
   );
