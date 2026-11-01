@@ -1,4 +1,4 @@
-import { ConnectorError, type Connector } from '@/connectors/types';
+import { ConnectorError, toErrorKind, type Connector } from '@/connectors/types';
 import type { Platform } from '@/db/db';
 import {
   acquireLease,
@@ -146,7 +146,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
     if (signal.aborted) return { status: 'aborted' };
     // The failure is persisted before the lease is released; a failed write must not hide the
     // original error.
-    await recordError(platform, error instanceof ConnectorError ? error.kind : 'unknown', {
+    await recordError(platform, toErrorKind(error), {
       status: error instanceof ConnectorError ? error.status : undefined,
       retryAfterSec: error instanceof ConnectorError ? error.retryAfterSec : undefined,
       userInitiated: deps.userInitiated ?? false,

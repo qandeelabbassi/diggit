@@ -1,4 +1,4 @@
-import { ConnectorError, type Connector, type Transport } from '@/connectors/types';
+import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult } from './engine';
@@ -103,7 +103,7 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   try {
     account = await connector.account(controller.signal);
   } catch (error) {
-    await recordError(platform, error instanceof ConnectorError ? error.kind : 'unknown', {
+    await recordError(platform, toErrorKind(error), {
       ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
       ...(error instanceof ConnectorError && error.retryAfterSec !== undefined
         ? { retryAfterSec: error.retryAfterSec }

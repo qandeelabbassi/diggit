@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConnectorError } from '@/connectors/types';
 import { REDDIT_API_ORIGIN, REDDIT_PATHS } from '@/sync/registry';
 import { createFetchTransport } from '@/sync/transport-fetch';
 
@@ -66,6 +67,21 @@ describe('createFetchTransport is read-only (SYNC-07)', () => {
   it('rejects a malformed url without calling fetch', async () => {
     await expect(transport().get('not a url', { signal: signal() })).rejects.toThrow();
     expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('turns a rejected fetch (offline, DNS, timeout) into a network ConnectorError', async () => {
+    fetchStub.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const failure = await transport()
+      .get(`${REDDIT_API_ORIGIN}/api/me.json`, { signal: signal() })
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ConnectorError);
+    expect((failure as ConnectorError).kind).toBe('network');
+
+    fetchStub.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+    const timeout = await transport()
+      .get(`${REDDIT_API_ORIGIN}/api/me.json`, { signal: signal() })
+      .catch((error: unknown) => error);
+    expect((timeout as ConnectorError).kind).toBe('network');
   });
 
   it('has no method parameter on the Transport interface', () => {

@@ -254,6 +254,21 @@ describe('error persistence (SYNC-05)', () => {
     expect(second.backoff!.until - T0).toBe(300_000);
   });
 
+  it('a raw fetch TypeError (offline) is recorded as network with a back-off, not unknown', async () => {
+    const result = await runSlice(fixedDeps(failing(new TypeError('Failed to fetch'))));
+    expect(result.status).toBe('error');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.error?.kind).toBe('network');
+    expect(row.backoff?.attempts).toBe(1);
+    expect(row.consecutiveUnknown).toBeUndefined();
+    expect(row.job?.cursor).toBeNull();
+  });
+
+  it('a request timeout (TimeoutError) is recorded as network', async () => {
+    await runSlice(fixedDeps(failing(new DOMException('timed out', 'TimeoutError'))));
+    expect((await getSyncState('reddit'))!.error?.kind).toBe('network');
+  });
+
   it('persists only kind, at and retryAt in the error row', async () => {
     await runSlice(
       fixedDeps(failing(new ConnectorError('network', 'GET https://user:secret@x.invalid failed', { status: 503 }))),
