@@ -2,12 +2,15 @@ import { ConnectorError, type Connector } from '@/connectors/types';
 import type { Platform } from '@/db/db';
 import {
   acquireLease,
+  allKnown,
   commitPage,
   getSyncState,
   pauseUntil,
   recordError,
   releaseLease,
+  startJob,
   upsertSyncState,
+  type FinishJob,
 } from './store';
 
 export type SliceStatus = 'done' | 'more' | 'leased' | 'error' | 'aborted';
@@ -38,6 +41,11 @@ export interface SliceDeps {
   leaseMs?: number;
   /** Gap between requests to one platform, jittered between minMs and maxMs. */
   pacing?: { minMs: number; maxMs: number };
+  /**
+   * Start a job when the platform is idle (a backfill until a full import finished, an incremental
+   * walk after). Without it an idle platform ends 'done' at once. `forceBackfill` re-walks it all.
+   */
+  startIfIdle?: { forceBackfill?: boolean };
   /** Test-only throw points; production passes none. */
   failpoint?: (name: 'afterFetch' | 'afterCommit') => void;
 }
@@ -62,11 +70,14 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
 
   if (!(await acquireLease(platform, { holder, swId, now: now(), leaseMs }))) return { status: 'leased' };
   try {
+    if (deps.startIfIdle) {
+      await startJob(platform, { now: now(), ...(deps.startIfIdle.forceBackfill ? { forceBackfill: true } : {}) });
+    }
     for (;;) {
       if (signal.aborted) return { status: 'aborted' };
       const row = await getSyncState(platform);
       if (!row?.job) return { status: 'done' };
-      let job = row.job;
+      const job = row.job;
       if (now() - started >= budgetMs) return { status: 'more' };
 
       if (row.lastRequestAt !== undefined) {
@@ -82,26 +93,25 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       );
       deps.failpoint?.('afterFetch');
-      job = await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs });
+      // An incremental walk ends on the first page it already knows entirely, or at the listing end.
+      const ends = page.next === null || (job.mode === 'incremental' && (await allKnown(page.items)));
+      const finish: FinishJob | undefined = ends
+        ? {
+            at: now(),
+            outcome: 'reachedEnd',
+            // Only a complete backfill that saw something may conclude that absent items fell off.
+            markUnlisted: job.mode === 'backfill' && page.next === null && job.itemsSeen + page.items.length > 0,
+          }
+        : undefined;
+      await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, finish);
       deps.failpoint?.('afterCommit');
-      if (page.next !== null) {
-        const hint = page.rateHint;
-        if (hint && hint.remaining < RATE_FLOOR) {
-          // Headers are untrusted and optional: pause (capped), count no failure, end the slice.
-          await pauseUntil(platform, now() + Math.min(hint.resetSec * 1000, MAX_RATE_PAUSE_MS));
-          return { status: 'more' };
-        }
-        continue;
+      if (finish) return { status: 'done' };
+      const hint = page.rateHint;
+      if (hint && hint.remaining < RATE_FLOOR) {
+        // Headers are untrusted and optional: pause (capped), count no failure, end the slice.
+        await pauseUntil(platform, now() + Math.min(hint.resetSec * 1000, MAX_RATE_PAUSE_MS));
+        return { status: 'more' };
       }
-
-      const at = now();
-      await upsertSyncState(platform, {
-        job: undefined,
-        firstImportDone: true,
-        lastSyncedAt: at,
-        lastFullImport: { at, outcome: 'reachedEnd' },
-      });
-      return { status: 'done' };
     }
   } catch (error) {
     if (signal.aborted) return { status: 'aborted' };

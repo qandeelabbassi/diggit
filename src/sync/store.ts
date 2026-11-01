@@ -93,6 +93,59 @@ export async function mergeItems(
   await db.items.bulkPut(rows);
 }
 
+/** What the engine decided when a page ends the job: when it ended and how a backfill ended. */
+export interface FinishJob {
+  at: number;
+  outcome: NonNullable<SyncStateRow['lastFullImport']>['outcome'];
+  /** True only for a complete backfill walk that saw at least one item. */
+  markUnlisted: boolean;
+}
+
+/**
+ * Sets `stillListed = false` on this platform's real items the walk that started at `startedAt`
+ * did not see. Never deletes: an absent item stays stored and searchable (SYNC-06). Must run
+ * inside the caller's transaction (items table in scope). Returns how many rows changed.
+ */
+export async function markUnlisted(platform: Platform, startedAt: number): Promise<number> {
+  return db.items
+    .where('[platform+isDemo]')
+    .equals([platform, 0])
+    .filter((item) => (item.lastSeenAt ?? 0) < startedAt && item.stillListed !== false)
+    .modify({ stillListed: false });
+}
+
+/** True when every item of the page is already stored (the stop signal of an incremental walk). */
+export async function allKnown(items: NormalizedItem[]): Promise<boolean> {
+  if (items.length === 0) return false;
+  const found = await db.items.bulkGet(items.map((item) => item.id));
+  return found.every((row) => row !== undefined);
+}
+
+/**
+ * Opens a job on an idle, connected platform: a backfill until a full import has finished (or when
+ * forced), an incremental walk from the top afterwards. An existing job is returned untouched.
+ */
+export async function startJob(
+  platform: Platform,
+  args: { now: number; forceBackfill?: boolean },
+): Promise<SyncJob | undefined> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected) return undefined;
+    if (existing.job) return existing.job;
+    const job: SyncJob = {
+      id: crypto.randomUUID(),
+      mode: args.forceBackfill || !existing.lastFullImport ? 'backfill' : 'incremental',
+      cursor: null,
+      pageIndex: 0,
+      itemsSeen: 0,
+      startedAt: args.now,
+    };
+    await db.syncState.put({ ...existing, job });
+    return job;
+  });
+}
+
 /**
  * Writes one page, advances the job cursor and bumps meta.seq in ONE rw
  * transaction: all of it commits or none of it does.
@@ -105,6 +158,7 @@ export async function commitPage(
   job: SyncJob,
   seam?: { afterMerge?: () => void },
   renew?: { holder: string; expiresAt: number },
+  finish?: FinishJob,
 ): Promise<SyncJob> {
   const advanced: SyncJob = {
     ...job,
@@ -121,13 +175,24 @@ export async function commitPage(
       renew && existing?.lease?.holder === renew.holder
         ? { ...existing.lease, expiresAt: renew.expiresAt }
         : existing?.lease;
+    // A finishing commit also closes the job, so the last page, the unlisting of items that fell
+    // off a complete walk and the end-of-job bookkeeping all commit together or not at all.
+    if (finish?.markUnlisted) await markUnlisted(platform, job.startedAt);
     await db.syncState.put({
       connected: false,
       firstImportDone: false,
       skipped: 0,
       ...existing,
       platform,
-      job: advanced,
+      job: finish ? undefined : advanced,
+      ...(finish
+        ? {
+            lastSyncedAt: finish.at,
+            ...(job.mode === 'backfill'
+              ? { firstImportDone: true, lastFullImport: { at: finish.at, outcome: finish.outcome } }
+              : {}),
+          }
+        : {}),
       lease,
       // A good page proves the platform is reachable and the format known: every failure
       // marker from earlier runs is over.
