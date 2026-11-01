@@ -1,9 +1,9 @@
 ---
-status: complete
+status: diagnosed
 phase: 02-reddit-sync-end-to-end
 source: [02-01-SUMMARY.md, 02-02-SUMMARY.md, 02-03-SUMMARY.md, 02-04-SUMMARY.md, 02-05-SUMMARY.md, 02-06-SUMMARY.md, 02-07-SUMMARY.md, 02-08-SUMMARY.md, 02-09-SUMMARY.md, 02-10-SUMMARY.md, 02-11-SUMMARY.md, 02-12-SUMMARY.md, 02-13-SUMMARY.md]
 started: 2026-11-01T17:03:11Z
-updated: 2026-11-01T17:26:11.378Z
+updated: 2026-11-01T17:26:36Z
 ---
 
 ## Current Test
@@ -183,6 +183,14 @@ blocked: 0
   reason: "User reported: some ui issues with disconnect dialog (screenshot: footer band and destructive button overflow the dialog's right edge when the delete checkbox is ticked)"
   severity: cosmetic
   test: 10
-  artifacts: []
-  missing: []
+  root_cause: "AlertDialogContent caps width at data-[size=default]:sm:max-w-sm (24rem); AlertDialogFooter switches to sm:flex-row with no wrap, and the two whitespace-nowrap buttons ('Keep Reddit connected' + 'Disconnect Reddit and delete items') need more than 24rem minus padding, so the footer band (-mx-4) and the destructive button overflow the content box"
+  artifacts:
+    - path: "src/components/disconnect-dialog.tsx"
+      issue: "AlertDialogContent used at the default max-w-sm width with a long destructive label; no width or wrap override"
+    - path: "src/components/ui/alert-dialog.tsx"
+      issue: "generated shadcn primitive: content max-w-sm at sm+, footer sm:flex-row without wrap (do not edit; shadcn-owned)"
+  missing:
+    - "Override the dialog width in disconnect-dialog.tsx with the same variant key so tailwind-merge replaces it (e.g. className='data-[size=default]:sm:max-w-md'), and/or let the footer wrap, so both buttons fit inside the dialog in every state"
+    - "A Playwright check or kitchen-sink screenshot that the destructive state's footer and buttons stay inside the dialog box"
+  debug_session: ""
 
