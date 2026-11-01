@@ -1,28 +1,50 @@
-import { ConnectorError, type Connector } from '@/connectors/types';
+import { ConnectorError, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice } from './engine';
-import { REDDIT_API_ORIGIN, REDDIT_PATHS } from './registry';
+import { REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TRANSPORT } from './registry';
 import { upsertSyncState } from './store';
 import { createFetchTransport } from './transport-fetch';
+import { createTabTransport } from './transport-tab';
 
 /** Storage key the e2e builds use to point the connector at the local fake Reddit server. */
 export const E2E_ORIGIN_KEY = 'e2e.redditOrigin';
 
+/** Storage key the non-production builds use to pick the transport (default `sw-fetch`). */
+export const E2E_TRANSPORT_KEY = 'e2e.transport';
+
+export type TransportKind = 'sw-fetch' | 'tab-fetch';
+
 /**
- * Production always talks to reddit.com. Other modes may override the origin through
- * `browser.storage.local`, which survives service worker restarts.
+ * Production always talks to reddit.com, and so does the live-account spike build. Other modes
+ * may override the origin through `browser.storage.local`, which survives service worker restarts.
  */
 export async function resolveRedditOrigin(): Promise<string> {
-  if (import.meta.env.MODE === 'production') return REDDIT_API_ORIGIN;
+  if (import.meta.env.MODE === 'production' || import.meta.env.MODE === 'spike') return REDDIT_API_ORIGIN;
   const stored = (await browser.storage.local.get(E2E_ORIGIN_KEY))[E2E_ORIGIN_KEY];
   return typeof stored === 'string' && stored !== '' ? stored : REDDIT_API_ORIGIN;
+}
+
+/**
+ * Production uses `REDDIT_TRANSPORT`. Other builds read `e2e.transport` so the e2e engine specs
+ * stay on the fake server (service-worker fetch) whatever production is set to.
+ */
+export async function resolveTransportKind(): Promise<TransportKind> {
+  if (import.meta.env.MODE === 'production') return REDDIT_TRANSPORT;
+  const stored = (await browser.storage.local.get(E2E_TRANSPORT_KEY))[E2E_TRANSPORT_KEY];
+  return stored === 'tab-fetch' ? 'tab-fetch' : 'sw-fetch';
+}
+
+/** The one place a Reddit transport is built, for connect, every sync run and the probe. */
+export function createRedditTransport(kind: TransportKind, origin: string): Transport {
+  const allow = { origin, paths: REDDIT_PATHS };
+  return kind === 'tab-fetch' ? createTabTransport(allow) : createFetchTransport(allow);
 }
 
 async function buildConnector(platform: Platform): Promise<{ connector: Connector; origin: string }> {
   if (platform !== 'reddit') throw new Error(`No connector for ${platform}`);
   const origin = await resolveRedditOrigin();
-  const transport = createFetchTransport({ origin, paths: REDDIT_PATHS });
+  const transport = createRedditTransport(await resolveTransportKind(), origin);
   return { connector: createRedditConnector({ origin, transport }), origin };
 }
 

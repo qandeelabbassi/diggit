@@ -11,7 +11,8 @@ import type { AddressInfo } from 'node:net';
 export const FAKE_ACCOUNT = 'diggit_tester';
 export const SESSION_COOKIE = 'reddit_session';
 
-const ALLOWED_PATHS = new Set(['/api/me.json', `/user/${FAKE_ACCOUNT}/saved.json`]);
+// '/' and '/favicon.ico' are what a tab opened on the origin requests by itself (tab-fetch specs).
+const ALLOWED_PATHS = new Set(['/', '/favicon.ico','/api/me.json', `/user/${FAKE_ACCOUNT}/saved.json`]);
 const WRITE_TRAPS = new Set(['/api/unsave', '/api/save', '/api/vote']);
 const PAGE_SIZE = 100;
 
@@ -132,6 +133,13 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
     if (WRITE_TRAPS.has(url.pathname)) {
       children.pop();
       json(200, {});
+      return;
+    }
+
+    // A plain page a tab can be opened on, so the tab-fetch transport has an origin to run in.
+    if (req.method === 'GET' && url.pathname === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=UTF-8' });
+      res.end('<!doctype html><html><head><title>Fake Reddit</title></head><body>fake reddit</body></html>');
       return;
     }
 

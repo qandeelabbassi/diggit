@@ -1,6 +1,7 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
-import { E2E_ORIGIN_KEY, connectPlatform } from '@/sync/runtime';
+import { E2E_ORIGIN_KEY, E2E_TRANSPORT_KEY, connectPlatform } from '@/sync/runtime';
+import { probeReddit } from '@/sync/spike-probe';
 
 export default defineBackground(() => {
   // Single-flight: concurrent ensure calls share one createDocument.
@@ -61,12 +62,15 @@ export default defineBackground(() => {
       return searchMsg.sendMessage('search.debug', { hold });
     };
     const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
+    const setTransport = (kind: 'sw-fetch' | 'tab-fetch') => browser.storage.local.set({ [E2E_TRANSPORT_KEY]: kind });
     const realItems = (platform: Platform) => db.items.where('[platform+isDemo]').equals([platform, 0]);
     (globalThis as Record<string, unknown>).diggitTestHooks = {
       openApp,
       ensureOffscreen,
       holdIndex,
       setRedditOrigin,
+      setTransport,
+      probeReddit,
       connect: (platform: Platform) => connectPlatform(platform),
       itemCount: (platform: Platform) => realItems(platform).count(),
       itemIds: (platform: Platform) => realItems(platform).primaryKeys(),
