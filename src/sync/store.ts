@@ -181,6 +181,10 @@ export async function commitPage(
     itemsSeen: job.itemsSeen + page.items.length,
   };
   await db.transaction('rw', db.items, db.syncState, db.meta, async () => {
+    // A disconnect may have landed while this page was in flight: read `connected` inside the
+    // transaction and write nothing (no items, no seq bump) unless the platform is still connected.
+    const current = await db.syncState.get(platform);
+    if (!current?.connected) return;
     // Incremental walks put new saves above everything stored; backfill keeps its listing-order slots.
     let slot = 0;
     if (job.mode === 'incremental') {
@@ -190,20 +194,16 @@ export async function commitPage(
     }
     await mergeItems(page.items, { now: Date.now(), orderBase: slot - job.pageIndex * 100 });
     seam?.afterMerge?.();
-    const existing = await db.syncState.get(platform);
     // The lease is renewed in the same transaction, and only while this holder still owns it.
     const lease =
-      renew && existing?.lease?.holder === renew.holder
-        ? { ...existing.lease, expiresAt: renew.expiresAt }
-        : existing?.lease;
+      renew && current.lease?.holder === renew.holder
+        ? { ...current.lease, expiresAt: renew.expiresAt }
+        : current.lease;
     // A finishing commit also closes the job, so the last page, the unlisting of items that fell
     // off a complete walk and the end-of-job bookkeeping all commit together or not at all.
     if (finish?.markUnlisted) await markUnlisted(platform, job.startedAt);
     await db.syncState.put({
-      connected: false,
-      firstImportDone: false,
-      skipped: 0,
-      ...existing,
+      ...current,
       platform,
       job: finish ? undefined : advanced,
       ...(finish
@@ -390,6 +390,20 @@ export async function disconnectPlatform(
       ...(options.deleteData ? { firstImportDone: false, lastSyncedAt: undefined, lastFullImport: undefined } : {}),
     });
     return { deleted };
+  });
+}
+
+/**
+ * Marks a connected platform disconnected because its site access was revoked outside Diggit.
+ * Items are kept. Returns false (and writes nothing) when the platform was not connected, so it is
+ * idempotent with Diggit's own disconnect, which fires the same browser event.
+ */
+export async function markDisconnected(platform: Platform): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected) return false;
+    await db.syncState.put({ ...existing, connected: false, accountName: undefined, ...IDLE_MARKERS });
+    return true;
   });
 }
 

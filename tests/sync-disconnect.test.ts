@@ -33,6 +33,10 @@ function stubRemove(outcome: 'false' | 'reject' | 'true') {
   return remove;
 }
 
+function stubContains(held: boolean) {
+  vi.spyOn(browser.permissions, 'contains').mockImplementation((async () => held) as never);
+}
+
 describe('disconnect (CONN-01)', () => {
   it('gives back the reddit site access and deletes the real items on request', async () => {
     const remove = stubRemove('true');
@@ -58,21 +62,21 @@ describe('disconnect (CONN-01)', () => {
 
 describe('permissions.onRemoved', () => {
   it('marks reddit disconnected and keeps its items when the site access is revoked', async () => {
-    vi.spyOn(browser.permissions, 'contains').mockResolvedValue(false);
+    stubContains(false);
     await handleAccessRemoved({ origins: [REDDIT_PERMISSION_ORIGIN] });
     expect((await getSyncState('reddit'))?.connected).toBe(false);
     expect(await db.items.count()).toBe(1);
   });
 
   it('ignores a removal of other origins', async () => {
-    vi.spyOn(browser.permissions, 'contains').mockResolvedValue(false);
+    stubContains(false);
     await handleAccessRemoved({ origins: ['https://example.com/*'] });
     await handleAccessRemoved({});
     expect((await getSyncState('reddit'))?.connected).toBe(true);
   });
 
   it('ignores a stale event when the access has been granted again since', async () => {
-    vi.spyOn(browser.permissions, 'contains').mockResolvedValue(true);
+    stubContains(true);
     await handleAccessRemoved({ origins: [REDDIT_PERMISSION_ORIGIN] });
     expect((await getSyncState('reddit'))?.connected).toBe(true);
   });

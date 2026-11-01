@@ -11,6 +11,7 @@ import {
   connectPlatform,
   disconnect,
   ensureAlarms,
+  handleAccessRemoved,
   requestRun,
   resumeIfNeeded,
   runPlatform,
@@ -24,6 +25,9 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SYNC_ALARM || alarm.name === RESUME_ALARM) wake();
   });
+  // Site access revoked in chrome://extensions (or given back by our own disconnect): mark the
+  // platform disconnected and keep its items. Idempotent.
+  browser.permissions.onRemoved.addListener((removed) => void handleAccessRemoved(removed).catch(() => undefined));
   browser.runtime.onStartup.addListener(wake);
   browser.runtime.onInstalled.addListener(wake);
   wake();

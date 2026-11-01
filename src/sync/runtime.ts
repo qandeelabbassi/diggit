@@ -10,7 +10,14 @@ import {
   REDDIT_TAB_FALLBACK,
   REDDIT_TRANSPORT,
 } from './registry';
-import { disconnectPlatform, getSyncState, isAutoRetryStopped, recordError, upsertSyncState } from './store';
+import {
+  disconnectPlatform,
+  getSyncState,
+  isAutoRetryStopped,
+  markDisconnected as markRowDisconnected,
+  recordError,
+  upsertSyncState,
+} from './store';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -239,6 +246,27 @@ export async function disconnect(platform: Platform, deleteData: boolean): Promi
   const { deleted } = await disconnectPlatform(platform, { deleteData });
   await revokeAccess();
   return { deleted };
+}
+
+/**
+ * Marks a platform disconnected (keeping its items) and stops any slice running for it. A no-op when
+ * it is already disconnected, so it is safe to call from Diggit's own disconnect and from the
+ * browser event that follows.
+ */
+export async function markDisconnected(platform: Platform): Promise<boolean> {
+  abortRunning(platform);
+  return markRowDisconnected(platform);
+}
+
+/**
+ * `permissions.onRemoved`: the user revoked Reddit's site access (for example in chrome://extensions),
+ * or Diggit's own disconnect gave it back. Either way the platform is marked disconnected and the
+ * items stay. A stale event for access that has been granted again since is ignored.
+ */
+export async function handleAccessRemoved(removed: { origins?: string[] }): Promise<void> {
+  if (!removed.origins?.some((origin) => origin === REDDIT_PERMISSION_ORIGIN)) return;
+  if (await browser.permissions.contains({ origins: [REDDIT_PERMISSION_ORIGIN] })) return;
+  await markDisconnected('reddit');
 }
 
 async function revokeAccess(): Promise<void> {
