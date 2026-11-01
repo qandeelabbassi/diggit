@@ -1,3 +1,4 @@
+import type { ErrorKind } from '@/connectors/types';
 import type { SyncStateRow } from '@/db/db';
 import { syncedAgo } from '@/lib/dates';
 import { formatCount } from '@/lib/format';
@@ -8,7 +9,17 @@ import { formatCount } from '@/lib/format';
  * The count is always an input from Dexie, never computed from a response.
  */
 
-export type StatusKind = 'not_connected' | 'connecting' | 'declined' | 'syncing' | 'synced';
+export type StatusKind = 'not_connected' | 'connecting' | 'declined' | 'syncing' | 'synced' | ErrorKind;
+
+/**
+ * Error kinds that raise the header attention icon (CONTEXT Post-Research Decisions, amending the
+ * UI-SPEC default: `platform_blocked` can last hours). `rate_limited` and `network` heal on their
+ * own and show only inside the sheet.
+ */
+export const ATTENTION_KINDS: readonly ErrorKind[] = ['auth_required', 'schema_changed', 'unknown', 'platform_blocked'];
+
+/** Kinds whose sentence names the time the engine will retry. */
+const TIMED_KINDS: readonly ErrorKind[] = ['rate_limited', 'network', 'platform_blocked'];
 
 export type StatusAction = 'connect' | 'login' | 'checkUpdates' | 'syncNow' | 'disconnect';
 
@@ -46,6 +57,13 @@ const plural = new Intl.PluralRules('en');
 /** `1 item`, `412 items`, `1,000 items`. */
 function items(n: number): string {
   return `${formatCount(n)} ${plural.select(n) === 'one' ? 'item' : 'items'}`;
+}
+
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+
+/** Local short time (`14:05` / `2:05 PM`); recent ICU puts a narrow no-break space before AM/PM, so normalise it. */
+function timeOf(t: number): string {
+  return clock.format(t).replace(/\u202f/g, ' ');
 }
 
 const FIRST_IMPORT_NOTE = 'The first import can take a few minutes. You can keep searching while it runs.';
@@ -97,7 +115,37 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
   const account = row.accountName ? `u/${row.accountName}` : undefined;
   const leased = row.lease !== undefined && row.lease.expiresAt > ctx.now;
   const backingOff = row.backoff !== undefined && row.backoff.until > ctx.now;
-  const syncing = leased || (row.job !== undefined && row.error === undefined && !backingOff);
+
+  // A timed error whose retry time has passed (or never existed) is over: the row reads as its
+  // next state instead of promising a retry at a time that is gone.
+  let error: ErrorKind | undefined;
+  let retryAt: number | undefined;
+  if (row.error) {
+    if (TIMED_KINDS.includes(row.error.kind)) {
+      const t = row.error.retryAt ?? row.backoff?.until;
+      if (t !== undefined && t > ctx.now) {
+        error = row.error.kind;
+        retryAt = t;
+      }
+    } else {
+      error = row.error.kind;
+    }
+  }
+
+  const syncing = leased || (row.job !== undefined && error === undefined && !backingOff);
+
+  if (!syncing && error !== undefined) {
+    return {
+      ...base,
+      ...errorCopy(error, retryAt),
+      kind: error,
+      account,
+      attention: ATTENTION_KINDS.includes(error),
+      syncNowDisabled: (error === 'rate_limited' || error === 'platform_blocked') && retryAt !== undefined,
+      syncNowLabel: error === 'unknown' ? 'Try syncing again' : 'Sync now',
+      retryAt,
+    };
+  }
 
   if (syncing || row.lastSyncedAt === undefined) {
     return {
@@ -121,4 +169,48 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
     account,
     actions: ['syncNow', 'disconnect'],
   };
+}
+
+/** UI-SPEC copy, verbatim, for one error kind. `retryAt` is set for the timed kinds. */
+function errorCopy(
+  kind: ErrorKind,
+  retryAt: number | undefined,
+): Pick<DerivedStatus, 'sentence' | 'finePrint' | 'actions' | 'primary'> {
+  const time = retryAt === undefined ? '' : timeOf(retryAt);
+  switch (kind) {
+    case 'auth_required':
+      return {
+        sentence: "You're logged out of Reddit. Log in, then choose Sync now.",
+        finePrint: 'Items already imported are still searchable.',
+        actions: ['login', 'syncNow', 'disconnect'],
+        primary: 'login',
+      };
+    case 'rate_limited':
+      return {
+        sentence: `Reddit asked Diggit to slow down. Retrying at ${time}.`,
+        actions: ['syncNow', 'disconnect'],
+      };
+    case 'schema_changed':
+      return {
+        sentence: 'Diggit needs an update for Reddit. Your saved items are safe and nothing was removed.',
+        finePrint: 'Reddit changed how it sends your saves, so Diggit paused syncing it.',
+        actions: ['checkUpdates', 'syncNow', 'disconnect'],
+        primary: 'checkUpdates',
+      };
+    case 'network':
+      return {
+        sentence: `Diggit couldn't reach Reddit. Check your internet connection. It will try again at ${time}.`,
+        actions: ['syncNow', 'disconnect'],
+      };
+    case 'platform_blocked':
+      return {
+        sentence: `Reddit is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at ${time}.`,
+        actions: ['syncNow', 'disconnect'],
+      };
+    case 'unknown':
+      return {
+        sentence: 'Something went wrong while syncing Reddit. Your saved items are safe.',
+        actions: ['syncNow', 'disconnect'],
+      };
+  }
 }

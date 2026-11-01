@@ -204,7 +204,7 @@ describe('deriveStatus: account line', () => {
 
 // Formatted exactly like the implementation: local clock, short time, plain space before AM/PM.
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-const at = (t: number) => clock.format(t).replace(/ /g, ' ');
+const at = (t: number) => clock.format(t).replace(/\u202f/g, ' ');
 
 const RETRY = NOW + 14 * MIN;
 type ErrKind = NonNullable<SyncStateRow['error']>['kind'];
