@@ -32,7 +32,20 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => () => clearTimeout(lockTimer.current), []);
+  const focusListener = useRef<(() => void) | undefined>(undefined);
+
+  function clearFocusListener() {
+    if (focusListener.current) window.removeEventListener('focus', focusListener.current);
+    focusListener.current = undefined;
+  }
+
+  useEffect(
+    () => () => {
+      clearTimeout(lockTimer.current);
+      clearFocusListener();
+    },
+    [],
+  );
 
   async function connect() {
     // Synchronous, before the permission prompt: the row reads `Waiting for Chrome…`.
@@ -65,14 +78,26 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
     }
   }
 
+  /** Asks the background to sync. A dropped message (worker restarting) is not worth an error. */
+  function requestSync(platform: 'reddit' | 'all') {
+    void bgMsg.sendMessage('sync.run', { platform }).catch(() => undefined);
+  }
+
   function syncNow() {
-    void bgMsg.sendMessage('sync.run', { platform: 'reddit' });
+    requestSync('reddit');
   }
 
   function login() {
     void browser.tabs.create({ url: REDDIT_LOGIN_URL });
-    // One sync when the user comes back to this tab.
-    window.addEventListener('focus', () => void bgMsg.sendMessage('sync.run', { platform: 'reddit' }), { once: true });
+    // One sync when the user comes back to this tab. A second click replaces the first listener,
+    // and closing the sheet removes it, so a later focus never starts a surprise sync.
+    clearFocusListener();
+    const onFocus = () => {
+      focusListener.current = undefined;
+      requestSync('reddit');
+    };
+    focusListener.current = onFocus;
+    window.addEventListener('focus', onFocus, { once: true });
   }
 
   async function checkUpdates() {
@@ -98,7 +123,10 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
       open={open}
       onOpenChange={(next) => {
         // The declined note clears when the sheet closes.
-        if (!next) setDeclined(false);
+        if (!next) {
+          setDeclined(false);
+          clearFocusListener();
+        }
         onOpenChange(next);
       }}
     >
@@ -108,7 +136,7 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
           <SheetDescription>Connect the places you save things. Diggit only reads, and never changes anything.</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-2 px-4">
-          <Button variant="outline" disabled={syncAllDisabled} onClick={() => void bgMsg.sendMessage('sync.run', { platform: 'all' })}>
+          <Button variant="outline" disabled={syncAllDisabled} onClick={() => requestSync('all')}>
             <RefreshCw aria-hidden="true" />
             {syncAllLabel}
           </Button>
