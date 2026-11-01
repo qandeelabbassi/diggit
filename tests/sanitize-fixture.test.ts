@@ -5,7 +5,7 @@ import type { RawResponse, Transport } from '@/connectors/types';
 import { sanitize } from '../scripts/sanitize-reddit-fixture.mjs';
 
 function fixture(name: string): unknown {
-  return JSON.parse(readFileSync(new URL(`./fixtures/reddit/${name}`, import.meta.url), 'utf8')) as unknown;
+  return JSON.parse(readFileSync(new URL(`./fixtures/reddit-synthetic/${name}`, import.meta.url), 'utf8')) as unknown;
 }
 
 const SAVED = fixture('saved-page.json');

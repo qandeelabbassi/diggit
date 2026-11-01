@@ -4,10 +4,16 @@ import type { Platform } from '@/db/db';
 export const REDDIT_API_ORIGIN = 'https://www.reddit.com';
 
 /**
- * How Reddit requests are sent. 'sw-fetch' is the service worker with the user's cookies;
- * 'tab-fetch' is reserved for a fallback chosen by the live-account spike (02-05).
+ * How Reddit requests are sent. 'sw-fetch' is the service worker with the user's cookies. The live
+ * spike (02-05, recorded in 02-SPIKE.md) showed both transports work, so sw-fetch is the primary.
  */
 export const REDDIT_TRANSPORT: 'sw-fetch' | 'tab-fetch' = 'sw-fetch';
+
+/**
+ * Retry a failed sw-fetch request once through an already-open reddit.com tab (user-requested
+ * scope addition in 02-06). Only a 403 HTML page, a non-JSON 200 or a network error triggers it.
+ */
+export const REDDIT_TAB_FALLBACK = true;
 
 /** Paths the transport may request. Anything else (including every write endpoint) is blocked. */
 export const REDDIT_PATHS: RegExp[] = [

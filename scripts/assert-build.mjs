@@ -47,10 +47,12 @@ if (workers.length !== 1) fail(`expected exactly one assets/search.worker-*.js, 
 pass('app.html, offscreen.html, theme-init.js, icon/128.png and the search worker are present');
 
 // 3. Manifest: least privilege (T-02-05). Reddit is requested only as an optional host permission;
-// nothing reaches a page, and no broad grant, scripting or cookies permission exists.
+// nothing reaches a page, and no broad grant or cookies permission exists. `scripting` is allowed
+// for the tab-fetch fallback (it only works on a tab the user already has open and the optional
+// reddit.com grant covers).
 const manifest = JSON.parse(read(path.join(OUT, 'manifest.json')));
 const permissions = [...(manifest.permissions ?? [])].sort().join(',');
-if (permissions !== 'alarms,offscreen,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
+if (permissions !== 'alarms,offscreen,scripting,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
 if ('host_permissions' in manifest) fail('manifest has "host_permissions" (production must hold no install-time host access)');
 const optionalHosts = JSON.stringify(manifest.optional_host_permissions ?? null);
 if (optionalHosts !== JSON.stringify(['https://www.reddit.com/*'])) {
@@ -60,10 +62,10 @@ for (const key of ['content_scripts', 'externally_connectable', 'web_accessible_
   if (key in manifest) fail(`manifest has "${key}"`);
 }
 const manifestText = JSON.stringify(manifest);
-for (const forbidden of ['"scripting"', '"cookies"', '<all_urls>', 'localhost', '127.0.0.1']) {
+for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'localhost', '127.0.0.1']) {
   if (manifestText.includes(forbidden)) fail(`manifest contains ${forbidden}`);
 }
-pass('manifest permissions are alarms, offscreen, storage, unlimitedStorage; reddit.com only as an optional host; no scripting, cookies or <all_urls>');
+pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com only as an optional host; no host_permissions, cookies or <all_urls>');
 
 // 4. No test hooks in any built JS.
 const jsFiles = files.filter((f) => f.endsWith('.js'));

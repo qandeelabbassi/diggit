@@ -8,16 +8,16 @@ export default defineConfig({
   // Function form: the manifest depends on the build mode (CONTEXT Reddit Connection).
   manifest: ({ mode }) => ({
     name: 'Diggit',
-    // `storage` holds the persisted theme; `alarms` drives the periodic sync. No cookies, scripting
-    // or content scripts: the service worker reads Reddit with the user's own session. The spike
-    // and e2e builds add `scripting` so the tab-fetch transport can be probed (02-05); production
-    // gains it only if the spike chooses tab-fetch (02-06).
+    // `storage` holds the persisted theme; `alarms` drives the periodic sync. No cookies or content
+    // scripts: the service worker reads Reddit with the user's own session. `scripting` serves the
+    // tab-fetch fallback only (a GET run inside an already-open reddit.com tab when the service
+    // worker's own request fails with a 403 HTML page, a non-JSON 200 or a network error; 02-06).
     permissions: [
       'unlimitedStorage',
       'offscreen',
       'storage',
       'alarms',
-      ...(mode === 'spike' || mode === 'e2e' ? ['scripting'] : []),
+      'scripting',
     ],
     // Reddit access is requested at connect time, never at install (least privilege).
     optional_host_permissions: ['https://www.reddit.com/*'],

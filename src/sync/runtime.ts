@@ -2,8 +2,9 @@ import { ConnectorError, type Connector, type Transport } from '@/connectors/typ
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice } from './engine';
-import { REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TRANSPORT } from './registry';
+import { REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
 import { upsertSyncState } from './store';
+import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
 
@@ -13,7 +14,8 @@ export const E2E_ORIGIN_KEY = 'e2e.redditOrigin';
 /** Storage key the non-production builds use to pick the transport (default `sw-fetch`). */
 export const E2E_TRANSPORT_KEY = 'e2e.transport';
 
-export type TransportKind = 'sw-fetch' | 'tab-fetch';
+/** 'sw-fetch+tab' is sw-fetch with one retry through an already-open Reddit tab. */
+export type TransportKind = 'sw-fetch' | 'tab-fetch' | 'sw-fetch+tab';
 
 /**
  * Production always talks to reddit.com, and so does the live-account spike build. Other modes
@@ -30,15 +32,19 @@ export async function resolveRedditOrigin(): Promise<string> {
  * stay on the fake server (service-worker fetch) whatever production is set to.
  */
 export async function resolveTransportKind(): Promise<TransportKind> {
-  if (import.meta.env.MODE === 'production') return REDDIT_TRANSPORT;
+  if (import.meta.env.MODE === 'production') {
+    return REDDIT_TRANSPORT === 'sw-fetch' && REDDIT_TAB_FALLBACK ? 'sw-fetch+tab' : REDDIT_TRANSPORT;
+  }
   const stored = (await browser.storage.local.get(E2E_TRANSPORT_KEY))[E2E_TRANSPORT_KEY];
-  return stored === 'tab-fetch' ? 'tab-fetch' : 'sw-fetch';
+  return stored === 'tab-fetch' || stored === 'sw-fetch+tab' ? stored : 'sw-fetch';
 }
 
 /** The one place a Reddit transport is built, for connect, every sync run and the probe. */
 export function createRedditTransport(kind: TransportKind, origin: string): Transport {
   const allow = { origin, paths: REDDIT_PATHS };
-  return kind === 'tab-fetch' ? createTabTransport(allow) : createFetchTransport(allow);
+  if (kind === 'tab-fetch') return createTabTransport(allow);
+  if (kind === 'sw-fetch+tab') return createFallbackTransport(createFetchTransport(allow), createTabTransport(allow));
+  return createFetchTransport(allow);
 }
 
 async function buildConnector(platform: Platform): Promise<{ connector: Connector; origin: string }> {
