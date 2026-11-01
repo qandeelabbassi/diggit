@@ -60,7 +60,7 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 13/14 plans executed (02-14 gap closure pending)
+**Plans**: 14/14 plans executed (02-14 gap closure pending)
 
 Plans:
 **Wave 1**
@@ -97,7 +97,7 @@ Plans:
 - [x] 02-13-PLAN.md — Kitchen sink + baselines, required 1,000-item perf, phase gate + live UAT (wave 10)
 
 **Gap closure**
-- [ ] 02-14-PLAN.md — G-02-10: disconnect dialog max-w-lg + wrapping footer in the wrapper, geometry regression test, destructive-state baselines
+- [x] 02-14-PLAN.md — G-02-10: disconnect dialog max-w-lg + wrapping footer in the wrapper, geometry regression test, destructive-state baselines
 
 **UI hint**: yes
 
@@ -200,7 +200,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
-| 2. Reddit Sync End to End | 13/13 | In Progress | - |
+| 2. Reddit Sync End to End | 14/14 | In Progress | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |

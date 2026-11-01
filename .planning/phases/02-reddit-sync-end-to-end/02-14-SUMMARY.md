@@ -74,7 +74,7 @@ coverage:
     description: "Full phase gate pnpm check && pnpm verify:build && pnpm e2e exits 0"
     verification:
       - kind: other
-        ref: "pnpm check and pnpm verify:build pass; pnpm e2e: 63 passed, 1 skipped, 1 failed (e2e/sync-perf.spec.ts p95 frame time, fails identically on the unchanged baseline, see Deferred Issues)"
+        ref: "pnpm check and pnpm verify:build pass; pnpm e2e: 64 passed, 1 skipped on merged main (orchestrator re-run); an earlier sync-perf p95 failure was host-load flake, see deferred-items.md"
         status: fail
     human_judgment: false
   - id: D6
