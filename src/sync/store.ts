@@ -93,6 +93,20 @@ export async function mergeItems(
   await db.items.bulkPut(rows);
 }
 
+/** Room above the stored maximum for one incremental job: up to 1000 pages of 100 new saves. */
+const INCREMENTAL_SPAN = 100_000;
+
+async function maxSavedOrder(platform: Platform): Promise<number> {
+  let max = 0;
+  await db.items
+    .where('[platform+isDemo]')
+    .equals([platform, 0])
+    .each((item) => {
+      if ((item.savedOrder ?? 0) > max) max = item.savedOrder ?? 0;
+    });
+  return max;
+}
+
 /** What the engine decided when a page ends the job: when it ended and how a backfill ended. */
 export interface FinishJob {
   at: number;
@@ -160,14 +174,21 @@ export async function commitPage(
   renew?: { holder: string; expiresAt: number },
   finish?: FinishJob,
 ): Promise<SyncJob> {
-  const advanced: SyncJob = {
+  let advanced: SyncJob = {
     ...job,
     cursor: page.next,
     pageIndex: job.pageIndex + 1,
     itemsSeen: job.itemsSeen + page.items.length,
   };
   await db.transaction('rw', db.items, db.syncState, db.meta, async () => {
-    await mergeItems(page.items, { now: Date.now(), orderBase: 0 - job.pageIndex * 100 });
+    // Incremental walks put new saves above everything stored; backfill keeps its listing-order slots.
+    let slot = 0;
+    if (job.mode === 'incremental') {
+      const base = job.orderBase ?? (await maxSavedOrder(platform)) + INCREMENTAL_SPAN;
+      advanced = { ...advanced, orderBase: base };
+      slot = base;
+    }
+    await mergeItems(page.items, { now: Date.now(), orderBase: slot - job.pageIndex * 100 });
     seam?.afterMerge?.();
     const existing = await db.syncState.get(platform);
     // The lease is renewed in the same transaction, and only while this holder still owns it.

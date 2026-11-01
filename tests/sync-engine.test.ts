@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ConnectorError, type Connector, type NormalizedItem, type Page } from '@/connectors/types';
-import { db } from '@/db/db';
+import { db, type Item } from '@/db/db';
 import { runSlice, type SliceDeps } from '@/sync/engine';
 import { getSyncState, isAutoRetryStopped, upsertSyncState } from '@/sync/store';
 
@@ -374,5 +374,290 @@ describe('403 escalation, unknown stop and rate hints (SYNC-05)', () => {
     const result = await runSlice(deps(hinted({ remaining: 50, resetSec: 30 }, requests)));
     expect(result.status).toBe('done');
     expect(requests).toEqual([null, '100', '200']);
+  });
+});
+
+/** A listing of the given item numbers, `size` per page; the cursor is the index of the next page. */
+function listOf(
+  numbers: number[],
+  requests: Array<string | null> = [],
+  { size = PAGE, make = item }: { size?: number; make?: (n: number) => NormalizedItem } = {},
+): Connector {
+  return {
+    platform: 'reddit',
+    account: async () => ({ name: 'tester' }),
+    getPage: async (cursor): Promise<Page> => {
+      requests.push(cursor);
+      const start = cursor === null ? 0 : Number(cursor);
+      const end = Math.min(start + size, numbers.length);
+      const items = numbers.slice(start, end).map(make);
+      return { items, next: end < numbers.length ? String(end) : null, childCount: items.length, skipped: 0 };
+    },
+  };
+}
+
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
+const big = { budgetMs: 10 * HOUR };
+
+/** Finishes the first import of numbers 0..count-1, then leaves the platform idle. */
+async function importAll(count = TOTAL): Promise<void> {
+  expect((await runSlice(deps(listOf(range(0, count)), big))).status).toBe('done');
+}
+
+async function seedRealItem(n: number, over: Partial<Item> = {}): Promise<void> {
+  await db.items.put({
+    id: `reddit:t3_${n}`,
+    platform: 'reddit',
+    author: 'a',
+    text: `old ${n}`,
+    url: `https://example.invalid/${n}`,
+    dateKind: 'saved',
+    sortDate: 1,
+    isDemo: 0,
+    lastSeenAt: 0,
+    stillListed: true,
+    savedOrder: -5000 - n,
+    ...over,
+  });
+}
+
+describe('incremental mode (SYNC-01)', () => {
+  it('stops after the first page whose items are all already known', async () => {
+    await importAll();
+    const requests: Array<string | null> = [];
+    const connector = listOf([...range(1000, 1005), ...range(0, 250)], requests);
+    const result = await runSlice(deps(connector, { ...big, startIfIdle: {} }));
+    expect(result.status).toBe('done');
+    expect(requests).toEqual([null, '100']);
+    expect(await realIds()).toHaveLength(255);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.lastFullImport?.outcome).toBe('reachedEnd');
+  });
+
+  it('with nothing new it reads one page and changes nothing', async () => {
+    await importAll();
+    const requests: Array<string | null> = [];
+    await runSlice(deps(listOf(range(0, TOTAL), requests), { ...big, startIfIdle: {} }));
+    expect(requests).toEqual([null]);
+    expect(await realIds()).toHaveLength(TOTAL);
+  });
+
+  it('forceBackfill re-walks the whole listing even after a full import', async () => {
+    await importAll();
+    const requests: Array<string | null> = [];
+    await runSlice(deps(listOf(range(0, TOTAL), requests), { ...big, startIfIdle: { forceBackfill: true } }));
+    expect(requests).toEqual([null, '100', '200']);
+  });
+
+  it('an idle platform without startIfIdle ends done without a request', async () => {
+    await importAll();
+    const requests: Array<string | null> = [];
+    expect((await runSlice(deps(listOf(range(0, TOTAL), requests)))).status).toBe('done');
+    expect(requests).toEqual([]);
+  });
+
+  it('a platform that is not connected never starts a job', async () => {
+    await upsertSyncState('reddit', { connected: false, job: undefined });
+    const requests: Array<string | null> = [];
+    await runSlice(deps(listOf(range(0, 10), requests), { startIfIdle: {} }));
+    expect(requests).toEqual([]);
+  });
+});
+
+describe('lastFullImport outcome (SYNC-06 boundary)', () => {
+  const outcomeOf = async (count: number, size: number) => {
+    await runSlice(deps(listOf(range(0, count), [], { size }), big));
+    return (await getSyncState('reddit'))?.lastFullImport?.outcome;
+  };
+
+  it('10 pages reaching the end is hitCap', async () => {
+    expect(await outcomeOf(1000, 100)).toBe('hitCap');
+  });
+
+  it('900 items reaching the end is hitCap', async () => {
+    expect(await outcomeOf(900, 300)).toBe('hitCap');
+  });
+
+  it('899 items in 9 pages is reachedEnd', async () => {
+    expect(await outcomeOf(899, 100)).toBe('reachedEnd');
+  });
+
+  it('an incremental walk never rewrites lastFullImport', async () => {
+    await importAll();
+    const before = (await getSyncState('reddit'))!.lastFullImport;
+    await runSlice(deps(listOf(range(0, TOTAL)), { ...big, startIfIdle: {} }));
+    expect((await getSyncState('reddit'))!.lastFullImport).toEqual(before);
+  });
+});
+
+describe('accumulate, never mirror (SYNC-06)', () => {
+  it('a complete walk marks absent real items stillListed false, leaves demo items alone, deletes nothing', async () => {
+    await seedRealItem(9001);
+    await seedRealItem(9002);
+    await db.items.put({
+      id: 'reddit:demo-1',
+      platform: 'reddit',
+      author: 'd',
+      text: 'demo',
+      url: 'https://example.invalid/d',
+      dateKind: 'saved',
+      sortDate: 1,
+      isDemo: 1,
+    });
+    await db.items.put({
+      id: 'x:t1',
+      platform: 'x',
+      author: 'x',
+      text: 'other platform',
+      url: 'https://example.invalid/x',
+      dateKind: 'saved',
+      sortDate: 1,
+      isDemo: 0,
+      lastSeenAt: 0,
+      stillListed: true,
+    });
+    await runSlice(deps(listOf(range(0, TOTAL)), big));
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(false);
+    expect((await db.items.get('reddit:t3_9002'))?.stillListed).toBe(false);
+    expect((await db.items.get('reddit:t3_0'))?.stillListed).toBe(true);
+    expect((await db.items.get('reddit:demo-1'))?.stillListed).toBeUndefined();
+    expect((await db.items.get('x:t1'))?.stillListed).toBe(true);
+    expect(await db.items.count()).toBe(TOTAL + 4);
+  });
+
+  it('a budget-ended or failed walk marks none', async () => {
+    await seedRealItem(9001);
+    const c = clock();
+    const first = await runSlice(deps(listOf(range(0, TOTAL)), { now: c.now, sleep: c.sleep, budgetMs: 1 }));
+    expect(first.status).toBe('more');
+    await runSlice(deps(listOf(range(0, TOTAL)), { failpoint: throwAt('afterFetch', 1) }));
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+  });
+
+  it('an incremental walk marks none', async () => {
+    await importAll();
+    await seedRealItem(9001);
+    await runSlice(deps(listOf(range(0, TOTAL)), { ...big, startIfIdle: {} }));
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+  });
+
+  it('an item that reappears gets stillListed true again', async () => {
+    await seedRealItem(5, { stillListed: false, lastSeenAt: 0 });
+    await runSlice(deps(listOf(range(0, 10)), big));
+    expect((await db.items.get('reddit:t3_5'))?.stillListed).toBe(true);
+  });
+
+  it('an incoming empty text never overwrites stored text', async () => {
+    await seedRealItem(3, { text: 'kept body' });
+    await runSlice(deps(listOf(range(0, 10), [], { make: (n) => ({ ...item(n), text: '' }) }), big));
+    expect((await db.items.get('reddit:t3_3'))?.text).toBe('kept body');
+  });
+
+  it('an item on two adjacent pages is stored once', async () => {
+    const overlapping: Connector = {
+      platform: 'reddit',
+      account: async () => ({ name: 'tester' }),
+      getPage: async (cursor): Promise<Page> => {
+        const first = cursor === null;
+        const items = (first ? range(0, 5) : range(4, 9)).map(item);
+        return { items, next: first ? 'two' : null, childCount: items.length, skipped: 0 };
+      },
+    };
+    await runSlice(deps(overlapping, big));
+    expect(await realIds()).toHaveLength(9);
+  });
+
+  it('backfill savedOrder is never recomputed for known items', async () => {
+    await runSlice(deps(listOf(range(0, TOTAL)), big));
+    const before = new Map((await db.items.toArray()).map((row) => [row.id, row.savedOrder]));
+    const again = listOf([...range(500, 510), ...range(0, TOTAL)]);
+    await runSlice(deps(again, { ...big, startIfIdle: { forceBackfill: true } }));
+    for (const [id, order] of before) expect((await db.items.get(id))?.savedOrder, id).toBe(order);
+  });
+
+  it('incremental new items get a savedOrder above the current max, newest highest', async () => {
+    await importAll();
+    const max = Math.max(...(await db.items.toArray()).map((row) => row.savedOrder ?? 0));
+    const connector = listOf([...range(1000, 1005), ...range(0, TOTAL)]);
+    await runSlice(deps(connector, { ...big, startIfIdle: {} }));
+    const fresh = await Promise.all(range(1000, 1005).map((n) => db.items.get(`reddit:t3_${n}`)));
+    const orders = fresh.map((row) => row!.savedOrder!);
+    for (const order of orders) expect(order).toBeGreaterThan(max);
+    expect([...orders].sort((a, b) => b - a)).toEqual(orders);
+    expect(new Set(orders).size).toBe(orders.length);
+  });
+});
+
+describe('stale cursor and empty listings (CONN-06)', () => {
+  it('an empty page at pageIndex > 0 restarts the walk from the top once', async () => {
+    const requests: Array<string | null> = [];
+    let stale = true;
+    const base = listOf(range(0, TOTAL), requests);
+    const connector: Connector = {
+      ...base,
+      getPage: async (cursor, signal) => {
+        if (cursor === '100' && stale) {
+          stale = false;
+          requests.push(cursor);
+          return { items: [], next: null, childCount: 0, skipped: 0 };
+        }
+        return base.getPage(cursor, signal);
+      },
+    };
+    await runSlice(deps(connector, big));
+    expect(requests).toEqual([null, '100', null, '100', '200']);
+    expect(await realIds()).toHaveLength(TOTAL);
+    expect((await getSyncState('reddit'))?.job).toBeUndefined();
+  });
+
+  it('a second empty page after the restart ends the walk and marks nothing unlisted', async () => {
+    await seedRealItem(9001);
+    const requests: Array<string | null> = [];
+    const base = listOf(range(0, TOTAL), requests);
+    const connector: Connector = {
+      ...base,
+      getPage: async (cursor, signal) => {
+        if (cursor === '100') {
+          requests.push(cursor);
+          return { items: [], next: null, childCount: 0, skipped: 0 };
+        }
+        return base.getPage(cursor, signal);
+      },
+    };
+    expect((await runSlice(deps(connector, big))).status).toBe('done');
+    expect(requests).toEqual([null, '100', null, '100']);
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+    expect((await getSyncState('reddit'))?.job).toBeUndefined();
+  });
+
+  it('an empty first page while items are stored finishes without touching stillListed', async () => {
+    await seedRealItem(9001);
+    const requests: Array<string | null> = [];
+    expect((await runSlice(deps(listOf([], requests), big))).status).toBe('done');
+    expect(requests).toEqual([null]);
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+    expect(await realIds()).toHaveLength(1);
+  });
+
+  it('an account with zero saves completes reachedEnd with no items', async () => {
+    expect((await runSlice(deps(listOf([]), big))).status).toBe('done');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.lastFullImport?.outcome).toBe('reachedEnd');
+    expect(row.job).toBeUndefined();
+    expect(await realIds()).toHaveLength(0);
+  });
+});
+
+describe('account switch (CONTEXT: accumulate)', () => {
+  it('a changed account name updates accountName and keeps every earlier item', async () => {
+    await upsertSyncState('reddit', { accountName: 'old_account' });
+    await runSlice(deps(listOf(range(0, TOTAL)), big));
+    expect((await getSyncState('reddit'))?.accountName).toBe('tester');
+
+    const other: Connector = { ...listOf(range(1000, 1010)), account: async () => ({ name: 'second_account' }) };
+    await runSlice(deps(other, { ...big, startIfIdle: { forceBackfill: true } }));
+    expect((await getSyncState('reddit'))?.accountName).toBe('second_account');
+    expect(await realIds()).toHaveLength(TOTAL + 10);
   });
 });

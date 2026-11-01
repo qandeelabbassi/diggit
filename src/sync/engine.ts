@@ -55,6 +55,9 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_RATE_PAUSE_MS = 10 * 60_000;
 /** Fewer remaining requests than this and the platform is left alone until its window resets. */
 const RATE_FLOOR = 2;
+/** A backfill that reaches the end after this many pages or items probably hit the platform's cap. */
+const CAP_PAGES = 10;
+const CAP_ITEMS = 900;
 
 /**
  * Walks the platform's listing from the stored cursor, one atomic commitPage per page, under a
@@ -67,6 +70,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
   const leaseMs = deps.leaseMs ?? 45_000;
   const pacing = deps.pacing ?? { minMs: 2000, maxMs: 5000 };
   const started = now();
+  let accountChecked = false;
 
   if (!(await acquireLease(platform, { holder, swId, now: now(), leaseMs }))) return { status: 'leased' };
   try {
@@ -88,19 +92,44 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       }
       await upsertSyncState(platform, { lastRequestAt: now() });
 
+      if (!accountChecked) {
+        // The connector caches the name, so this replaces the lookup its first getPage would make.
+        const account = await connector.account(AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]));
+        accountChecked = true;
+        if (account.name !== row.accountName) {
+          // A different Reddit account accumulates into the same library; its listing starts fresh,
+          // so a cursor from the previous account is dropped.
+          const switched = row.accountName !== undefined && job.cursor !== null;
+          await upsertSyncState(platform, {
+            accountName: account.name,
+            ...(switched ? { job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0 } } : {}),
+          });
+          if (switched) continue;
+        }
+      }
+
       const page = await connector.getPage(
         job.cursor,
         AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       );
       deps.failpoint?.('afterFetch');
+      // An empty page past the start means the cursor went stale (the platform ignores it). Restart
+      // from the top once; a second time it is an end that proves nothing.
+      const emptyPastStart = page.items.length === 0 && job.pageIndex > 0;
+      if (emptyPastStart && !job.restarted) {
+        await upsertSyncState(platform, { job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0, restarted: true } });
+        continue;
+      }
       // An incremental walk ends on the first page it already knows entirely, or at the listing end.
-      const ends = page.next === null || (job.mode === 'incremental' && (await allKnown(page.items)));
+      const ends =
+        page.next === null || emptyPastStart || (job.mode === 'incremental' && (await allKnown(page.items)));
+      const walked = job.itemsSeen + page.items.length;
       const finish: FinishJob | undefined = ends
         ? {
             at: now(),
-            outcome: 'reachedEnd',
+            outcome: page.next === null && (job.pageIndex + 1 >= CAP_PAGES || walked >= CAP_ITEMS) ? 'hitCap' : 'reachedEnd',
             // Only a complete backfill that saw something may conclude that absent items fell off.
-            markUnlisted: job.mode === 'backfill' && page.next === null && job.itemsSeen + page.items.length > 0,
+            markUnlisted: job.mode === 'backfill' && page.next === null && !emptyPastStart && walked > 0,
           }
         : undefined;
       await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, finish);
