@@ -22,6 +22,7 @@ function makeGate(): Gate {
 let seedGate: Gate | null = null;
 let failNext = false;
 let failSearchOn = false;
+let denyPermissionOn = false;
 let firstReadReleased = !(enabled && typeof location !== 'undefined' && new URLSearchParams(location.search).get('e2e') === 'hold-first-read');
 const listeners = new Set<() => void>();
 
@@ -40,6 +41,17 @@ export function seedFailureProbe(): void {
 /** True after `failSearch`: the search transport rejects. */
 export function searchShouldFail(): boolean {
   return failSearchOn;
+}
+
+/**
+ * Outcome of the Connect handler's permission request in test builds: Playwright cannot click
+ * Chrome's native prompt, so e2e builds resolve it granted, or declined after `denyPermission`.
+ * `null` (always, in production) means: ask Chrome for real.
+ */
+export function permissionOverride(): boolean | null {
+  if (!enabled) return null;
+  if (denyPermissionOn) return false;
+  return import.meta.env.MODE === 'e2e' ? true : null;
 }
 
 /** True while `?e2e=hold-first-read` is set and `releaseFirstRead` has not been called. */
@@ -68,6 +80,9 @@ if (enabled) {
     },
     failSearch: () => {
       failSearchOn = true;
+    },
+    denyPermission: () => {
+      denyPermissionOn = true;
     },
     releaseFirstRead: () => {
       firstReadReleased = true;
