@@ -29,6 +29,8 @@ export interface PlatformRowProps {
   onSyncNow(): void;
   onLogin(): void;
   onCheckUpdates(): void;
+  /** Opens the disconnect dialog; nothing changes until its confirm button. */
+  onDisconnect(): void;
 }
 
 /**
@@ -48,6 +50,7 @@ export function PlatformRow({
   onSyncNow,
   onLogin,
   onCheckUpdates,
+  onDisconnect,
 }: PlatformRowProps) {
   if (!info.available) {
     return (
@@ -106,8 +109,11 @@ export function PlatformRow({
           </Button>
         );
       case 'disconnect':
-        // Disconnecting belongs to the disconnect-dialog plan; no button until it exists.
-        return null;
+        return (
+          <Button key={action} variant="ghost" disabled={loading} onClick={onDisconnect}>
+            Disconnect Reddit
+          </Button>
+        );
     }
   }
 

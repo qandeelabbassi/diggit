@@ -348,6 +348,51 @@ export function isAutoRetryStopped(row: SyncStateRow, version: string): boolean 
   return row.error?.kind === 'unknown' && (row.consecutiveUnknown ?? 0) >= UNKNOWN_STOP_AT;
 }
 
+/** Everything a running or failed sync leaves in the row; disconnecting clears all of it. */
+const IDLE_MARKERS = {
+  job: undefined,
+  lease: undefined,
+  backoff: undefined,
+  error: undefined,
+  consecutive403: undefined,
+  consecutive403UserRuns: undefined,
+  consecutiveUnknown: undefined,
+  failedVersion: undefined,
+  lastRequestAt: undefined,
+} satisfies Partial<SyncStateRow>;
+
+/**
+ * Disconnects a platform in ONE rw transaction: the row becomes not connected with no job, lease,
+ * back-off or error. With `deleteData` it also deletes the platform's REAL items (`[platform, 0]`,
+ * demo rows are never touched), forgets the import history and bumps meta.seq so the search index
+ * drops them. Safe to repeat: a second delete removes 0 rows. Returns how many items were deleted.
+ */
+export async function disconnectPlatform(
+  platform: Platform,
+  options: { deleteData: boolean },
+): Promise<{ deleted: number }> {
+  return db.transaction('rw', db.items, db.syncState, db.meta, async () => {
+    const existing = await db.syncState.get(platform);
+    let deleted = 0;
+    if (options.deleteData) {
+      deleted = await db.items.where('[platform+isDemo]').equals([platform, 0]).delete();
+      await bumpSeq();
+    }
+    await db.syncState.put({
+      firstImportDone: false,
+      skipped: 0,
+      ...existing,
+      platform,
+      connected: false,
+      accountName: undefined,
+      ...IDLE_MARKERS,
+      // With the items gone the import history no longer describes the library.
+      ...(options.deleteData ? { firstImportDone: false, lastSyncedAt: undefined, lastFullImport: undefined } : {}),
+    });
+    return { deleted };
+  });
+}
+
 /** Sets a pause without counting a failure (a rate-limit header, not an error). */
 export async function pauseUntil(platform: Platform, until: number): Promise<void> {
   await db.transaction('rw', db.syncState, async () => {

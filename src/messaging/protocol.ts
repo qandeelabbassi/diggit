@@ -8,6 +8,11 @@ export interface BackgroundProtocol {
   'sync.connect'(data: { platform: Platform }): { ok: boolean };
   /** Starts a sync for one platform or every eligible one; returns the platforms actually started. */
   'sync.run'(data: { platform: Platform | 'all' }): { started: Platform[] };
+  /**
+   * Disconnects a platform: stops its sync, clears its job and lease, gives back its site access and,
+   * with `deleteData`, deletes only its real (non-demo) items. Returns how many items were deleted.
+   */
+  'sync.disconnect'(data: { platform: Platform; deleteData: boolean }): { deleted: number };
 }
 
 export interface SearchResponse {
