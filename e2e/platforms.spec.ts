@@ -62,7 +62,7 @@ test('connect from the sheet', async ({ sw, context, reddit, snapshot }) => {
   await expect(row).toContainText('Syncing…');
   await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
   await expect(row).toContainText(`u/${FAKE_ACCOUNT}`);
-  await expect(row.getByRole('button', { name: 'Sync Reddit now' })).toBeEnabled();
+  await expect(row.getByRole('button', { name: 'Sync now for Reddit' })).toBeEnabled();
 });
 
 test('declined prompt keeps Connect Reddit and says nothing was connected', async ({ sw, context, reddit, snapshot }) => {
@@ -145,7 +145,7 @@ test('rate limited: Sync now is disabled and the row names the retry time', asyn
   await row.getByRole('button', { name: 'Connect Reddit' }).click();
 
   await expect(row).toContainText('Retrying at', { timeout: 30_000 });
-  await expect(row.getByRole('button', { name: 'Sync Reddit now' })).toBeDisabled();
+  await expect(row.getByRole('button', { name: 'Sync now for Reddit' })).toBeDisabled();
   // A rate limit heals on its own, so the header stays quiet.
   await expect(page.getByTestId('attention-icon')).toHaveCount(0);
 });
@@ -171,7 +171,7 @@ test('header: Syncing… during import, nothing after, finish toast exactly once
 
   // A later sync does not repeat the toast.
   await page.getByText('Reddit import finished. 250 items are searchable.').waitFor({ state: 'detached', timeout: 15_000 });
-  await row.getByRole('button', { name: 'Sync Reddit now' }).click();
+  await row.getByRole('button', { name: 'Sync now for Reddit' }).click();
   await expect(row).toContainText('Synced just now · 250 items');
   await expect(page.getByText('Reddit import finished.')).toHaveCount(0);
 });

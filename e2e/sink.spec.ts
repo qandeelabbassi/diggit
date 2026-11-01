@@ -7,6 +7,9 @@ type Scheme = 'light' | 'dark';
 /** Opens the kitchen sink with the theme set to System and the OS scheme emulated, motion reduced. */
 async function openSink(page: Page, extensionId: string, scheme: Scheme): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+  // Retry times ("Retrying at 12:30 PM") are local clock times: pin the zone so baselines hold anywhere.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
   await page.goto(`chrome-extension://${extensionId}/kitchen-sink.html`);
   await page.getByRole('heading', { level: 1, name: 'Kitchen sink' }).waitFor();
   // The toast raised on mount, the font and every thumbnail (the missing one has failed) have settled.
@@ -64,6 +67,171 @@ for (const scheme of ['light', 'dark'] as const) {
     await expectTheme(page, scheme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(520);
 
+    // Phase 2 narrow rules (UI-SPEC): `Platforms` is an icon button that keeps its name, `Syncing…` is
+    // hidden but still in the document for screen readers, nothing scrolls sideways.
+    const syncing = page.getByTestId('p2-header-syncing');
+    const label = syncing.getByRole('button', { name: 'Platforms' });
+    await expect(label).toBeVisible();
+    const labelText = await label.locator('span').last().boundingBox();
+    expect(labelText!.width).toBeLessThanOrEqual(1);
+    const indicator = syncing.getByRole('status');
+    await expect(indicator).toHaveText('Syncing…');
+    expect((await indicator.boundingBox())!.width).toBeLessThanOrEqual(1);
+
     await expect(page).toHaveScreenshot(`sink-narrow-${scheme}.png`, { fullPage: true, maxDiffPixelRatio: 0.001 });
+
+    // The open sheet leaves a gutter instead of covering the viewport, and the page does not scroll sideways.
+    await page.getByRole('button', { name: 'Open sheet' }).click();
+    const sheet = page.locator('[data-slot="sheet-content"]');
+    await expect(sheet).toBeVisible();
+    const box = (await sheet.boundingBox())!;
+    expect(box.width).toBeGreaterThan(300);
+    expect(box.width).toBeLessThan(520);
+    expect(box.x + box.width).toBeLessThanOrEqual(520);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(520);
+  });
+
+  test(`sink: ${scheme} phase 2 states render their contract`, async ({ context, extensionId }) => {
+    const page = await context.newPage();
+    await openSink(page, extensionId, scheme);
+
+    // Header indicator: idle shows nothing, syncing and attention name themselves.
+    await expect(page.getByTestId('p2-header-idle').getByRole('status')).toHaveText('');
+    await expect(page.getByTestId('p2-header-syncing').getByRole('status')).toHaveText('Syncing…');
+    await expect(page.getByTestId('p2-header-attention-one').getByRole('status')).toHaveText('Reddit needs attention');
+    await expect(page.getByTestId('p2-header-attention-many').getByRole('status')).toHaveText('2 platforms need attention');
+    await expect(page.getByTestId('p2-header-attention-one').getByTestId('attention-icon')).toBeVisible();
+
+    // One row per Copywriting state, with the exact sentence and the account line where it applies.
+    const states = page.getByTestId('p2-row-state');
+    await expect(states).toHaveCount(14);
+    const row = (label: string) => states.filter({ hasText: label }).first();
+    await expect(row('Not connected').getByText('Not connected', { exact: true }).last()).toBeVisible();
+    await expect(row('Not connected').getByRole('button', { name: 'Connect Reddit' })).toBeEnabled();
+    await expect(row('Connecting').getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+    await expect(row('Permission declined')).toContainText('Nothing was connected.');
+    await expect(row('Syncing, first import')).toContainText('Syncing… 240 items');
+    await expect(row('Syncing, first import')).toContainText('The first import can take a few minutes.');
+    await expect(row('Syncing, later sync')).not.toContainText('The first import can take a few minutes.');
+    await expect(row('Synced, hit the 1,000 cap')).toContainText('Reddit only lists your most recent 1,000 saves.');
+    await expect(row('Error: auth_required').getByRole('button', { name: 'Log in to Reddit' })).toBeVisible();
+    await expect(row('Error: rate_limited')).toContainText(/Retrying at \d{1,2}:\d{2}/);
+    await expect(row('Error: rate_limited').getByRole('button', { name: 'Sync now for Reddit' })).toBeDisabled();
+    await expect(row('Error: schema_changed').getByRole('button', { name: 'Check for updates' })).toBeVisible();
+    await expect(row('Error: network')).toContainText("Diggit couldn't reach Reddit.");
+    await expect(row('Error: platform_blocked').getByRole('button', { name: 'Sync now for Reddit' })).toBeDisabled();
+    await expect(row('Error: unknown').getByRole('button', { name: 'Try syncing again for Reddit' })).toHaveText('Try syncing again');
+    for (const name of ['Syncing, first import', 'Synced', 'Error: auth_required', 'Error: unknown']) {
+      await expect(row(name).getByText('u/diggit_tester')).toBeVisible();
+    }
+    for (const name of ['Not connected', 'Connecting', 'Permission declined']) {
+      await expect(row(name).getByText('u/diggit_tester')).toHaveCount(0);
+    }
+    // At most one filled (primary) button per row.
+    for (let i = 0; i < 14; i++) {
+      expect(await states.nth(i).locator('[data-slot="button"].bg-primary').count()).toBeLessThanOrEqual(1);
+    }
+    await expect(page.getByTestId('platform-x')).toContainText('Coming soon');
+    await expect(page.getByTestId('platform-youtube')).toContainText('Coming soon');
+    await expect(page.getByTestId('platform-linkedin')).toContainText('Coming soon');
+
+    // Reddit result rows: 128px, badge and date always visible, long meta truncates, no `undefined`.
+    const rows = page.getByRole('listbox', { name: 'Reddit rows' }).getByTestId('item-row');
+    await expect(rows).toHaveCount(5);
+    for (let i = 0; i < 5; i++) {
+      const result = rows.nth(i);
+      const rowBox = (await result.boundingBox())!;
+      expect(rowBox.height).toBe(128);
+      await expect(result.getByText('Reddit', { exact: true })).toBeVisible();
+      const date = result.getByText(/^Posted /);
+      await expect(date).toBeVisible();
+      const dateBox = (await date.boundingBox())!;
+      expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+      expect(await result.textContent()).not.toContain('undefined');
+    }
+    await expect(rows.nth(2)).toContainText('Comment on Thread about topic 5');
+    await expect(rows.nth(3)).toContainText('Comment on Thread about topic 9');
+    await expect(rows.nth(1)).not.toContainText('Comment on');
+    const longAuthor = rows.nth(4).getByText(/^u\/a_very_long/);
+    expect(await longAuthor.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+
+    // First run offers `Connect a platform`; the importing state is a disabled field, skeletons and its status.
+    await expect(page.getByRole('button', { name: 'Connect a platform' })).toBeVisible();
+    const importing = page.getByTestId('p2-importing');
+    const field = importing.getByRole('combobox', { name: 'Search saved items' });
+    await expect(field).toBeDisabled();
+    await expect(field).toHaveAttribute('placeholder', 'Importing from Reddit…');
+    await expect(importing.getByRole('status')).toHaveText('Importing your Reddit saves');
+    await expect(importing.locator('[data-row="skeleton"]')).toHaveCount(5);
+    await expect(page.getByText('40 saved items, newest first · Still importing from Reddit')).toBeVisible();
+  });
+
+  test(`sink: ${scheme} reduced motion with the sheet and dialog open`, async ({ context, extensionId }) => {
+    const page = await context.newPage();
+    await openSink(page, extensionId, scheme);
+    const animations = () => page.evaluate(() => document.getAnimations().length);
+    const settle = () =>
+      page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const axeViolations = async () =>
+      (await new AxeBuilder({ page }).analyze()).violations.map((v) => ({
+        id: v.id,
+        nodes: v.nodes.map((n) => n.target.join(' ')).slice(0, 4),
+      }));
+
+    // A syncing row and the syncing header (looping pickaxe) are on screen, and nothing moves.
+    await expect(page.getByTestId('p2-header-syncing').getByRole('status')).toHaveText('Syncing…');
+    await expect(page.getByText('Syncing… 240 items').first()).toBeVisible();
+    expect(await animations()).toBe(0);
+
+    // Sheet open.
+    await page.getByRole('button', { name: 'Open sheet' }).click();
+    const sheet = page.locator('[data-slot="sheet-content"]');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText('Syncing… 240 items')).toBeVisible();
+    await settle();
+    expect(await animations()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+
+    // Dialog open, in each variant.
+    const open = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+
+    await open('Open disconnect dialog');
+    await expect(dialog).toBeVisible();
+    await settle();
+    expect(await animations()).toBe(0);
+    await expect(dialog.getByRole('heading', { name: 'Disconnect Reddit?' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Keep Reddit connected' })).toBeFocused();
+    const box = dialog.getByRole('checkbox', { name: "Also delete Reddit's 412 items from Diggit" });
+    await expect(box).not.toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Disconnect Reddit', exact: true })).toBeVisible();
+    await expect(dialog).not.toContainText("This can't be undone.");
+    expect(await axeViolations()).toEqual([]);
+    await box.click();
+    await expect(dialog).toContainText("This can't be undone.");
+    await expect(dialog.getByRole('button', { name: 'Disconnect Reddit and delete items' })).toBeVisible();
+    await settle();
+    expect(await animations()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+    await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await open('Open disconnect dialog with no items');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Disconnect Reddit', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await open('Open disconnect dialog while syncing');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('The current sync will stop.');
+    await settle();
+    expect(await animations()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+    await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
+    await expect(dialog).toHaveCount(0);
   });
 }

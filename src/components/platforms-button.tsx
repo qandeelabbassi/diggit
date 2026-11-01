@@ -13,7 +13,7 @@ export function PlatformsButton({ onClick, attention }: PlatformsButtonProps) {
   const label = attention ? `Platforms. ${attention}` : 'Platforms';
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant="outline" size="sm" aria-label={label} onClick={onClick} />}>
+      <TooltipTrigger render={<Button variant="outline" aria-label={label} onClick={onClick} />}>
         {attention ? (
           <TriangleAlert aria-hidden="true" className="text-destructive" data-testid="attention-icon" />
         ) : (
