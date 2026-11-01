@@ -60,7 +60,14 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: TBD
+**Plans**: 5 plans
+
+Plans:
+- [ ] 02-01-PLAN.md — zod legitimacy gate + tracer: fake-Reddit saves → connector → GET-only transport → atomic Dexie v2 commit → searchable
+- [ ] 02-02-PLAN.md — Live-account transport spike (sw-fetch vs tab-fetch), sanitised fixtures, 02-SPIKE.md decision
+- [ ] 02-03-PLAN.md — Engine hardening: resume after SW kill, lease, pacing, back-off, error taxonomy, incremental, accumulate-never-mirror, read-only lint
+- [ ] 02-04-PLAN.md — Platforms sheet: Connect (permission at click), status and error rows, Sync now / Sync all, header indicator
+- [ ] 02-05-PLAN.md — Disconnect + delete, Reddit result rows and importing states, kitchen sink, perf, phase gate + live UAT
 **UI hint**: yes
 
 ### Phase 3: Half-Memory Search
