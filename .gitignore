@@ -4,3 +4,6 @@ node_modules
 test-results
 playwright-report
 .DS_Store
+
+# Raw live Reddit recordings (personal data): never committed. Sanitise with scripts/sanitize-reddit-fixture.mjs.
+spike/raw/

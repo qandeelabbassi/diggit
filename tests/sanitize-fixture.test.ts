@@ -68,7 +68,16 @@ describe('sanitize', () => {
     }
     // Words of the titles and permalink slugs must not survive either, not just whole strings.
     const lowered = output.toLowerCase();
-    const words = identifying.flatMap((value) => value.split(/[^A-Za-z0-9]+/)).filter((word) => word.length >= 5);
+    // Field names ("after") and the kept [removed] / [deleted] markers legitimately contain words.
+    // The URL scheme, host and the "comments" path segment are structure, not identity.
+    const structural = ['https', 'reddit', 'comment', 'comments', 'example', 'invalid'];
+    const keyNames = [...shape(SAVED)]
+      .flatMap((entry) => entry.split(':')[0]!.split('.'))
+      .map((name) => name.replace('[]', '').toLowerCase());
+    const fieldNames = new Set([...structural, ...keyNames]);
+    const words = identifying
+      .flatMap((value) => value.split(/[^A-Za-z0-9]+/))
+      .filter((word) => word.length >= 5 && !'[removed][deleted]'.includes(word.toLowerCase()) && !fieldNames.has(word.toLowerCase()));
     for (const word of words) {
       expect(lowered.includes(word.toLowerCase()), `output still contains the word ${word}`).toBe(false);
     }
