@@ -60,7 +60,7 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 4/13 plans executed
+**Plans**: 5/13 plans executed
 
 Plans:
 **Wave 1**
@@ -74,7 +74,7 @@ Plans:
 - [x] 02-04-PLAN.md — UI foundations: status derivation with u/{accountName}, syncedAgo, shadcn sheet/dialog/checkbox/item + lint override (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 02-05-PLAN.md — Live-transport spike tooling (probe, tab-fetch, sanitiser, spike build) + live spike in the user's Chrome (wave 4)
+- [x] 02-05-PLAN.md — Live-transport spike tooling (probe, tab-fetch, sanitiser, spike build) + live spike in the user's Chrome (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 02-06-PLAN.md — Apply spike outcome: sanitised fixtures, schema/classify, 02-SPIKE.md decision, REDDIT_TRANSPORT (wave 5)
@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
-| 2. Reddit Sync End to End | 4/13 | In Progress | - |
+| 2. Reddit Sync End to End | 5/13 | In Progress | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |
