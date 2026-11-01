@@ -108,6 +108,10 @@ export interface FakeReddit {
   rateLimit(seconds: number, afterSaved?: number): void;
   schemaChange(afterSaved?: number): void;
   restore(): void;
+  /** Removes these fullnames from the saved list (the user unsaved them on Reddit). */
+  drop(names: string[]): void;
+  /** Prepends `n` new saves, newest first, each with a unique word in its body. Returns their names. */
+  add(n: number): string[];
   /** Throws on any non-GET request, any path off the two allowed ones, or a changed saved list. */
   assertReadOnly(snapshot: SavedChild[]): void;
   close(): Promise<void>;
@@ -115,6 +119,7 @@ export interface FakeReddit {
 
 export async function startFakeReddit({ count = 250 }: { count?: number } = {}): Promise<FakeReddit> {
   const { children, words } = buildSaved(count);
+  let added = 0;
   const log: LoggedRequest[] = [];
   type Fault = { kind: 'logout' } | { kind: 'rateLimit'; seconds: number } | { kind: 'schemaChange' };
   let fault: { fault: Fault; afterSaved: number } | null = null;
@@ -228,6 +233,40 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
     },
     restore: () => {
       fault = null;
+    },
+    drop: (names) => {
+      const gone = new Set(names);
+      for (let i = children.length - 1; i >= 0; i--) {
+        if (gone.has(children[i]!.data.name as string)) children.splice(i, 1);
+      }
+    },
+    add: (n) => {
+      const names: string[] = [];
+      const fresh: SavedChild[] = [];
+      for (let i = 0; i < n; i++) {
+        added += 1;
+        const id = `n${added.toString(36).padStart(4, '0')}`;
+        const name = `t1_${id}`;
+        const word = `fresh${'abcdefghij'[added % 10]}${'qrstuvwxyz'[(added * 3) % 10]}${id}`;
+        words.set(name, word);
+        names.push(name);
+        fresh.push({
+          kind: 't1',
+          data: {
+            name,
+            body: `Brand new saved comment ${added} mentioning ${word} just now.`,
+            link_title: `Fresh thread ${added}`,
+            subreddit: 'subnew',
+            author: 'newcommenter',
+            created_utc: 1_700_100_000 + added,
+            permalink: `/r/subnew/comments/${id}/thread/${id}x/`,
+            over_18: false,
+          },
+        });
+      }
+      // Newest first: the last one added sits at the very top.
+      children.unshift(...fresh.reverse());
+      return names;
     },
     uniqueWords: () => new Map(words),
     assertReadOnly(snapshot) {

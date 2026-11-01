@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { NormalizedItem, Page } from '@/connectors/types';
-import { db } from '@/db/db';
+import { db, type Item } from '@/db/db';
 import { getSeq } from '@/db/items';
-import { acquireLease, commitPage, getSyncState, releaseLease, upsertSyncState, type SyncJob } from '@/sync/store';
+import {
+  acquireLease,
+  commitPage,
+  getSyncState,
+  markUnlisted,
+  releaseLease,
+  startJob,
+  upsertSyncState,
+  type SyncJob,
+} from '@/sync/store';
 
 function makeItem(n: number, text = `saved text ${n}`): NormalizedItem {
   return {
@@ -147,5 +156,107 @@ describe('lease', () => {
     expect((await getSyncState('reddit'))?.lease?.expiresAt).toBe(99_000);
     await commitPage('reddit', makePage(), job, undefined, { holder: 'zzz', expiresAt: 5 });
     expect((await getSyncState('reddit'))?.lease?.expiresAt).toBe(99_000);
+  });
+});
+
+describe('markUnlisted and the finishing commit (SYNC-06)', () => {
+  const seed = async (id: string, over: Partial<Item> = {}) =>
+    db.items.put({
+      id,
+      platform: 'reddit',
+      author: 'a',
+      text: 't',
+      url: 'https://example.invalid',
+      dateKind: 'saved',
+      sortDate: 1,
+      isDemo: 0,
+      lastSeenAt: 10,
+      stillListed: true,
+      ...over,
+    });
+
+  it('marks real items of the platform last seen before startedAt, and nothing else', async () => {
+    await seed('reddit:old', { lastSeenAt: 10 });
+    await seed('reddit:fresh', { lastSeenAt: 500 });
+    await seed('reddit:demo-1', { isDemo: 1, lastSeenAt: 10 });
+    await seed('x:old', { platform: 'x', lastSeenAt: 10 });
+    const changed = await db.transaction('rw', db.items, () => markUnlisted('reddit', 100));
+    expect(changed).toBe(1);
+    expect((await db.items.get('reddit:old'))?.stillListed).toBe(false);
+    expect((await db.items.get('reddit:fresh'))?.stillListed).toBe(true);
+    expect((await db.items.get('reddit:demo-1'))?.stillListed).toBe(true);
+    expect((await db.items.get('x:old'))?.stillListed).toBe(true);
+    expect(await db.items.count()).toBe(4);
+  });
+
+  it('a finishing commit unlists, closes the job and records the import in one transaction', async () => {
+    await seed('reddit:old', { lastSeenAt: 0 });
+    const last: Page = { ...makePage(), next: null };
+    await upsertSyncState('reddit', { connected: true, job });
+    await commitPage('reddit', last, job, undefined, undefined, { at: 777, outcome: 'hitCap', markUnlisted: true });
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastSyncedAt).toBe(777);
+    expect(row.lastFullImport).toEqual({ at: 777, outcome: 'hitCap' });
+    expect((await db.items.get('reddit:old'))?.stillListed).toBe(false);
+  });
+
+  it('a finishing commit that fails mid-transaction leaves job, items and stillListed untouched', async () => {
+    await seed('reddit:old', { lastSeenAt: 0 });
+    await upsertSyncState('reddit', { connected: true, job });
+    await expect(
+      commitPage(
+        'reddit',
+        { ...makePage(), next: null },
+        job,
+        {
+          afterMerge: () => {
+            throw new Error('boom');
+          },
+        },
+        undefined,
+        { at: 1, outcome: 'reachedEnd', markUnlisted: true },
+      ),
+    ).rejects.toThrow('boom');
+    expect((await db.items.get('reddit:old'))?.stillListed).toBe(true);
+    expect((await getSyncState('reddit'))?.job).toEqual(job);
+    expect(await db.items.count()).toBe(1);
+  });
+
+  it('an incremental finish does not touch firstImportDone or lastFullImport', async () => {
+    await upsertSyncState('reddit', {
+      connected: true,
+      firstImportDone: true,
+      lastFullImport: { at: 5, outcome: 'reachedEnd' },
+      job: { ...job, mode: 'incremental' },
+    });
+    await commitPage('reddit', makePage(), { ...job, mode: 'incremental' }, undefined, undefined, {
+      at: 900,
+      outcome: 'reachedEnd',
+      markUnlisted: false,
+    });
+    const row = (await getSyncState('reddit'))!;
+    expect(row.lastFullImport).toEqual({ at: 5, outcome: 'reachedEnd' });
+    expect(row.lastSyncedAt).toBe(900);
+    expect(row.job).toBeUndefined();
+  });
+});
+
+describe('startJob', () => {
+  it('opens a backfill until a full import exists, then incremental; forceBackfill overrides', async () => {
+    await upsertSyncState('reddit', { connected: true });
+    expect((await startJob('reddit', { now: 5 }))?.mode).toBe('backfill');
+    await upsertSyncState('reddit', { job: undefined, lastFullImport: { at: 1, outcome: 'reachedEnd' } });
+    expect((await startJob('reddit', { now: 6 }))?.mode).toBe('incremental');
+    await upsertSyncState('reddit', { job: undefined });
+    expect((await startJob('reddit', { now: 7, forceBackfill: true }))?.mode).toBe('backfill');
+  });
+
+  it('returns an existing job untouched and starts nothing for a platform that is not connected', async () => {
+    await upsertSyncState('reddit', { connected: true, job });
+    expect(await startJob('reddit', { now: 5 })).toEqual(job);
+    await upsertSyncState('reddit', { connected: false, job: undefined });
+    expect(await startJob('reddit', { now: 5 })).toBeUndefined();
   });
 });

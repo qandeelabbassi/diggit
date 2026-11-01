@@ -43,6 +43,10 @@ export interface SyncStateRow {
     pageIndex: number;
     itemsSeen: number;
     startedAt: number;
+    /** True once an empty page past the start sent the walk back to the top (it happens once). */
+    restarted?: boolean;
+    /** Incremental jobs only: savedOrder of the page-0 slot, fixed above the library's max at the first commit. */
+    orderBase?: number;
   };
   /** `swId` lets a lease from a dead service-worker instance be treated as stale. */
   lease?: { holder: string; swId: string; expiresAt: number };

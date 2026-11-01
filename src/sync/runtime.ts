@@ -24,6 +24,9 @@ export const SW_ID = crypto.randomUUID();
 export const SYNC_ALARM = 'diggit-sync';
 export const RESUME_ALARM = 'diggit-resume';
 
+/** Alarms and restarts start an incremental sync only when the last one is at least this old. */
+export const INCREMENTAL_MIN_AGE_MS = 25 * 60_000;
+
 /** 'sw-fetch+tab' is sw-fetch with one retry through an already-open Reddit tab. */
 export type TransportKind = 'sw-fetch' | 'tab-fetch' | 'sw-fetch+tab';
 
@@ -159,7 +162,7 @@ function hasLiveLease(row: Awaited<ReturnType<typeof getSyncState>>, at: number)
  */
 export async function runPlatform(
   platform: Platform,
-  opts: { budgetMs?: number; signal?: AbortSignal; userInitiated?: boolean } = {},
+  opts: { budgetMs?: number; signal?: AbortSignal; userInitiated?: boolean; forceBackfill?: boolean } = {},
 ): Promise<SliceResult> {
   const { connector } = await buildConnector(platform);
   const pacing = await resolvePacing();
@@ -175,6 +178,7 @@ export async function runPlatform(
     signal: opts.signal ?? new AbortController().signal,
     version: currentVersion(),
     userInitiated: opts.userInitiated ?? false,
+    startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
     ...(opts.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {}),
     ...(pacing ? { pacing } : {}),
     ...(failpoint ? { failpoint } : {}),
@@ -208,8 +212,8 @@ let resuming: Promise<void> | null = null;
 /**
  * Continues every connected platform that has an unfinished job, is not backing off and is not
  * already being worked on by this service worker instance. Single-flight, so the top-level call,
- * onStartup, onInstalled and alarms share one pass. Incremental syncs of finished platforms join
- * this loop in a later plan.
+ * onStartup, onInstalled and alarms share one pass. A connected platform whose full import is done
+ * and whose last sync is older than INCREMENTAL_MIN_AGE_MS gets an incremental sync (new saves only).
  */
 export function resumeIfNeeded(): Promise<void> {
   resuming ??= (async () => {
@@ -217,7 +221,9 @@ export function resumeIfNeeded(): Promise<void> {
       if (!info.available) continue;
       const row = await getSyncState(info.id);
       const at = Date.now();
-      if (!row?.connected || !row.job) continue;
+      if (!row?.connected) continue;
+      // Idle: only a finished import that has gone stale starts a new (incremental) job.
+      if (!row.job && !(row.lastFullImport && at - (row.lastSyncedAt ?? 0) >= INCREMENTAL_MIN_AGE_MS)) continue;
       if (row.backoff && row.backoff.until > at) continue;
       // The format changed under this extension version: wait for an update (a manual sync still tries).
       if (isAutoRetryStopped(row, currentVersion())) continue;

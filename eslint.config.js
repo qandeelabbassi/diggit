@@ -39,6 +39,12 @@ const appOnlyRules = [
   },
 ];
 
+const networkGlobals = (names) =>
+  names.map((name) => ({
+    name,
+    message: `${name} is not allowed here (SYNC-07). Network access goes through the Transport in src/sync/transport-*.ts.`,
+  }));
+
 export default defineConfig(
   {
     ignores: [
@@ -65,6 +71,42 @@ export default defineConfig(
       'better-tailwindcss/no-conflicting-classes': 'error',
       'better-tailwindcss/no-unknown-classes': 'error',
       'better-tailwindcss/no-restricted-classes': ['error', { restrict: [...colorRules, ...appOnlyRules] }],
+    },
+  },
+  {
+    // SYNC-07: nothing in src talks to a network except the two transports, which are GET-only by
+    // construction. A write path to a platform has to get past this rule, the transport tests and
+    // the fake server's request-log assertion.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/sync/transport-fetch.ts', 'src/sync/transport-tab.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...networkGlobals(['fetch', 'XMLHttpRequest'])],
+    },
+  },
+  {
+    // SYNC-07: a connector is a pure parser over an injected transport. It cannot reach the
+    // database, the sync engine, another connector, or any network or extension API directly.
+    files: ['src/connectors/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/db', '@/db/**', 'dexie', 'dexie/**', '@/sync', '@/sync/**'],
+              message: 'Connectors are read-only parsers: no database or sync imports. Use the injected Transport.',
+            },
+            {
+              group: ['@/connectors/**', '!@/connectors/types', '../**'],
+              message: 'A connector may import only @/connectors/types and its own files.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...networkGlobals(['fetch', 'XMLHttpRequest', 'WebSocket', 'browser', 'chrome']),
+      ],
     },
   },
   {

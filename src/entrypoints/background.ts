@@ -108,7 +108,7 @@ export default defineBackground(() => {
       failAt,
       alarm: (name: string) => browser.alarms.get(name),
       syncState: (platform: Platform) => getSyncState(platform),
-      runSync: (platform: Platform, opts?: { budgetMs?: number }) =>
+      runSync: (platform: Platform, opts?: { budgetMs?: number; forceBackfill?: boolean }) =>
         runPlatform(platform, opts).then((result) => result.status),
       connect: (platform: Platform) => connectPlatform(platform),
       itemCount: (platform: Platform) => realItems(platform).count(),
