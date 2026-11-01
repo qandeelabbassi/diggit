@@ -23,7 +23,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-02)
 
 **Core value:** A vague half-memory finds the right saved item in the top few results, instantly, no matter which platform it was saved on.
-**Current focus:** Phase 02 — Reddit Sync End to End
+**Current focus:** Phase 3 — Half-Memory Search
 
 ## Current Position
 
