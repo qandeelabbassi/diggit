@@ -60,7 +60,7 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 7/13 plans executed
+**Plans**: 8/13 plans executed
 
 Plans:
 **Wave 1**
@@ -83,7 +83,7 @@ Plans:
 - [x] 02-07-PLAN.md — Resume after Chrome close / extension restart (in-browser), lease, pacing, alarms, sync.run (wave 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 02-08-PLAN.md — Error taxonomy, persisted back-off, format-change safety (wave 7)
+- [x] 02-08-PLAN.md — Error taxonomy, persisted back-off, format-change safety (wave 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 02-09-PLAN.md — Incremental sync, accumulate-never-mirror, read-only lint (wave 8)
@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
-| 2. Reddit Sync End to End | 7/13 | In Progress | - |
+| 2. Reddit Sync End to End | 8/13 | In Progress | - |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |
