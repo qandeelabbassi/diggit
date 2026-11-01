@@ -3,18 +3,30 @@ phase: 02
 review: 02-REVIEW.md
 titles: json
 findings:
+  - id: WR-01
+    severity: warning
+    disposition: open
+    title: "Hover state of the solid destructive confirm drops below the 4.5:1 floor the change exists to meet"
+  - id: WR-02
+    severity: warning
+    disposition: open
+    title: "The one-row assertion at 640 px has only about 30 px of slack and contradicts the \"wrap\" fallback it also ships"
+  - id: WR-03
+    severity: warning
+    disposition: open
+    title: "Geometry test does not wait for animations to settle, unlike its sibling test"
   - id: IN-01
     severity: info
     disposition: open
-    title: "`account()` and the first `getPage()` are still sent back-to-back, so the pacing gap is not applied between them"
+    title: "Formatting typo `plural =new`"
   - id: IN-02
     severity: info
     disposition: open
-    title: "Store stamps `lastSeenAt` with `Date.now()` while jobs use the injected clock"
+    title: "Visual order differs between stacked and wrapped footer layouts"
   - id: IN-03
     severity: info
     disposition: open
-    title: "Silent error swallowing in the background entrypoint"
+    title: "Redundant viewport set and uncovered widths in the new test"
   - id: IN-04
     severity: info
     disposition: open
@@ -27,18 +39,6 @@ findings:
     severity: info
     disposition: open
     title: "`SyncStateRow.skipped` is persisted but never read, and an incremental walk overwrites the full-import count"
-  - id: WR-01
-    severity: warning
-    disposition: fixed
-    title: "`toErrorKind` classifies every `TypeError` as `network`"
-  - id: WR-02
-    severity: warning
-    disposition: fixed
-    title: "Two bookkeeping writes can still land on a disconnected row"
-  - id: WR-03
-    severity: warning
-    disposition: fixed
-    title: "No wake-up armed while a slice runs"
   - id: CR-01
     severity: critical
     disposition: fixed
@@ -59,24 +59,24 @@ findings:
     severity: warning
     disposition: fixed
     title: "Sheet \"Log in\" focus listener never removed"
-open: 6
+open: 9
 total: 14
-recorded: 2026-11-01T16:56:55.095Z
+recorded: 2026-11-01T18:16:07.327Z
 ---
 
 # Phase 02: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
+| WR-01 | warning | open | - |
+| WR-02 | warning | open | - |
+| WR-03 | warning | open | - |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
-| IN-04 | info | open | - |
-| IN-05 | info | open | - |
-| IN-06 | info | open | - |
-| WR-01 | warning | fixed | 02-REVIEW-FIX.md (not in the current review) |
-| WR-02 | warning | fixed | 02-REVIEW-FIX.md (not in the current review) |
-| WR-03 | warning | fixed | 02-REVIEW-FIX.md (not in the current review) |
+| IN-04 | info | open | - (not in the current review) |
+| IN-05 | info | open | - (not in the current review) |
+| IN-06 | info | open | - (not in the current review) |
 | CR-01 | critical | fixed | 02-REVIEW-FIX.iter2.md (not in the current review) |
 | WR-04 | warning | fixed | 02-REVIEW-FIX.iter2.md (not in the current review) |
 | WR-05 | warning | fixed | 02-REVIEW-FIX.iter2.md (not in the current review) |
