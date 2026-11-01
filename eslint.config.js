@@ -8,15 +8,19 @@ import tseslint from 'typescript-eslint';
 const PALETTE =
   '(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)';
 
+const paletteRule = {
+  pattern: `(^|:)(bg|text|border|ring|fill|stroke|from|via|to|outline|divide|decoration|shadow)-${PALETTE}-\\d{2,3}`,
+  message: 'Raw palette colour. Use a token.',
+};
+
+const blackWhiteRule = {
+  pattern: '(^|:)(bg-black|bg-white|text-black|text-white)(\\/\\d+)?$',
+  message: 'Raw black/white. Use a token.',
+};
+
 const colorRules = [
-  {
-    pattern: `(^|:)(bg|text|border|ring|fill|stroke|from|via|to|outline|divide|decoration|shadow)-${PALETTE}-\\d{2,3}`,
-    message: 'Raw palette colour. Use a token.',
-  },
-  {
-    pattern: '(^|:)(bg-black|bg-white|text-black|text-white)(\\/\\d+)?$',
-    message: 'Raw black/white. Use a token.',
-  },
+  paletteRule,
+  blackWhiteRule,
   {
     pattern: '(^|:)font-(thin|extralight|light|bold|extrabold|black)$',
     message: 'Only weights 400 and 600.',
@@ -75,6 +79,18 @@ export default defineConfig(
     files: ['src/components/ui/**/*.tsx'],
     rules: {
       'better-tailwindcss/no-restricted-classes': ['error', { restrict: colorRules }],
+    },
+  },
+  {
+    // CONTEXT UI Lint Decision (user, 2026-11-01): the generated sheet and alert-dialog carry
+    // `bg-black/10` on their scrims and are never hand-edited. Exempt exactly these two files from
+    // the black/white rule only; every other colour rule still applies, and app code keeps the lot.
+    files: ['src/components/ui/sheet.tsx', 'src/components/ui/alert-dialog.tsx'],
+    rules: {
+      'better-tailwindcss/no-restricted-classes': [
+        'error',
+        { restrict: colorRules.filter((rule) => rule !== blackWhiteRule) },
+      ],
     },
   },
   {

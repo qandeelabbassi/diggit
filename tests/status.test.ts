@@ -1,0 +1,375 @@
+import { describe, expect, it } from 'vitest';
+import type { SyncStateRow } from '@/db/db';
+import { ATTENTION_KINDS, deriveStatus, type StatusContext } from '@/sync/status';
+
+const NOW = new Date(2026, 10, 1, 12, 0, 0).getTime();
+const MIN = 60_000;
+
+const ctx = (over: Partial<StatusContext> = {}): StatusContext => ({
+  now: NOW,
+  count: 0,
+  connecting: false,
+  declined: false,
+  ...over,
+});
+
+function row(over: Partial<SyncStateRow> = {}): SyncStateRow {
+  return {
+    platform: 'reddit',
+    connected: true,
+    accountName: 'diggit_tester',
+    firstImportDone: true,
+    skipped: 0,
+    lastSyncedAt: NOW - 5 * MIN,
+    ...over,
+  };
+}
+
+const job = {
+  id: 'job-1',
+  mode: 'backfill' as const,
+  cursor: null,
+  pageIndex: 0,
+  itemsSeen: 0,
+  startedAt: NOW - MIN,
+};
+
+describe('deriveStatus: not connected', () => {
+  it('says Not connected with the permission note and a single primary Connect', () => {
+    const s = deriveStatus(undefined, ctx());
+    expect(s.kind).toBe('not_connected');
+    expect(s.sentence).toBe('Not connected');
+    expect(s.finePrint).toBe(
+      'Diggit will ask Chrome for access to reddit.com. It only reads your saved posts and comments, using the Reddit login you already have.',
+    );
+    expect(s.actions).toEqual(['connect']);
+    expect(s.primary).toBe('connect');
+    expect(s.connectLabel).toBe('Connect Reddit');
+    expect(s.connectDisabled).toBe(false);
+    expect(s.attention).toBe(false);
+    expect(s.syncing).toBe(false);
+  });
+
+  it('treats a disconnected row the same as no row, with no account', () => {
+    const s = deriveStatus(row({ connected: false }), ctx());
+    expect(s.sentence).toBe('Not connected');
+    expect(s.account).toBeUndefined();
+  });
+});
+
+describe('deriveStatus: connecting', () => {
+  it('waits for Chrome with a disabled Connecting… button', () => {
+    const s = deriveStatus(undefined, ctx({ connecting: true }));
+    expect(s.kind).toBe('connecting');
+    expect(s.sentence).toBe('Waiting for Chrome…');
+    expect(s.finePrint).toBeUndefined();
+    expect(s.connectLabel).toBe('Connecting…');
+    expect(s.connectDisabled).toBe(true);
+    expect(s.primary).toBeUndefined();
+    expect(s.account).toBeUndefined();
+  });
+
+  it('wins over a stale declined flag', () => {
+    expect(deriveStatus(undefined, ctx({ connecting: true, declined: true })).kind).toBe('connecting');
+  });
+});
+
+describe('deriveStatus: declined', () => {
+  it('explains nothing was connected and keeps a primary Connect', () => {
+    const s = deriveStatus(undefined, ctx({ declined: true }));
+    expect(s.kind).toBe('declined');
+    expect(s.sentence).toBe('Diggit needs access to reddit.com to read your saves. Nothing was connected.');
+    expect(s.finePrint).toBeUndefined();
+    expect(s.actions).toEqual(['connect']);
+    expect(s.primary).toBe('connect');
+    expect(s.attention).toBe(false);
+  });
+});
+
+describe('deriveStatus: syncing', () => {
+  const firstImport = 'The first import can take a few minutes. You can keep searching while it runs.';
+
+  it('shows plain Syncing… with the first-import note at 0 items', () => {
+    const s = deriveStatus(row({ job, firstImportDone: false, lastSyncedAt: undefined }), ctx({ count: 0 }));
+    expect(s.kind).toBe('syncing');
+    expect(s.syncing).toBe(true);
+    expect(s.sentence).toBe('Syncing…');
+    expect(s.finePrint).toBe(firstImport);
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.syncNowDisabled).toBe(true);
+    expect(s.syncNowLabel).toBe('Syncing…');
+    expect(s.primary).toBeUndefined();
+  });
+
+  it('uses the singular for 1 item', () => {
+    const s = deriveStatus(row({ job, firstImportDone: false }), ctx({ count: 1 }));
+    expect(s.sentence).toBe('Syncing… 1 item');
+  });
+
+  it('formats larger counts with thousands separators', () => {
+    expect(deriveStatus(row({ job, firstImportDone: false }), ctx({ count: 412 })).sentence).toBe(
+      'Syncing… 412 items',
+    );
+    expect(deriveStatus(row({ job, firstImportDone: false }), ctx({ count: 1000 })).sentence).toBe(
+      'Syncing… 1,000 items',
+    );
+  });
+
+  it('drops the first-import note once the first import is done', () => {
+    const s = deriveStatus(row({ job, firstImportDone: true }), ctx({ count: 5 }));
+    expect(s.sentence).toBe('Syncing… 5 items');
+    expect(s.finePrint).toBeUndefined();
+  });
+
+  it('is syncing while a lease is live, even without a job', () => {
+    const lease = { holder: 'a', swId: 'sw', expiresAt: NOW + MIN };
+    expect(deriveStatus(row({ lease }), ctx({ count: 3 })).syncing).toBe(true);
+  });
+
+  it('ignores an expired lease', () => {
+    const lease = { holder: 'a', swId: 'sw', expiresAt: NOW - 1 };
+    const s = deriveStatus(row({ lease }), ctx({ count: 3 }));
+    expect(s.syncing).toBe(false);
+    expect(s.kind).toBe('synced');
+  });
+
+  it('does not count a job as syncing while a back-off lies in the future', () => {
+    const s = deriveStatus(row({ job, backoff: { attempts: 1, until: NOW + MIN } }), ctx({ count: 3 }));
+    expect(s.syncing).toBe(false);
+  });
+
+  it('shows the account while connected', () => {
+    expect(deriveStatus(row({ job }), ctx()).account).toBe('u/diggit_tester');
+  });
+
+  it('reads as syncing for a connected row that has never synced', () => {
+    const s = deriveStatus(row({ lastSyncedAt: undefined, firstImportDone: false }), ctx());
+    expect(s.kind).toBe('syncing');
+  });
+});
+
+describe('deriveStatus: synced', () => {
+  it('words the last sync and the live count', () => {
+    const s = deriveStatus(row(), ctx({ count: 412 }));
+    expect(s.kind).toBe('synced');
+    expect(s.sentence).toBe('Synced 5 min ago · 412 items');
+    expect(s.finePrint).toBeUndefined();
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.primary).toBeUndefined();
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.syncNowLabel).toBe('Sync now');
+    expect(s.attention).toBe(false);
+  });
+
+  it('says just now, and 0 items is still a count', () => {
+    expect(deriveStatus(row({ lastSyncedAt: NOW - 10_000 }), ctx({ count: 0 })).sentence).toBe(
+      'Synced just now · 0 items',
+    );
+  });
+
+  it('uses the singular for 1 item and separators above 999', () => {
+    expect(deriveStatus(row(), ctx({ count: 1 })).sentence).toBe('Synced 5 min ago · 1 item');
+    expect(deriveStatus(row(), ctx({ count: 1000 })).sentence).toBe('Synced 5 min ago · 1,000 items');
+  });
+
+  it('adds the 1,000-save cap note when the last full import hit the cap', () => {
+    const s = deriveStatus(row({ lastFullImport: { at: NOW - MIN, outcome: 'hitCap' } }), ctx({ count: 1000 }));
+    expect(s.finePrint).toBe(
+      'Reddit only lists your most recent 1,000 saves. Diggit keeps everything it has seen, even after Reddit stops listing it.',
+    );
+  });
+
+  it('has no cap note when the last full import reached the end', () => {
+    const s = deriveStatus(row({ lastFullImport: { at: NOW - MIN, outcome: 'reachedEnd' } }), ctx({ count: 40 }));
+    expect(s.finePrint).toBeUndefined();
+  });
+});
+
+describe('deriveStatus: account line', () => {
+  it('is u/{accountName} when connected with a name', () => {
+    expect(deriveStatus(row(), ctx({ count: 2 })).account).toBe('u/diggit_tester');
+  });
+
+  it('is absent when connected but the name is unknown', () => {
+    expect(deriveStatus(row({ accountName: undefined }), ctx()).account).toBeUndefined();
+  });
+
+  it('is absent in every not-connected state', () => {
+    expect(deriveStatus(undefined, ctx()).account).toBeUndefined();
+    expect(deriveStatus(undefined, ctx({ connecting: true })).account).toBeUndefined();
+    expect(deriveStatus(undefined, ctx({ declined: true })).account).toBeUndefined();
+    expect(deriveStatus(row({ connected: false }), ctx()).account).toBeUndefined();
+  });
+});
+
+// Formatted exactly like the implementation: local clock, short time, plain space before AM/PM.
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+const at = (t: number) => clock.format(t).replace(/\u202f/g, ' ');
+
+const RETRY = NOW + 14 * MIN;
+type ErrKind = NonNullable<SyncStateRow['error']>['kind'];
+const ALL_KINDS: ErrKind[] = [
+  'auth_required',
+  'rate_limited',
+  'schema_changed',
+  'network',
+  'platform_blocked',
+  'unknown',
+];
+const errRow = (kind: ErrKind, extra: Partial<SyncStateRow> = {}) =>
+  row({ error: { kind, at: NOW - MIN, retryAt: RETRY }, job, ...extra });
+
+describe('deriveStatus: error kinds', () => {
+  it('auth_required: logged-out sentence, Log in primary, still searchable', () => {
+    const s = deriveStatus(errRow('auth_required'), ctx({ count: 412 }));
+    expect(s.kind).toBe('auth_required');
+    expect(s.sentence).toBe("You're logged out of Reddit. Log in, then choose Sync now.");
+    expect(s.finePrint).toBe('Items already imported are still searchable.');
+    expect(s.actions).toEqual(['login', 'syncNow', 'disconnect']);
+    expect(s.primary).toBe('login');
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.syncNowLabel).toBe('Sync now');
+    expect(s.syncing).toBe(false);
+    expect(s.attention).toBe(true);
+    expect(s.account).toBe('u/diggit_tester');
+  });
+
+  it('rate_limited: names the retry time and disables Sync now until then', () => {
+    const s = deriveStatus(errRow('rate_limited'), ctx({ count: 10 }));
+    expect(s.kind).toBe('rate_limited');
+    expect(s.sentence).toBe(`Reddit asked Diggit to slow down. Retrying at ${at(RETRY)}.`);
+    expect(s.finePrint).toBeUndefined();
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.primary).toBeUndefined();
+    expect(s.syncNowDisabled).toBe(true);
+    expect(s.retryAt).toBe(RETRY);
+    expect(s.attention).toBe(false);
+    expect(s.account).toBe('u/diggit_tester');
+  });
+
+  it('schema_changed: update sentence, Check for updates primary', () => {
+    const s = deriveStatus(errRow('schema_changed'), ctx({ count: 0 }));
+    expect(s.kind).toBe('schema_changed');
+    expect(s.sentence).toBe('Diggit needs an update for Reddit. Your saved items are safe and nothing was removed.');
+    expect(s.finePrint).toBe('Reddit changed how it sends your saves, so Diggit paused syncing it.');
+    expect(s.actions).toEqual(['checkUpdates', 'syncNow', 'disconnect']);
+    expect(s.primary).toBe('checkUpdates');
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.attention).toBe(true);
+  });
+
+  it('network: connection sentence with retry time, Sync now stays enabled', () => {
+    const s = deriveStatus(errRow('network'), ctx({ count: 10 }));
+    expect(s.kind).toBe('network');
+    expect(s.sentence).toBe(
+      `Diggit couldn't reach Reddit. Check your internet connection. It will try again at ${at(RETRY)}.`,
+    );
+    expect(s.finePrint).toBeUndefined();
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.retryAt).toBe(RETRY);
+    expect(s.attention).toBe(false);
+  });
+
+  it('platform_blocked: paused sentence with retry time, Sync now disabled, attention', () => {
+    const s = deriveStatus(errRow('platform_blocked'), ctx({ count: 10 }));
+    expect(s.kind).toBe('platform_blocked');
+    expect(s.sentence).toBe(
+      `Reddit is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at ${at(RETRY)}.`,
+    );
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.syncNowDisabled).toBe(true);
+    expect(s.retryAt).toBe(RETRY);
+    expect(s.attention).toBe(true);
+  });
+
+  it('unknown: generic sentence and a Try syncing again button', () => {
+    const s = deriveStatus(errRow('unknown'), ctx({ count: 10 }));
+    expect(s.kind).toBe('unknown');
+    expect(s.sentence).toBe('Something went wrong while syncing Reddit. Your saved items are safe.');
+    expect(s.finePrint).toBeUndefined();
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.syncNowLabel).toBe('Try syncing again');
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.attention).toBe(true);
+  });
+
+  it('never shows 0 items for an error row with a count of 0', () => {
+    for (const kind of ALL_KINDS) {
+      const s = deriveStatus(errRow(kind), ctx({ count: 0 }));
+      expect(s.sentence).not.toMatch(/0 items/);
+      expect(s.kind).toBe(kind);
+    }
+  });
+
+  it('has at most one primary action in every error state, and it is one of the actions', () => {
+    for (const kind of ALL_KINDS) {
+      const s = deriveStatus(errRow(kind), ctx());
+      expect(s.primary === undefined || s.actions.includes(s.primary)).toBe(true);
+    }
+  });
+
+  it('shows the error over a stale job, but a live lease still reads as syncing', () => {
+    const lease = { holder: 'a', swId: 'sw', expiresAt: NOW + MIN };
+    expect(deriveStatus(errRow('unknown'), ctx()).syncing).toBe(false);
+    expect(deriveStatus(errRow('unknown', { lease }), ctx()).kind).toBe('syncing');
+  });
+
+  it('keeps showing an error on a row with no job and no sync time yet', () => {
+    const s = deriveStatus(errRow('auth_required', { job: undefined, lastSyncedAt: undefined }), ctx());
+    expect(s.kind).toBe('auth_required');
+  });
+});
+
+describe('deriveStatus: retry time edges', () => {
+  it('a retry time equal to now yields the next state, never Retrying at', () => {
+    const s = deriveStatus(
+      errRow('rate_limited', { error: { kind: 'rate_limited', at: NOW - MIN, retryAt: NOW } }),
+      ctx({ count: 7 }),
+    );
+    expect(s.sentence).not.toMatch(/Retrying at/);
+    expect(s.kind).toBe('syncing');
+    expect(s.retryAt).toBeUndefined();
+  });
+
+  it('a retry time in the past yields the next state for network and platform_blocked too', () => {
+    for (const kind of ['network', 'platform_blocked'] as const) {
+      const s = deriveStatus(
+        errRow(kind, { job: undefined, error: { kind, at: NOW - 2 * MIN, retryAt: NOW - MIN } }),
+        ctx({ count: 7 }),
+      );
+      expect(s.sentence).toBe('Synced 5 min ago · 7 items');
+      expect(s.attention).toBe(false);
+      expect(s.syncNowDisabled).toBe(false);
+    }
+  });
+
+  it('falls back to the persisted back-off time when the error carries no retryAt', () => {
+    const until = NOW + 5 * MIN;
+    const s = deriveStatus(
+      errRow('rate_limited', { error: { kind: 'rate_limited', at: NOW }, backoff: { attempts: 1, until } }),
+      ctx(),
+    );
+    expect(s.sentence).toBe(`Reddit asked Diggit to slow down. Retrying at ${at(until)}.`);
+    expect(s.retryAt).toBe(until);
+  });
+
+  it('a timed error with no retry time at all reads as the next state', () => {
+    const s = deriveStatus(
+      errRow('network', { job: undefined, error: { kind: 'network', at: NOW } }),
+      ctx({ count: 3 }),
+    );
+    expect(s.kind).toBe('synced');
+  });
+});
+
+describe('ATTENTION_KINDS', () => {
+  it('lists exactly the four attention kinds', () => {
+    expect([...ATTENTION_KINDS].sort()).toEqual(['auth_required', 'platform_blocked', 'schema_changed', 'unknown']);
+  });
+
+  it('leaves rate_limited and network out', () => {
+    expect(ATTENTION_KINDS).not.toContain('rate_limited');
+    expect(ATTENTION_KINDS).not.toContain('network');
+  });
+});

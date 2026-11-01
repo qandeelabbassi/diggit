@@ -20,6 +20,21 @@ export function rel(sortDate: number, now: number): string {
   return monthYear.format(sortDate);
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Relative time of a sync (SYNC-03): under 60 s `just now`, 1-59 min `N min ago`, 1-23 h `N hr ago`,
+ * beyond that the `rel()` words. A time in the future reads as `just now`.
+ */
+export function syncedAgo(at: number, now: number): string {
+  const elapsed = now - at;
+  if (elapsed < MINUTE_MS) return 'just now';
+  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min ago`;
+  if (elapsed < 24 * HOUR_MS) return `${Math.floor(elapsed / HOUR_MS)} hr ago`;
+  return rel(at, now);
+}
+
 /** `Posted {when}` or `Saved {when}`, by the item's `dateKind`. */
 export function dateLabel(item: Pick<Item, 'dateKind' | 'sortDate'>, now: number): string {
   return `${item.dateKind === 'posted' ? 'Posted' : 'Saved'} ${rel(item.sortDate, now)}`;
