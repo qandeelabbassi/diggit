@@ -42,6 +42,9 @@ export const SW_ID = crypto.randomUUID();
 export const SYNC_ALARM = 'diggit-sync';
 export const RESUME_ALARM = 'diggit-resume';
 
+/** Delay of the alarm armed before a slice starts; a clean end replaces or clears it. */
+const SLICE_SAFETY_ALARM_MIN = 1;
+
 /** Alarms and restarts start an incremental sync only when the last one is at least this old. */
 export const INCREMENTAL_MIN_AGE_MS = 25 * 60_000;
 
@@ -208,6 +211,13 @@ export async function runPlatform(
 /** The abort controllers of the slices currently running in this service worker, per platform. */
 const running = new Map<Platform, Set<AbortController>>();
 
+/** Slices running in this service worker other than the caller's own (which is still registered). */
+function otherSlicesRunning(): number {
+  let total = 0;
+  for (const controllers of running.values()) total += controllers.size;
+  return Math.max(0, total - 1);
+}
+
 /** Aborts every slice running for the platform; the engine ends them without an error row. */
 function abortRunning(platform: Platform): void {
   for (const controller of running.get(platform) ?? []) controller.abort();
@@ -220,6 +230,9 @@ async function runPlatformSlice(
   const { connector } = await buildConnector(platform);
   const pacing = await resolvePacing();
   const failpoint = await resolveFailpoint();
+  // Armed BEFORE the slice: if Chrome kills the service worker mid-slice, nothing after this line
+  // runs, and without a pending alarm the job would wait for the 30-minute sync alarm.
+  await browser.alarms.create(RESUME_ALARM, { delayInMinutes: SLICE_SAFETY_ALARM_MIN });
   const result = await runSlice({
     connector,
     platform,
@@ -244,6 +257,10 @@ async function runPlatformSlice(
     await browser.alarms.create(RESUME_ALARM, { when: backoffUntil });
   } else if (result.status === 'more' || result.status === 'leased') {
     await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
+  } else if (otherSlicesRunning() === 0) {
+    // A clean end needs no wake-up. The alarm name is shared, so it is cleared only when no other
+    // slice in this service worker is relying on it.
+    await browser.alarms.clear(RESUME_ALARM);
   }
   return result;
 }
