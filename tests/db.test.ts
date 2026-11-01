@@ -21,6 +21,7 @@ beforeEach(async () => {
   await db.open();
   await db.items.clear();
   await db.meta.clear();
+  await db.syncState.clear();
 });
 
 describe('seedDemo', () => {
@@ -73,6 +74,46 @@ describe('removeDemo', () => {
     const before = await getSeq();
     await removeDemo();
     expect(await getSeq()).toBe(before + 1);
+  });
+});
+
+describe('Dexie v1 to v2 upgrade', () => {
+  it('keeps every Phase 1 demo item and adds an empty syncState table', async () => {
+    db.close();
+    await Dexie.delete('diggit');
+
+    const v1 = new Dexie('diggit');
+    v1.version(1).stores({ items: 'id, sortDate, platform, isDemo', meta: 'key' });
+    const demo = buildStandardLibrary(NOW);
+    await v1.table('items').bulkPut(demo);
+    await v1.table('meta').put({ key: 'seq', value: 1 });
+    v1.close();
+
+    await db.open();
+    expect(await db.items.count()).toBe(demo.length);
+    expect(await db.items.where('isDemo').equals(1).count()).toBe(demo.length);
+    expect(await getSeq()).toBe(1);
+    expect(await db.syncState.count()).toBe(0);
+  });
+});
+
+describe('real and demo rows', () => {
+  const realReddit: Item = { ...realItem, id: 'reddit:t3_abc', platform: 'reddit' };
+
+  it('removeDemo deletes only isDemo 1 rows and spares real Reddit rows', async () => {
+    await db.items.put(realReddit);
+    await seedDemo(buildStandardLibrary(NOW));
+    await removeDemo();
+    expect(await db.items.where('isDemo').equals(1).count()).toBe(0);
+    expect(await db.items.get(realReddit.id)).toEqual(realReddit);
+  });
+
+  it('[platform+isDemo] counts only real Reddit rows', async () => {
+    await db.items.put(realReddit);
+    await seedDemo(buildStandardLibrary(NOW));
+    const demoReddit = await db.items.where('[platform+isDemo]').equals(['reddit', 1]).count();
+    expect(demoReddit).toBeGreaterThan(0);
+    expect(await db.items.where('[platform+isDemo]').equals(['reddit', 0]).count()).toBe(1);
   });
 });
 
