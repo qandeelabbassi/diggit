@@ -35,6 +35,11 @@ export interface ResultRowProps {
 
 const NO_TERMS = new Set<string>();
 
+/** Reddit stores bare names; the row shows `u/` and `r/`. Demo items already carry the prefix. */
+function redditName(value: string, prefix: 'u/' | 'r/'): string {
+  return value.startsWith(prefix) ? value : `${prefix}${value}`;
+}
+
 /** Shared by the real thumbnail, its failure fallback and the skeleton, so none of them moves the layout. */
 const MEDIA_BOX = 'aspect-video w-28 shrink-0 overflow-hidden rounded-md border border-border @max-narrow:aspect-4/3 @max-narrow:w-18';
 
@@ -105,7 +110,12 @@ export function ResultRow({
 }: ResultRowProps) {
   if (loading || !item) return <SkeletonRow withMedia={withMedia} />;
 
-  const showContext = item.context !== undefined && item.context !== '' && item.context !== item.author;
+  const isReddit = item.platform === 'reddit';
+  const author = isReddit ? redditName(item.author, 'u/') : item.author;
+  const context = item.context !== undefined && isReddit && item.context !== '' ? redditName(item.context, 'r/') : item.context;
+  const showContext = context !== undefined && context !== '' && context !== author;
+  // Real Reddit rows are text only: never a media slot, so never a remote image (UI-SPEC Reddit result rows).
+  const media = isReddit && item.isDemo === 0 ? undefined : item.media;
 
   return (
     <a
@@ -127,8 +137,8 @@ export function ResultRow({
         <Badge variant="outline" className="shrink-0 font-semibold">
           {PLATFORM_LABEL[item.platform]}
         </Badge>
-        <span className="min-w-0 truncate">{highlight(item.author, terms)}</span>
-        {showContext && <span className="min-w-0 truncate">{highlight(item.context!, terms)}</span>}
+        <span className="min-w-0 truncate">{highlight(author, terms)}</span>
+        {showContext && <span className="min-w-0 truncate">{highlight(context, terms)}</span>}
         <Tooltip>
           {/* A span, not the default button: the whole row is one link, so nothing inside it is interactive. */}
           <TooltipTrigger render={<span className="ml-auto shrink-0" />}>{dateLabel(item, now)}</TooltipTrigger>
@@ -138,13 +148,19 @@ export function ResultRow({
       <div className="mt-2 flex items-start gap-4">
         <div className="min-w-0 flex-1">
           {item.title && (
-            <div className="mb-1 truncate text-sm leading-normal font-semibold">{highlight(item.title, terms)}</div>
+            <div className="mb-1 truncate text-sm leading-normal font-semibold">
+              {/* The prefix sits outside the highlighter and is not part of the indexed title. */}
+              {item.kind === 'comment' && <span className="text-muted-foreground">Comment on </span>}
+              {highlight(item.title, terms)}
+            </div>
           )}
-          <p className="line-clamp-2 text-sm leading-normal text-muted-foreground">
-            {highlight(snippet(item.text, terms), terms)}
-          </p>
+          {item.text !== '' && (
+            <p className="line-clamp-2 text-sm leading-normal text-muted-foreground">
+              {highlight(snippet(item.text, terms), terms)}
+            </p>
+          )}
         </div>
-        {item.media && <MediaSlot key={item.id} media={item.media} />}
+        {media && <MediaSlot key={item.id} media={media} />}
       </div>
     </a>
   );

@@ -13,6 +13,8 @@ export type StateMessageProps =
       /** The last load failed: show the alert and relabel the button. */
       failed?: boolean;
       onLoad(size: 'standard' | 'large'): void;
+      /** Opens the Platforms sheet; the `Connect a platform` button shows only when this is given. */
+      onConnect?(): void;
     }
   | { kind: 'no-match'; query: string; onClear(): void }
   | { kind: 'error' };
@@ -35,7 +37,7 @@ export function SkeletonRows() {
 /** First run, seeding failure, no match and error: one wrapper over shadcn `Empty`. */
 export function StateMessage(props: StateMessageProps) {
   if (props.kind === 'first-run') {
-    const { failed = false, sampleCount, onLoad } = props;
+    const { failed = false, sampleCount, onLoad, onConnect } = props;
     return (
       <div className="flex flex-col gap-4">
         {failed && (
@@ -67,6 +69,11 @@ export function StateMessage(props: StateMessageProps) {
             <Button variant="ghost" onClick={() => onLoad('large')}>
               Load 10,000 items to test speed
             </Button>
+            {onConnect && (
+              <Button variant="outline" onClick={onConnect}>
+                Connect a platform
+              </Button>
+            )}
           </EmptyContent>
         </Empty>
       </div>

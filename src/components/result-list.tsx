@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import * as virtual from '@tanstack/react-virtual';
 import { ResultRow } from '@/components/result-row';
 import { useRows } from '@/hooks/use-rows';
@@ -55,6 +55,20 @@ export function ResultList({ ids, terms, selectedIndex, listId, ref }: ResultLis
     }),
     [virtualizer],
   );
+
+  // Items arriving from a background sync must not move what the user is looking at: when the id list
+  // changes while the page is scrolled, keep the row under the sticky block where it was.
+  const previousIds = useRef(ids);
+  useLayoutEffect(() => {
+    const before = previousIds.current;
+    previousIds.current = ids;
+    if (before === ids || window.scrollY <= 0) return;
+    const anchorIndex = Math.max(0, Math.floor((window.scrollY + STICKY_BLOCK - scrollMargin) / ROW_HEIGHT));
+    const anchorId = before[anchorIndex];
+    if (anchorId === undefined) return;
+    const now = ids.indexOf(anchorId);
+    if (now >= 0 && now !== anchorIndex) window.scrollBy({ top: (now - anchorIndex) * ROW_HEIGHT });
+  }, [ids, scrollMargin]);
 
   const virtualItems = virtualizer.getVirtualItems();
   const first = virtualItems[0]?.index ?? 0;
