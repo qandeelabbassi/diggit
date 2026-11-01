@@ -18,10 +18,12 @@ import { bgMsg } from '@/messaging/protocol';
 /**
  * Solid destructive fill for the confirm. The generated tinted `destructive` variant measures 3.97:1
  * (`#dc2626` on `#f7e5e5`, light) once the button is fully visible, under the 4.5:1 AA floor; the
- * solid fill with `primary-foreground` text is 4.8:1 light and above 6:1 dark. Tokens only.
+ * solid fill with `primary-foreground` text is 4.8:1 light and above 6:1 dark. The fill is not
+ * lightened on hover (a 90% alpha blend drops white text to about 4.4:1); hover is signalled with a
+ * ring instead, so the contrast holds at rest and on hover. Tokens only.
  */
 const DESTRUCTIVE_CONFIRM =
-  'bg-destructive text-primary-foreground hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90';
+  'bg-destructive text-primary-foreground hover:bg-destructive hover:ring-3 hover:ring-destructive/30 dark:bg-destructive dark:hover:bg-destructive';
 
 const plural =new Intl.PluralRules('en');
 
