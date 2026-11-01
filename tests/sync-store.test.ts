@@ -9,6 +9,8 @@ import {
   getSyncState,
   markDisconnected,
   markUnlisted,
+  pauseUntil,
+  recordError,
   releaseLease,
   startJob,
   upsertSyncState,
@@ -374,6 +376,44 @@ describe('a page that lands after a disconnect', () => {
     await commitPage('reddit', makePage(), job);
     expect(await db.items.count()).toBe(0);
     expect(await getSyncState('reddit')).toBeUndefined();
+  });
+});
+
+describe('bookkeeping writes after a disconnect', () => {
+  const errorOpts = { userInitiated: false, version: '1.0.0', now: 100, random: () => 0.5 };
+
+  it('pauseUntil sets a pause on a connected row and keeps the attempt count', async () => {
+    await upsertSyncState('reddit', { backoff: { attempts: 2, until: 1 } });
+    expect(await pauseUntil('reddit', 5000)).toBe(true);
+    expect((await getSyncState('reddit'))!.backoff).toEqual({ attempts: 2, until: 5000 });
+  });
+
+  it('pauseUntil writes nothing once disconnected, and does not create a row', async () => {
+    await upsertSyncState('reddit', { job });
+    await disconnectPlatform('reddit', { deleteData: false });
+    expect(await pauseUntil('reddit', 5000)).toBe(false);
+    expect((await getSyncState('reddit'))!.backoff).toBeUndefined();
+
+    await db.syncState.clear();
+    expect(await pauseUntil('reddit', 5000)).toBe(false);
+    expect(await getSyncState('reddit')).toBeUndefined();
+  });
+
+  it('recordError with onlyIfConnected writes nothing once disconnected', async () => {
+    await disconnectPlatform('reddit', { deleteData: false });
+    expect(await recordError('reddit', 'network', { ...errorOpts, onlyIfConnected: true })).toBeUndefined();
+    const row = (await getSyncState('reddit'))!;
+    expect(row.error).toBeUndefined();
+    expect(row.backoff).toBeUndefined();
+  });
+
+  it('recordError with onlyIfConnected still records on a connected row, and without it on any row', async () => {
+    const recorded = await recordError('reddit', 'network', { ...errorOpts, onlyIfConnected: true });
+    expect(recorded?.error?.kind).toBe('network');
+
+    await disconnectPlatform('reddit', { deleteData: false });
+    const connectTime = await recordError('reddit', 'network', errorOpts);
+    expect(connectTime?.error?.kind).toBe('network');
   });
 });
 

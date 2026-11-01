@@ -157,8 +157,8 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       const hint = page.rateHint;
       if (hint && hint.remaining < RATE_FLOOR) {
         // Headers are untrusted and optional: pause (capped), count no failure, end the slice.
-        await pauseUntil(platform, now() + Math.min(hint.resetSec * 1000, MAX_RATE_PAUSE_MS));
-        return { status: 'more' };
+        const paused = await pauseUntil(platform, now() + Math.min(hint.resetSec * 1000, MAX_RATE_PAUSE_MS));
+        return { status: paused ? 'more' : 'aborted' };
       }
     }
   } catch (error) {
@@ -172,6 +172,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       version: deps.version ?? '',
       now: now(),
       random,
+      onlyIfConnected: true,
     }).catch(() => undefined);
     return { status: 'error', error };
   } finally {

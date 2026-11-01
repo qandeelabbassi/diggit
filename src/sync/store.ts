@@ -310,6 +310,12 @@ export interface RecordErrorOptions {
   version: string;
   now: number;
   random: () => number;
+  /**
+   * Write nothing unless the platform is still connected. A running slice sets this so a failure
+   * that lands after a disconnect cannot leave an error or back-off on the disconnected row;
+   * connect-time failures leave it off because the row is not connected yet.
+   */
+  onlyIfConnected?: boolean;
 }
 
 /**
@@ -322,9 +328,10 @@ export async function recordError(
   platform: Platform,
   kind: ErrorKind,
   opts: RecordErrorOptions,
-): Promise<SyncStateRow> {
+): Promise<SyncStateRow | undefined> {
   return db.transaction('rw', db.syncState, async () => {
     const existing = await db.syncState.get(platform);
+    if (opts.onlyIfConnected && !existing?.connected) return undefined;
     let effective = kind;
     let backoff: SyncStateRow['backoff'];
     let failedVersion = existing?.failedVersion;
@@ -444,17 +451,16 @@ export async function markDisconnected(platform: Platform): Promise<boolean> {
   });
 }
 
-/** Sets a pause without counting a failure (a rate-limit header, not an error). */
-export async function pauseUntil(platform: Platform, until: number): Promise<void> {
-  await db.transaction('rw', db.syncState, async () => {
+/**
+ * Sets a pause without counting a failure (a rate-limit header, not an error). Writes only while the
+ * platform is connected, so a disconnect that landed first is not undone; returns whether it wrote.
+ * The attempt count is read inside the transaction.
+ */
+export async function pauseUntil(platform: Platform, until: number): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
     const existing = await db.syncState.get(platform);
-    await db.syncState.put({
-      connected: false,
-      firstImportDone: false,
-      skipped: 0,
-      ...existing,
-      platform,
-      backoff: { attempts: existing?.backoff?.attempts ?? 0, until },
-    });
+    if (!existing?.connected) return false;
+    await db.syncState.put({ ...existing, backoff: { attempts: existing.backoff?.attempts ?? 0, until } });
+    return true;
   });
 }
