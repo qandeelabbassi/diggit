@@ -1,0 +1,110 @@
+{
+  "kind": "Listing",
+  "data": {
+    "after": null,
+    "before": null,
+    "dist": 8,
+    "children": [
+      {
+        "kind": "t3",
+        "data": {
+          "name": "t3_aaa111",
+          "title": "How we price retainers for small agencies",
+          "selftext": "We moved to **value-based** pricing after reading [this guide](https://example.invalid/guide).\n\n> quote line\n\n# Heading\nSecond   paragraph with   gaps.",
+          "subreddit": "agency",
+          "author": "pricing_person",
+          "created_utc": 1700000000.6,
+          "permalink": "/r/agency/comments/aaa111/how_we_price_retainers/",
+          "url": "https://www.reddit.com/r/agency/comments/aaa111/how_we_price_retainers/",
+          "over_18": false,
+          "score": 412,
+          "thumbnail": "https://example.invalid/thumb.jpg",
+          "preview": { "images": [] }
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "name": "t3_bbb222",
+          "title": "A link post with no body",
+          "selftext": "",
+          "subreddit": "programming",
+          "author": "link_sharer",
+          "created_utc": 1700000100,
+          "permalink": "/r/programming/comments/bbb222/a_link_post/",
+          "url": "https://example.invalid/some-article",
+          "over_18": false
+        }
+      },
+      {
+        "kind": "t1",
+        "data": {
+          "name": "t1_ccc333",
+          "body": "Use a **flat** retainer, then add `scope` clauses.",
+          "link_title": "Freelance pricing megathread",
+          "subreddit": "freelance",
+          "author": "commenter_one",
+          "created_utc": 1700000200,
+          "permalink": "/r/freelance/comments/zzz999/freelance_pricing_megathread/ccc333/",
+          "over_18": false
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "name": "t3_ddd444",
+          "title": "Post whose body was removed",
+          "selftext": "[removed]",
+          "subreddit": "askreddit",
+          "author": "someone",
+          "created_utc": 1700000300,
+          "permalink": "/r/askreddit/comments/ddd444/post_whose_body_was_removed/",
+          "over_18": false
+        }
+      },
+      {
+        "kind": "t1",
+        "data": {
+          "name": "t1_eee555",
+          "body": "[deleted]",
+          "link_title": "A thread with a deleted comment",
+          "subreddit": "askreddit",
+          "author": "[deleted]",
+          "created_utc": 1700000400,
+          "permalink": "/r/askreddit/comments/yyy888/a_thread/eee555/",
+          "over_18": false
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "name": "t3_fff666",
+          "title": "Post by a deleted account",
+          "selftext": "The body survived the account deletion.",
+          "subreddit": "stories",
+          "author": "[deleted]",
+          "created_utc": 1700000500,
+          "permalink": "/r/stories/comments/fff666/post_by_a_deleted_account/",
+          "over_18": false
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "name": "t3_ggg777",
+          "title": "An NSFW-flagged post",
+          "selftext": "Flagged over 18.",
+          "subreddit": "nsfwtest",
+          "author": "flagged_author",
+          "created_utc": 1700000600,
+          "permalink": "/r/nsfwtest/comments/ggg777/an_nsfw_flagged_post/",
+          "over_18": true
+        }
+      },
+      {
+        "kind": "t5",
+        "data": { "name": "t5_zzz", "display_name": "not_a_saved_item" }
+      }
+    ]
+  }
+}

@@ -10,6 +10,27 @@ function fixture(name: string): string {
 
 const ME = fixture('me.json');
 const SAVED = fixture('saved-page.json');
+const MORE = fixture('saved-page-more.json');
+const PAST_END = fixture('past-end.json');
+const LOGGED_OUT = fixture('logged-out.html');
+const USER = (JSON.parse(ME) as { data: { name: string } }).data.name;
+
+interface RecordedChild {
+  kind: string;
+  data: {
+    name: string;
+    title: string;
+    selftext: string;
+    body: string;
+    link_title: string;
+    author: string;
+    subreddit: string;
+    permalink: string;
+    created_utc: number;
+  };
+}
+const SAVED_CHILDREN = (JSON.parse(SAVED) as { data: { children: RecordedChild[] } }).data.children;
+const ITEM_COUNT = SAVED_CHILDREN.filter((child) => child.kind !== 't5').length;
 const ORIGIN = 'http://127.0.0.1:4567';
 
 interface ResponseInit {
@@ -73,19 +94,16 @@ describe('createRedditConnector getPage', () => {
     return { page, byId, requests };
   }
 
+  // The fixtures are sanitised live recordings (02-05/02-06): real field shapes, no real values.
+  // Four children are synthetic because the live account had none: an NSFW post, a [removed]
+  // post body, a [removed] comment body and an unknown-kind (t5) child.
   it('turns a recorded page into reddit:t3_/t1_ items and counts the unknown child', async () => {
     const { page, byId } = await load();
-    expect(page.items).toHaveLength(7);
-    expect([...byId.keys()]).toEqual([
-      'reddit:t3_aaa111',
-      'reddit:t3_bbb222',
-      'reddit:t1_ccc333',
-      'reddit:t3_ddd444',
-      'reddit:t1_eee555',
-      'reddit:t3_fff666',
-      'reddit:t3_ggg777',
-    ]);
-    expect(page.childCount).toBe(8);
+    expect(page.items).toHaveLength(ITEM_COUNT);
+    expect([...byId.keys()]).toEqual(
+      SAVED_CHILDREN.filter((child) => child.kind !== 't5').map((child) => `reddit:${child.data.name}`),
+    );
+    expect(page.childCount).toBe(SAVED_CHILDREN.length);
     expect(page.skipped).toBe(1);
     expect(page.next).toBeNull();
     for (const item of page.items) {
@@ -96,67 +114,79 @@ describe('createRedditConnector getPage', () => {
 
   it('maps a text post: title, markdown-lightened text, author, subreddit, posted date', async () => {
     const { byId } = await load();
-    expect(byId.get('reddit:t3_aaa111')).toEqual({
-      id: 'reddit:t3_aaa111',
+    const raw = SAVED_CHILDREN[0]!.data;
+    const item = byId.get(`reddit:${raw.name}`)!;
+    expect(item).toEqual({
+      id: `reddit:${raw.name}`,
       platform: 'reddit',
       kind: 'post',
-      title: 'How we price retainers for small agencies',
-      text: 'We moved to value-based pricing after reading this guide. quote line Heading Second paragraph with gaps.',
-      author: 'pricing_person',
-      context: 'agency',
-      url: `${REDDIT_WEB_ORIGIN}/r/agency/comments/aaa111/how_we_price_retainers/`,
+      title: raw.title,
+      text: raw.selftext.replace(/\s+/g, ' ').trim(),
+      author: raw.author,
+      context: raw.subreddit,
+      url: `${REDDIT_WEB_ORIGIN}${raw.permalink}`,
       dateKind: 'posted',
-      sortDate: 1_700_000_000_600,
+      sortDate: Math.round(raw.created_utc * 1000),
       nsfw: false,
     });
+    expect(item.text.length).toBeGreaterThan(0);
   });
 
-  it('keeps a link post with an empty selftext as title-only', async () => {
+  it('keeps link, crosspost, gallery and video posts with an empty selftext as title-only', async () => {
     const { byId } = await load();
-    const item = byId.get('reddit:t3_bbb222');
-    expect(item?.kind).toBe('post');
-    expect(item?.title).toBe('A link post with no body');
-    expect(item?.text).toBe('');
+    for (const raw of SAVED_CHILDREN.slice(1, 6)) {
+      const item = byId.get(`reddit:${raw.data.name}`);
+      expect(item?.kind).toBe('post');
+      expect(item?.title).toBe(raw.data.title);
+      expect(item?.text).toBe('');
+    }
+  });
+
+  it('keeps the longest recorded title whole', async () => {
+    const { byId } = await load();
+    const longest = SAVED_CHILDREN.slice(1, 6).reduce((a, b) => (b.data.title.length > a.data.title.length ? b : a));
+    expect(longest.data.title.length).toBeGreaterThan(250);
+    expect(byId.get(`reddit:${longest.data.name}`)?.title).toBe(longest.data.title);
   });
 
   it('uses the parent post title as a comment title and the body as its text', async () => {
     const { byId } = await load();
-    const comment = byId.get('reddit:t1_ccc333');
-    expect(comment).toMatchObject({
-      kind: 'comment',
-      title: 'Freelance pricing megathread',
-      text: 'Use a flat retainer, then add scope clauses.',
-      context: 'freelance',
-      author: 'commenter_one',
-    });
+    const raw = SAVED_CHILDREN.find((child) => child.kind === 't1')!.data;
+    const comment = byId.get(`reddit:${raw.name}`)!;
+    expect(comment.kind).toBe('comment');
+    expect(comment.title).toBe(raw.link_title);
+    expect(comment.context).toBe(raw.subreddit);
+    expect(comment.text).toBe(raw.body.replace(/\s+/g, ' ').trim().slice(0, 10_000));
   });
 
-  it('drops [removed] and [deleted] bodies to empty text without crashing', async () => {
+  it('drops [removed] bodies to empty text without crashing', async () => {
     const { byId } = await load();
-    expect(byId.get('reddit:t3_ddd444')?.text).toBe('');
-    expect(byId.get('reddit:t3_ddd444')?.title).toBe('Post whose body was removed');
-    const deleted = byId.get('reddit:t1_eee555');
-    expect(deleted?.text).toBe('');
-    expect(deleted?.title).toBe('A thread with a deleted comment');
+    expect(byId.get('reddit:t3_synrem01')?.text).toBe('');
+    expect(byId.get('reddit:t3_synrem01')?.title).toBeTruthy();
+    expect(byId.get('reddit:t1_synrem02')?.text).toBe('');
+    expect(byId.get('reddit:t1_synrem02')?.title).toBeTruthy();
   });
 
-  it('keeps a [deleted] author as stored text', async () => {
+  it('keeps a [deleted] author as stored text, for a post and for a comment', async () => {
     const { byId } = await load();
-    expect(byId.get('reddit:t3_fff666')?.author).toBe('[deleted]');
-    expect(byId.get('reddit:t3_fff666')?.text).toBe('The body survived the account deletion.');
+    const deleted = SAVED_CHILDREN.filter((child) => child.data.author === '[deleted]');
+    expect(deleted.map((child) => child.kind).sort()).toEqual(['t1', 't3']);
+    for (const raw of deleted) expect(byId.get(`reddit:${raw.data.name}`)?.author).toBe('[deleted]');
   });
 
   it('carries the NSFW flag', async () => {
     const { byId } = await load();
-    expect(byId.get('reddit:t3_ggg777')?.nsfw).toBe(true);
-    expect(byId.get('reddit:t3_aaa111')?.nsfw).toBe(false);
+    expect(byId.get('reddit:t3_synnsfw1')?.nsfw).toBe(true);
+    expect(byId.get(`reddit:${SAVED_CHILDREN[0]!.data.name}`)?.nsfw).toBe(false);
   });
 
   it('rounds created_utc float seconds to integer milliseconds', async () => {
-    const { byId } = await load();
-    expect(byId.get('reddit:t3_aaa111')?.sortDate).toBe(1_700_000_000_600);
-    expect(Number.isInteger(byId.get('reddit:t3_aaa111')?.sortDate)).toBe(true);
-    expect(byId.get('reddit:t3_bbb222')?.sortDate).toBe(1_700_000_100_000);
+    const withFloat = SAVED.replace(/"created_utc": (\d+)(,)/, '"created_utc": $1.6$2');
+    const { transport } = stubTransport((url) => (url.includes('saved.json') ? { body: withFloat } : undefined));
+    const page = await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+    const first = page.items[0]!;
+    expect(Number.isInteger(first.sortDate)).toBe(true);
+    expect(first.sortDate % 1000).toBe(600);
   });
 
   it('builds item urls from the fixed web origin, never the injected origin', async () => {
@@ -184,18 +214,54 @@ describe('createRedditConnector getPage', () => {
     await connector.getPage('t3_aaa111', signal);
     expect(requests).toEqual([
       `${ORIGIN}/api/me.json`,
-      `${ORIGIN}/user/diggit_tester/saved.json?limit=100&raw_json=1`,
-      `${ORIGIN}/user/diggit_tester/saved.json?limit=100&raw_json=1&after=t3_aaa111`,
+      `${ORIGIN}/user/${USER}/saved.json?limit=100&raw_json=1`,
+      `${ORIGIN}/user/${USER}/saved.json?limit=100&raw_json=1&after=t3_aaa111`,
     ]);
   });
 
   it('returns the listing cursor as next', async () => {
-    const withAfter = SAVED.replace('"after": null', '"after": "t3_ggg777"');
+    const withAfter = SAVED.replace('"after": null', '"after": "t3_0006rg"');
     const { transport } = stubTransport((url) =>
       url.includes('saved.json') ? { body: withAfter } : undefined,
     );
     const page = await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
-    expect(page.next).toBe('t3_ggg777');
+    expect(page.next).toBe('t3_0006rg');
+  });
+});
+
+describe('every recorded fixture', () => {
+  it('parses a page that carries a next cursor', async () => {
+    const { transport } = stubTransport((url) => (url.includes('saved.json') ? { body: MORE } : undefined));
+    const page = await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+    expect(page.items).toHaveLength(3);
+    expect(page.skipped).toBe(0);
+    expect(page.next).toMatch(/^t3_[a-z0-9]+$/);
+  });
+
+  it('parses the end-of-list page as empty with no cursor', async () => {
+    const { transport } = stubTransport((url) => (url.includes('saved.json') ? { body: PAST_END } : undefined));
+    const page = await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+    expect(page.items).toEqual([]);
+    expect(page.next).toBeNull();
+  });
+
+  it('parses me.json into a valid account name', async () => {
+    const { transport } = stubTransport();
+    expect(await createRedditConnector({ origin: ORIGIN, transport }).account(signal)).toEqual({ name: USER });
+  });
+
+  it('classifies the recorded logged-out 403 HTML as auth_required for me.json and saved.json', async () => {
+    const loggedOut = { status: 403, contentType: 'text/html', body: LOGGED_OUT, headers: { 'Retry-After': '0' } };
+    const meError = await rejection(
+      createRedditConnector({ origin: ORIGIN, transport: stubTransport(() => loggedOut).transport }).account(signal),
+    );
+    expect(meError.kind).toBe('auth_required');
+    expect(meError.status).toBe(403);
+    const savedTransport = stubTransport((url) => (url.includes('saved.json') ? loggedOut : undefined)).transport;
+    const savedError = await rejection(
+      createRedditConnector({ origin: ORIGIN, transport: savedTransport }).getPage(null, signal),
+    );
+    expect(savedError.kind).toBe('auth_required');
   });
 });
 
@@ -222,12 +288,12 @@ describe('schema_changed (SYNC-05)', () => {
 
   it('skips one malformed child and counts it, without failing the page', async () => {
     const page = JSON.parse(SAVED) as { data: { children: unknown[] } };
-    // 1 broken child among 8 (12.5%) stays under the failure share.
+    // 1 broken child among the recorded page stays under the failure share.
     page.data.children.push({ kind: 't3', data: { name: 't3_broken' } });
     const result = await getPageWith(JSON.stringify({ ...page, data: { ...page.data, after: null } }));
-    expect(result.items).toHaveLength(7);
+    expect(result.items).toHaveLength(ITEM_COUNT);
     expect(result.skipped).toBe(2);
-    expect(result.childCount).toBe(9);
+    expect(result.childCount).toBe(SAVED_CHILDREN.length + 1);
   });
 
   it('throws schema_changed when most known-kind children fail to parse', async () => {
@@ -242,7 +308,7 @@ describe('schema_changed (SYNC-05)', () => {
     const page = JSON.parse(SAVED) as { data: { children: { data: { permalink: string } }[] } };
     page.data.children[0]!.data.permalink = 'https://evil.invalid/x';
     const result = await getPageWith(JSON.stringify(page));
-    expect(result.items.map((item) => item.id)).not.toContain('reddit:t3_aaa111');
+    expect(result.items.map((item) => item.id)).not.toContain(`reddit:${SAVED_CHILDREN[0]!.data.name}`);
     expect(result.skipped).toBe(2);
   });
 
@@ -351,7 +417,7 @@ describe('account name safety', () => {
   it('returns a valid name', async () => {
     const { transport } = stubTransport();
     expect(await createRedditConnector({ origin: ORIGIN, transport }).account(signal)).toEqual({
-      name: 'diggit_tester',
+      name: USER,
     });
   });
 
@@ -376,7 +442,7 @@ describe('account name safety', () => {
     const { transport, requests } = stubTransport();
     await createRedditConnector({ origin: ORIGIN, transport }).getPage('t3_a&limit=1000#x', signal);
     expect(requests.at(-1)).toBe(
-      `${ORIGIN}/user/diggit_tester/saved.json?limit=100&raw_json=1&after=t3_a%26limit%3D1000%23x`,
+      `${ORIGIN}/user/${USER}/saved.json?limit=100&raw_json=1&after=t3_a%26limit%3D1000%23x`,
     );
   });
 

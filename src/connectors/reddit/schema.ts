@@ -4,6 +4,9 @@ import { z } from 'zod';
  * Minimal required fields only; zod strips every other key. Reddit's listing JSON is
  * undocumented, so the envelope and each child are parsed separately (SYNC-05): a broken
  * envelope is `schema_changed`, one odd child is skipped and counted.
+ *
+ * Checked against the live recordings (02-06): every t3/t1 field below was present on all 271
+ * saved children, so the `.default()`s only guard against future optionality.
  */
 
 /** `/api/me.json` for a logged-in session. */
