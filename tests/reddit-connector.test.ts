@@ -253,3 +253,138 @@ describe('schema_changed (SYNC-05)', () => {
     expect(result.items[0]!.text.length).toBeLessThanOrEqual(10_000);
   });
 });
+
+describe('error classification', () => {
+  async function savedError(init: ResponseInit): Promise<ConnectorError> {
+    const { transport } = stubTransport((url) => (url.includes('saved.json') ? init : undefined));
+    const connector = createRedditConnector({ origin: ORIGIN, transport });
+    return rejection(connector.getPage(null, signal));
+  }
+
+  it('treats a 200 JSON response as ok', async () => {
+    const { transport } = stubTransport();
+    const page = await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+    expect(page.items.length).toBeGreaterThan(0);
+  });
+
+  it('maps a redirect to /login to auth_required', async () => {
+    const error = await savedError({
+      status: 200,
+      redirected: true,
+      url: 'https://www.reddit.com/login/?dest=x',
+      contentType: 'text/html; charset=utf-8',
+      body: '<html></html>',
+    });
+    expect(error.kind).toBe('auth_required');
+  });
+
+  it('maps a redirect to /login to auth_required even when the content type says JSON', async () => {
+    const error = await savedError({ redirected: true, url: 'https://www.reddit.com/login', body: '{}' });
+    expect(error.kind).toBe('auth_required');
+  });
+
+  it('maps a 200 text/html response to auth_required, not schema_changed', async () => {
+    const error = await savedError({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html>' });
+    expect(error.kind).toBe('auth_required');
+  });
+
+  it.each([401, 403])('maps %i to auth_required and keeps the status', async (status) => {
+    const error = await savedError({ status, contentType: 'text/html', headers: { 'Retry-After': '0' } });
+    expect(error.kind).toBe('auth_required');
+    expect(error.status).toBe(status);
+  });
+
+  it('maps 429 to rate_limited with retryAfterSec from Retry-After', async () => {
+    const error = await savedError({ status: 429, headers: { 'Retry-After': '120' } });
+    expect(error.kind).toBe('rate_limited');
+    expect(error.status).toBe(429);
+    expect(error.retryAfterSec).toBe(120);
+  });
+
+  it('maps 429 without a usable Retry-After to rate_limited with no retryAfterSec', async () => {
+    const missing = await savedError({ status: 429 });
+    expect(missing.kind).toBe('rate_limited');
+    expect(missing.retryAfterSec).toBeUndefined();
+    const dated = await savedError({ status: 429, headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' } });
+    expect(dated.retryAfterSec).toBeUndefined();
+  });
+
+  it('keeps a Retry-After of 0 as 0 (the engine treats it as absent)', async () => {
+    const error = await savedError({ status: 429, headers: { 'Retry-After': '0' } });
+    expect(error.retryAfterSec).toBe(0);
+  });
+
+  it.each([500, 502, 503])('maps %i to network', async (status) => {
+    const error = await savedError({ status, contentType: 'text/html' });
+    expect(error.kind).toBe('network');
+    expect(error.status).toBe(status);
+  });
+
+  it.each([404, 410])('maps %i to unknown', async (status) => {
+    const error = await savedError({ status });
+    expect(error.kind).toBe('unknown');
+    expect(error.status).toBe(status);
+  });
+
+  it('classifies a failing me.json the same way and makes no saved.json request', async () => {
+    const { transport, requests } = stubTransport((url) =>
+      url.includes('/api/me.json') ? { status: 403, contentType: 'text/html' } : undefined,
+    );
+    const error = await rejection(createRedditConnector({ origin: ORIGIN, transport }).account(signal));
+    expect(error.kind).toBe('auth_required');
+    expect(requests).toEqual([`${ORIGIN}/api/me.json`]);
+  });
+
+  it('treats a logged-out empty-object me.json as auth_required', async () => {
+    const { transport } = stubTransport((url) => (url.includes('/api/me.json') ? { body: '{}' } : undefined));
+    const error = await rejection(createRedditConnector({ origin: ORIGIN, transport }).account(signal));
+    expect(error.kind).toBe('auth_required');
+  });
+});
+
+describe('account name safety', () => {
+  function meWith(name: string): Handler {
+    return (url) =>
+      url.includes('/api/me.json') ? { body: JSON.stringify({ kind: 't2', data: { name } }) } : undefined;
+  }
+
+  it('returns a valid name', async () => {
+    const { transport } = stubTransport();
+    expect(await createRedditConnector({ origin: ORIGIN, transport }).account(signal)).toEqual({
+      name: 'diggit_tester',
+    });
+  });
+
+  it.each(['a', 'bad name!', 'x'.repeat(21), '../admin', 'name/../x', ''])(
+    'rejects %j before any saved.json request',
+    async (name) => {
+      const { transport, requests } = stubTransport(meWith(name));
+      const connector = createRedditConnector({ origin: ORIGIN, transport });
+      const error = await rejection(connector.getPage(null, signal));
+      expect(error.kind).toBe('unknown');
+      expect(requests.every((url) => !url.includes('saved.json'))).toBe(true);
+    },
+  );
+
+  it('rejects an invalid name from account() directly', async () => {
+    const { transport } = stubTransport(meWith('bad name!'));
+    const error = await rejection(createRedditConnector({ origin: ORIGIN, transport }).account(signal));
+    expect(error.kind).toBe('unknown');
+  });
+
+  it('never lets a cursor reach the URL unencoded', async () => {
+    const { transport, requests } = stubTransport();
+    await createRedditConnector({ origin: ORIGIN, transport }).getPage('t3_a&limit=1000#x', signal);
+    expect(requests.at(-1)).toBe(
+      `${ORIGIN}/user/diggit_tester/saved.json?limit=100&raw_json=1&after=t3_a%26limit%3D1000%23x`,
+    );
+  });
+
+  it('builds the saved URL from exactly the validated name', async () => {
+    // The username regex admits only [A-Za-z0-9_-], so encodeURIComponent is a no-op for a
+    // valid name; this pins the URL shape for a mixed-case name with - and _.
+    const { transport, requests } = stubTransport(meWith('Some-User_1'));
+    await createRedditConnector({ origin: ORIGIN, transport }).getPage(null, signal);
+    expect(requests.at(-1)).toBe(`${ORIGIN}/user/Some-User_1/saved.json?limit=100&raw_json=1`);
+  });
+});
