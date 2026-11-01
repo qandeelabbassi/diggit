@@ -5,15 +5,20 @@ import path from 'node:path';
 
 const EXT = path.resolve(import.meta.dirname, '..', '.output', 'chrome-mv3-e2e');
 
+/** Launches the e2e extension build in a persistent profile (the same call the `context` fixture uses). */
+export function launchExtension(userDataDir: string): Promise<BrowserContext> {
+  return chromium.launchPersistentContext(userDataDir, {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
+}
+
 export const test = base.extend<{ context: BrowserContext; sw: Worker; extensionId: string }>({
   // eslint-disable-next-line no-empty-pattern
   context: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diggit-pw-'));
-    const ctx = await chromium.launchPersistentContext(dir, {
-      channel: 'chromium',
-      headless: true,
-      args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
-    });
+    const ctx = await launchExtension(dir);
     await use(ctx);
     await ctx.close();
     fs.rmSync(dir, { recursive: true, force: true });

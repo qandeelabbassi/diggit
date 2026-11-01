@@ -1,9 +1,31 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
-import { E2E_ORIGIN_KEY, E2E_TRANSPORT_KEY, connectPlatform } from '@/sync/runtime';
+import { getSyncState } from '@/sync/store';
+import {
+  E2E_FAILPOINT_KEY,
+  E2E_ORIGIN_KEY,
+  E2E_PACING_KEY,
+  E2E_TRANSPORT_KEY,
+  RESUME_ALARM,
+  SYNC_ALARM,
+  connectPlatform,
+  ensureAlarms,
+  resumeIfNeeded,
+  runPlatform,
+} from '@/sync/runtime';
 import { probeReddit } from '@/sync/spike-probe';
 
 export default defineBackground(() => {
+  // Wake-ups that continue an interrupted import. Registered first and synchronously, before any
+  // await, so a restarted service worker still hears the event that woke it.
+  const wake = () => void ensureAlarms().then(resumeIfNeeded).catch(() => undefined);
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === SYNC_ALARM || alarm.name === RESUME_ALARM) wake();
+  });
+  browser.runtime.onStartup.addListener(wake);
+  browser.runtime.onInstalled.addListener(wake);
+  wake();
+
   // Single-flight: concurrent ensure calls share one createDocument.
   let creating: Promise<void> | null = null;
 
@@ -63,6 +85,12 @@ export default defineBackground(() => {
     };
     const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
     const setTransport = (kind: 'sw-fetch' | 'tab-fetch') => browser.storage.local.set({ [E2E_TRANSPORT_KEY]: kind });
+    const setPacing = (ms: number | null) =>
+      ms === null ? browser.storage.local.remove(E2E_PACING_KEY) : browser.storage.local.set({ [E2E_PACING_KEY]: ms });
+    const failAt = (name: string | null) =>
+      name === null
+        ? browser.storage.local.remove(E2E_FAILPOINT_KEY)
+        : browser.storage.local.set({ [E2E_FAILPOINT_KEY]: name });
     const realItems = (platform: Platform) => db.items.where('[platform+isDemo]').equals([platform, 0]);
     (globalThis as Record<string, unknown>).diggitTestHooks = {
       openApp,
@@ -71,6 +99,11 @@ export default defineBackground(() => {
       setRedditOrigin,
       setTransport,
       probeReddit,
+      setPacing,
+      failAt,
+      syncState: (platform: Platform) => getSyncState(platform),
+      runSync: (platform: Platform, opts?: { budgetMs?: number }) =>
+        runPlatform(platform, opts).then((result) => result.status),
       connect: (platform: Platform) => connectPlatform(platform),
       itemCount: (platform: Platform) => realItems(platform).count(),
       itemIds: (platform: Platform) => realItems(platform).primaryKeys(),
