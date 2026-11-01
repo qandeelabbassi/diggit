@@ -386,7 +386,7 @@ export function isAutoRetryStopped(row: SyncStateRow, version: string): boolean 
 }
 
 /** Everything a running or failed sync leaves in the row; disconnecting clears all of it. */
-const IDLE_MARKERS = {
+export const IDLE_MARKERS = {
   job: undefined,
   lease: undefined,
   backoff: undefined,

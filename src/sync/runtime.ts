@@ -13,6 +13,7 @@ import {
 import {
   disconnectPlatform,
   getSyncState,
+  IDLE_MARKERS,
   isAutoRetryStopped,
   markDisconnected as markRowDisconnected,
   recordError,
@@ -31,6 +32,9 @@ export const E2E_TRANSPORT_KEY = 'e2e.transport';
 /** Non-production storage keys: request pacing override (ms) and a named failpoint to throw at. */
 export const E2E_PACING_KEY = 'e2e.pacingMs';
 export const E2E_FAILPOINT_KEY = 'e2e.failpoint';
+
+/** A Connect that gets no answer from the platform in this long fails as a network error. */
+const CONNECT_TIMEOUT_MS = 20_000;
 
 /** One id per service worker instance: a lease taken under another id belongs to a dead instance. */
 export const SW_ID = crypto.randomUUID();
@@ -98,10 +102,10 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
     return { ok: true };
   }
 
-  const controller = new AbortController();
   let account: { name: string };
   try {
-    account = await connector.account(controller.signal);
+    // A hung request must not leave the Connect button on "Connecting…" forever.
+    account = await connector.account(AbortSignal.timeout(CONNECT_TIMEOUT_MS));
   } catch (error) {
     await recordError(platform, toErrorKind(error), {
       ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
@@ -117,16 +121,27 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   }
 
   await upsertSyncState(platform, {
+    // Failure markers from a failed earlier attempt (back-off, 403 counters) must not carry over.
+    ...IDLE_MARKERS,
     connected: true,
     accountName: account.name,
     firstImportDone: false,
     skipped: 0,
-    error: undefined,
     job: { id: crypto.randomUUID(), mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
   });
 
-  void runPlatform(platform, { userInitiated: true });
+  runInBackground(platform, { userInitiated: true });
   return { ok: true };
+}
+
+/**
+ * Starts a slice without awaiting it. A failure before the engine runs (building the connector,
+ * reading the row) has no row to record on, so it is logged by name only, never with a payload.
+ */
+function runInBackground(platform: Platform, opts: { userInitiated?: boolean }): void {
+  void runPlatform(platform, opts).catch((error: unknown) => {
+    console.error('Diggit: sync run failed to start', error instanceof Error ? error.name : 'unknown');
+  });
 }
 
 /**
@@ -144,7 +159,7 @@ export async function requestRun(target: Platform | 'all'): Promise<Platform[]> 
     if (!row?.connected || hasLiveLease(row, at)) continue;
     if (row.backoff && row.backoff.until > at) continue;
     started.push(info.id);
-    void runPlatform(info.id, { userInitiated: true });
+    runInBackground(info.id, { userInitiated: true });
   }
   return started;
 }
