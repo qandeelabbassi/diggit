@@ -35,6 +35,23 @@ export async function upsertSyncState(
   });
 }
 
+/**
+ * Like `upsertSyncState`, but writes nothing unless the platform is still connected, checked inside
+ * the same transaction. A running slice uses it so a disconnect that lands mid-request cannot be
+ * undone by the slice's next bookkeeping write. Returns whether the patch was written.
+ */
+export async function upsertSyncStateIfConnected(
+  platform: Platform,
+  patch: Partial<Omit<SyncStateRow, 'platform'>>,
+): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected) return false;
+    await db.syncState.put({ ...existing, ...patch, platform });
+    return true;
+  });
+}
+
 function toRow(
   incoming: NormalizedItem,
   existing: Item | undefined,

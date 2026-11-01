@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ConnectorError, type Connector, type NormalizedItem, type Page } from '@/connectors/types';
 import { db, type Item } from '@/db/db';
 import { runSlice, type SliceDeps } from '@/sync/engine';
-import { getSyncState, isAutoRetryStopped, upsertSyncState } from '@/sync/store';
+import { disconnectPlatform, getSyncState, isAutoRetryStopped, upsertSyncState } from '@/sync/store';
 
 const TOTAL = 250;
 const PAGE = 100;
@@ -674,5 +674,43 @@ describe('account switch (CONTEXT: accumulate)', () => {
     await runSlice(deps(other, { ...big, startIfIdle: { forceBackfill: true } }));
     expect((await getSyncState('reddit'))?.accountName).toBe('second_account');
     expect(await realIds()).toHaveLength(TOTAL + 10);
+  });
+});
+
+describe('a disconnect that lands mid-request (WR-04)', () => {
+  it('the stale-cursor restart does not write a job back onto the disconnected row', async () => {
+    await upsertSyncState('reddit', {
+      job: { id: 'job-1', mode: 'backfill', cursor: 'stale', pageIndex: 2, itemsSeen: 200, startedAt: 1 },
+    });
+    const connector: Connector = {
+      platform: 'reddit',
+      account: async () => ({ name: 'tester' }),
+      getPage: async () => {
+        await disconnectPlatform('reddit', { deleteData: false });
+        return { items: [], next: null, childCount: 0, skipped: 0 };
+      },
+    };
+    const result = await runSlice(deps(connector));
+    expect(result.status).toBe('aborted');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.job).toBeUndefined();
+    expect(row.lease).toBeUndefined();
+  });
+
+  it('the account write does not undo a disconnect that lands during the account lookup', async () => {
+    const connector: Connector = {
+      ...listing(),
+      account: async () => {
+        await disconnectPlatform('reddit', { deleteData: false });
+        return { name: 'tester' };
+      },
+    };
+    const result = await runSlice(deps(connector));
+    expect(result.status).toBe('aborted');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.connected).toBe(false);
+    expect(row.accountName).toBeUndefined();
+    expect(row.job).toBeUndefined();
   });
 });

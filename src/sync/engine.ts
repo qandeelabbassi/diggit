@@ -9,7 +9,7 @@ import {
   recordError,
   releaseLease,
   startJob,
-  upsertSyncState,
+  upsertSyncStateIfConnected,
   type FinishJob,
 } from './store';
 
@@ -90,7 +90,8 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         if (wait > 0) await sleep(wait);
         if (signal.aborted) return { status: 'aborted' };
       }
-      await upsertSyncState(platform, { lastRequestAt: now() });
+      // A write that is refused means the platform was disconnected under this slice: end quietly.
+      if (!(await upsertSyncStateIfConnected(platform, { lastRequestAt: now() }))) return { status: 'aborted' };
 
       if (!accountChecked) {
         // The connector caches the name, so this replaces the lookup its first getPage would make.
@@ -100,10 +101,11 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
           // A different Reddit account accumulates into the same library; its listing starts fresh,
           // so a cursor from the previous account is dropped.
           const switched = row.accountName !== undefined && job.cursor !== null;
-          await upsertSyncState(platform, {
+          const written = await upsertSyncStateIfConnected(platform, {
             accountName: account.name,
             ...(switched ? { job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0 } } : {}),
           });
+          if (!written) return { status: 'aborted' };
           if (switched) continue;
         }
       }
@@ -117,7 +119,10 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       // from the top once; a second time it is an end that proves nothing.
       const emptyPastStart = page.items.length === 0 && job.pageIndex > 0;
       if (emptyPastStart && !job.restarted) {
-        await upsertSyncState(platform, { job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0, restarted: true } });
+        const restarted = await upsertSyncStateIfConnected(platform, {
+          job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0, restarted: true },
+        });
+        if (!restarted) return { status: 'aborted' };
         continue;
       }
       // An incremental walk ends on the first page it already knows entirely, or at the listing end.
