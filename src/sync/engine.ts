@@ -1,6 +1,14 @@
 import { ConnectorError, type Connector } from '@/connectors/types';
 import type { Platform } from '@/db/db';
-import { acquireLease, commitPage, getSyncState, recordError, releaseLease, upsertSyncState } from './store';
+import {
+  acquireLease,
+  commitPage,
+  getSyncState,
+  pauseUntil,
+  recordError,
+  releaseLease,
+  upsertSyncState,
+} from './store';
 
 export type SliceStatus = 'done' | 'more' | 'leased' | 'error' | 'aborted';
 
@@ -35,6 +43,10 @@ export interface SliceDeps {
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/** A rate-limit header can pause a platform for at most this long. */
+const MAX_RATE_PAUSE_MS = 10 * 60_000;
+/** Fewer remaining requests than this and the platform is left alone until its window resets. */
+const RATE_FLOOR = 2;
 
 /**
  * Walks the platform's listing from the stored cursor, one atomic commitPage per page, under a
@@ -72,7 +84,15 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       deps.failpoint?.('afterFetch');
       job = await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs });
       deps.failpoint?.('afterCommit');
-      if (page.next !== null) continue;
+      if (page.next !== null) {
+        const hint = page.rateHint;
+        if (hint && hint.remaining < RATE_FLOOR) {
+          // Headers are untrusted and optional: pause (capped), count no failure, end the slice.
+          await pauseUntil(platform, now() + Math.min(hint.resetSec * 1000, MAX_RATE_PAUSE_MS));
+          return { status: 'more' };
+        }
+        continue;
+      }
 
       const at = now();
       await upsertSyncState(platform, {

@@ -3,7 +3,7 @@ import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult } from './engine';
 import { PLATFORMS, REDDIT_API_ORIGIN, REDDIT_PATHS, REDDIT_TAB_FALLBACK, REDDIT_TRANSPORT } from './registry';
-import { getSyncState, recordError, upsertSyncState } from './store';
+import { getSyncState, isAutoRetryStopped, recordError, upsertSyncState } from './store';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -220,7 +220,7 @@ export function resumeIfNeeded(): Promise<void> {
       if (!row?.connected || !row.job) continue;
       if (row.backoff && row.backoff.until > at) continue;
       // The format changed under this extension version: wait for an update (a manual sync still tries).
-      if (row.failedVersion !== undefined && row.failedVersion === currentVersion()) continue;
+      if (isAutoRetryStopped(row, currentVersion())) continue;
       if (hasLiveLease(row, at)) {
         await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
         continue;

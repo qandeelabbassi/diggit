@@ -1,7 +1,13 @@
 import type { ErrorKind, NormalizedItem, Page } from '@/connectors/types';
 import { db, type Item, type Platform, type SyncStateRow } from '@/db/db';
 import { bumpSeq } from '@/db/items';
-import { nextDelay } from './backoff';
+import { blockedDelay, nextDelay } from './backoff';
+
+/** After this many consecutive `unknown` failures automatic retries stop. */
+const UNKNOWN_STOP_AT = 3;
+/** 403s needed (with at least two user-initiated runs among them) to call it a block. */
+const BLOCK_AFTER_403S = 3;
+const BLOCK_AFTER_USER_RUNS = 2;
 
 export type SyncJob = NonNullable<SyncStateRow['job']>;
 
@@ -128,6 +134,8 @@ export async function commitPage(
       error: undefined,
       backoff: undefined,
       consecutive403: undefined,
+      consecutive403UserRuns: undefined,
+      consecutiveUnknown: undefined,
       failedVersion: undefined,
     });
     await bumpSeq();
@@ -194,13 +202,36 @@ export async function recordError(
 ): Promise<SyncStateRow> {
   return db.transaction('rw', db.syncState, async () => {
     const existing = await db.syncState.get(platform);
-    const attempts = (existing?.backoff?.attempts ?? 0) + 1;
+    let effective = kind;
     let backoff: SyncStateRow['backoff'];
     let failedVersion = existing?.failedVersion;
 
-    if (kind === 'rate_limited' || kind === 'network' || kind === 'unknown') {
+    // Only a 403 counts towards a block; any other outcome breaks the run of 403s.
+    const is403 = kind === 'auth_required' && opts.status === 403;
+    const consecutive403 = is403 ? (existing?.consecutive403 ?? 0) + 1 : undefined;
+    const userRuns = is403 ? (existing?.consecutive403UserRuns ?? 0) + (opts.userInitiated ? 1 : 0) : undefined;
+    const alreadyBlocked = existing?.error?.kind === 'platform_blocked';
+    if (
+      is403 &&
+      (alreadyBlocked || ((consecutive403 ?? 0) >= BLOCK_AFTER_403S && (userRuns ?? 0) >= BLOCK_AFTER_USER_RUNS))
+    ) {
+      effective = 'platform_blocked';
+    }
+
+    const attempts = (existing?.backoff?.attempts ?? 0) + 1;
+    let consecutiveUnknown: number | undefined;
+    if (effective === 'platform_blocked') {
+      const blockedAttempts = alreadyBlocked ? attempts : 1;
+      backoff = { attempts: blockedAttempts, until: opts.now + blockedDelay(blockedAttempts) };
+    } else if (effective === 'rate_limited' || effective === 'network') {
       backoff = { attempts, until: opts.now + nextDelay(attempts, opts.retryAfterSec, opts.random) };
-    } else if (kind === 'schema_changed') {
+    } else if (effective === 'unknown') {
+      // A user-initiated run starts the count afresh, so the stop is always lifted by a person.
+      consecutiveUnknown = (opts.userInitiated ? 0 : (existing?.consecutiveUnknown ?? 0)) + 1;
+      if (consecutiveUnknown < UNKNOWN_STOP_AT) {
+        backoff = { attempts, until: opts.now + nextDelay(attempts, opts.retryAfterSec, opts.random) };
+      }
+    } else if (effective === 'schema_changed') {
       failedVersion = opts.version;
     }
 
@@ -210,13 +241,25 @@ export async function recordError(
       skipped: 0,
       ...existing,
       platform,
-      error: { kind, at: opts.now, ...(backoff ? { retryAt: backoff.until } : {}) },
+      error: { kind: effective, at: opts.now, ...(backoff ? { retryAt: backoff.until } : {}) },
       backoff,
+      consecutive403,
+      consecutive403UserRuns: userRuns,
+      consecutiveUnknown,
       failedVersion,
     };
     await db.syncState.put(next);
     return next;
   });
+}
+
+/**
+ * True when periodic and startup syncs must leave the platform alone: the format changed under
+ * this extension version, or `unknown` failed repeatedly. A user-initiated run ignores this.
+ */
+export function isAutoRetryStopped(row: SyncStateRow, version: string): boolean {
+  if (row.failedVersion !== undefined && row.failedVersion === version) return true;
+  return row.error?.kind === 'unknown' && (row.consecutiveUnknown ?? 0) >= UNKNOWN_STOP_AT;
 }
 
 /** Sets a pause without counting a failure (a rate-limit header, not an error). */
