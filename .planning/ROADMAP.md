@@ -60,14 +60,42 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 5 plans
+**Plans**: 13 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — zod legitimacy gate + tracer: fake-Reddit saves → connector → GET-only transport → atomic Dexie v2 commit → searchable
-- [ ] 02-02-PLAN.md — Live-account transport spike (sw-fetch vs tab-fetch), sanitised fixtures, 02-SPIKE.md decision
-- [ ] 02-03-PLAN.md — Engine hardening: resume after SW kill, lease, pacing, back-off, error taxonomy, incremental, accumulate-never-mirror, read-only lint
-- [ ] 02-04-PLAN.md — Platforms sheet: Connect (permission at click), status and error rows, Sync now / Sync all, header indicator
-- [ ] 02-05-PLAN.md — Disconnect + delete, Reddit result rows and importing states, kitchen sink, perf, phase gate + live UAT
+**Wave 1**
+- [ ] 02-01-PLAN.md — Data layer: Dexie v2 + shared connector types + atomic page store; zod legitimacy gate (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-02-PLAN.md — Reddit connector: zod schemas, normaliser, error classification, contract tests (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 02-03-PLAN.md — End-to-end tracer: fake-Reddit saves → GET-only transport → engine → Dexie → searchable; production manifest assertions (wave 3)
+- [ ] 02-04-PLAN.md — UI foundations: status derivation with u/{accountName}, syncedAgo, shadcn sheet/dialog/checkbox/item + lint override (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 02-05-PLAN.md — Live-transport spike tooling (probe, tab-fetch, sanitiser, spike build) + live spike in the user's Chrome (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 02-06-PLAN.md — Apply spike outcome: sanitised fixtures, schema/classify, 02-SPIKE.md decision, REDDIT_TRANSPORT (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 02-07-PLAN.md — Resume after Chrome close / extension restart (in-browser), lease, pacing, alarms, sync.run (wave 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 02-08-PLAN.md — Error taxonomy, persisted back-off, format-change safety (wave 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 02-09-PLAN.md — Incremental sync, accumulate-never-mirror, read-only lint (wave 8)
+- [ ] 02-10-PLAN.md — Platforms sheet: Connect at click, username, status/error rows, Sync now / Sync all, header indicator (wave 8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 02-11-PLAN.md — Disconnect with optional delete, external revoke, mid-sync abort (wave 9)
+- [ ] 02-12-PLAN.md — Reddit result rows, first-run Connect a platform, importing states, demo independence (wave 9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 02-13-PLAN.md — Kitchen sink + baselines, required 1,000-item perf, phase gate + live UAT (wave 10)
+
 **UI hint**: yes
 
 ### Phase 3: Half-Memory Search

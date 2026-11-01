@@ -454,7 +454,7 @@ The localhost host permission is required in e2e builds, so `permissions.remove`
 Overwriting `text` with `''` after the author deletes a post, or re-marking everything unlisted after a partial walk, silently destroys what the product promises to keep (Pattern 7).
 
 ### Pitfall 10: Account switch
-If the user logs into a different Reddit account, `me.json` returns a different `name`. PITFALLS recommends stop-and-ask; the UI-SPEC has no copy for it. Recommendation: update `accountName`, keep syncing (accumulate), and flag as an Open Question for the user rather than invent UI.
+If the user logs into a different Reddit account, `me.json` returns a different `name`. PITFALLS recommends stop-and-ask; the UI-SPEC has no copy for it. Recommendation: update `accountName`, keep syncing (accumulate), and flag as an Open Question for the user rather than invent UI. [RESOLVED by the user 2026-11-01: accumulate, and the sheet shows the current username; see Open Questions Q3.]
 
 ### Pitfall 11: Markdown and size in `selftext`
 `selftext`/`body` are raw markdown (`**bold**`, `[text](url)`), shown as the 2-line snippet and indexed as tokens. A light normaliser (strip link targets and emphasis markers, collapse whitespace) improves snippets without hurting search; cap stored text at about 10,000 characters to bound index memory at 1,000+ items (discretionary; the snippet is capped at 320 in the UI per STATE.md).
@@ -511,7 +511,7 @@ Purpose: confirm or refute the transport; produce real fixtures. Cannot be autom
 6. Unsave one item, request `after=` that item's fullname: record the response (stale cursor behaviour, Pitfall 3).
 7. Record whether the SW request carried an `Origin` header and what it was (check via the fake local server in the automated cookie test, step in Pattern 9, rather than Reddit).
 8. A sanitiser script (`scripts/sanitize-reddit-fixture.mjs`) rewrites usernames, ids, titles, bodies and permalinks deterministically into `tests/fixtures/reddit/*.json`; raw recordings stay out of git (`.gitignore`). Fixture set must include: a text post, a link post (empty selftext), a crosspost/gallery/poll/video post if present, a comment, a `[removed]` post body, a `[deleted]`/`[removed]` comment, a `[deleted]` author, an NSFW post, a long title, a page with `after: null`, the logged-out response, and `me.json` for logged-in and logged-out.
-Outcome table for the planner: `sw-fetch` works → ship it, drop `transport-tab.ts`; `sw-fetch` 403 but `tab-fetch` works → set the constant to `tab`, add the `scripting` permission (and keep the Connect UX: if no Reddit tab is open the status needs a new sentence, escalate to the user); neither works → stop and escalate (decision for the user, not the planner).
+Outcome table for the planner: `sw-fetch` works → ship it, drop `transport-tab.ts`; `sw-fetch` 403 but `tab-fetch` works → set the constant to `tab`, add the `scripting` permission (and keep the Connect UX: if no Reddit tab is open the status needs a new sentence, escalate to the user); neither works → stop and escalate (decision for the user, not the planner). [Decided by the user 2026-11-01, CONTEXT Post-Research Decisions: do not stop; finish against the fake server and fixtures and record the live transport as an open issue. See Open Questions Q1.]
 
 ## State of the Art
 
@@ -540,17 +540,21 @@ Outcome table for the planner: `sw-fetch` works → ship it, drop `transport-tab
 | A11 | `requestUpdateCheck()` works in unpacked/e2e builds and returns a promise with `status` (docs list `throttled`/`no_update`/`update_available`; no note about unpacked builds) | Open Questions | "Check for updates" toast wrong in dev; UI-SPEC already has a Web Store link fallback |
 | A12 | The 20% per-page child-failure threshold for `schema_changed` | Pattern 2 | Discretionary tuning |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Does cookie-authenticated Reddit JSON work, via which transport?**
+1. **Does cookie-authenticated Reddit JSON work, via which transport?** RESOLVED (process: CONTEXT Post-Research Decisions + `02-SPIKE.md`).
    - Known: logged-out is 403; October 2026 reports of Reddit moving JSON behind authentication.
-   - Unclear: logged-in extension behaviour.
-   - Recommendation: Spike task first; plan everything else in parallel (see Summary). If neither transport works, this is a user decision, not a planning detail.
-2. **403 semantics (logged out vs blocked).** Recommendation in Pitfall 1; confirm wording with the user only if the spike finds a reliable discriminator.
-3. **Account switch** (Pitfall 10): proposed "keep syncing, update name"; no UI copy exists. Needs a user call or a deferral note.
-4. **`Check for updates`** (UI-SPEC open item 3): `requestUpdateCheck` is documented (Chrome 109+, `browser.*` since 148) but unpacked/e2e behaviour is undocumented; verify in the first E2E and fall back to the Web Store link.
-5. **Header attention for `platform_blocked`** (UI-SPEC open item 4): this research suggests `platform_blocked` can be hours-long, so it arguably should raise the icon; UI-SPEC defaults to not. Flag for the user.
-6. **Fake-server cookie test and permission-prompt flow** cannot prove the native prompt; the manual UAT on the real build covers it once.
+   - Resolution: the live-account spike (plan 02-05, human action in the user's logged-in Chrome) measures `sw-fetch` and `tab-fetch`; plan 02-06 records the outcome table and the chosen `REDDIT_TRANSPORT` value in `02-SPIKE.md`. The user decided the "neither works" branch in advance (CONTEXT Post-Research Decisions): the phase does not stop; engine, connector, UI and tests are finished against the fake Reddit server and recorded fixtures, and the live transport is recorded as an open issue in `02-SPIKE.md` and STATE.md. No planning question remains open; only the measured value is pending, and every branch has a defined action.
+2. **403 semantics (logged out vs blocked).** RESOLVED (plans 02-02, 02-08; UI-SPEC Copywriting).
+   - Resolution: adopt the Pitfall 1 heuristic as written. 401/403, a redirect to `/login` or a non-JSON 200 classify as `auth_required` (`You're logged out of Reddit…`, `Log in to Reddit`). Three consecutive 403s across at least two user-initiated syncs escalate to `platform_blocked` with a 1 h starting back-off (`Reddit is blocking requests from Diggit right now…`). Both sentences already exist in the approved UI-SPEC, so no new wording is needed. Plan 02-06 may tighten the classifier only if the spike recordings show a reliable discriminator (e.g. a distinct block-page title); that changes classification inputs, never copy.
+3. **Account switch** (Pitfall 10). RESOLVED (CONTEXT Post-Research Decisions, user 2026-11-01).
+   - Resolution: accumulate. The previous account's items stay; the new account's saves are added; `syncState.accountName` updates on each run (plan 02-09). The Platforms sheet shows the current username as `u/{accountName}` (UI-SPEC Copywriting, added 2026-11-01; rendered in plan 02-10).
+4. **`Check for updates`** (UI-SPEC open item 3). RESOLVED (plans 02-04, 02-10).
+   - Resolution: keep `browser.runtime.requestUpdateCheck()`. `update_available` maps to `Update found. Diggit will apply it shortly.`; every other outcome (`no_update`, `throttled`, a rejected promise, or the API being absent in an unpacked/e2e build) maps to `Diggit is up to date. A fix for Reddit isn't released yet.`, so the button never dead-ends; the button is disabled for 5 s after a click. The E2E in plan 02-10 asserts that the e2e build shows one of the two toasts. The UI-SPEC Web Store link fallback is not adopted in Phase 2 because Diggit has no Web Store listing URL until Phase 7; it is revisited at submission.
+5. **Header attention for `platform_blocked`** (UI-SPEC open item 4). RESOLVED (CONTEXT Post-Research Decisions, user 2026-11-01).
+   - Resolution: `platform_blocked` raises the header attention icon and text as well as the sheet row; attention kinds are `auth_required`, `schema_changed`, `unknown`, `platform_blocked` (plans 02-04, 02-10).
+6. **Fake-server cookie test and permission-prompt flow** cannot prove the native prompt. RESOLVED (live UAT in plan 02-13; automated coverage in plans 02-05 and 02-10).
+   - Resolution: the cookie-on-SW-fetch question is measured automatically against the fake server (plan 02-05 spike-probe spec annotates Origin and Sec-Fetch-Site) and live in the spike. The native prompt is verified once by the user in the end-of-phase UAT on the real production build (plan 02-13 `human-check`: Connect Reddit → accept the prompt). E2E covers the granted path (e2e builds hold the localhost permission) and the declined path through the `denyPermission` page hook (plan 02-10).
 
 ## Environment Availability
 
