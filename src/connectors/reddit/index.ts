@@ -6,6 +6,7 @@ import {
   type RawResponse,
   type Transport,
 } from '@/connectors/types';
+import { classify } from './classify';
 import { normalizeChild } from './normalize';
 import { Listing, Me } from './schema';
 
@@ -38,9 +39,11 @@ export function createRedditConnector(options: RedditConnectorOptions): Connecto
 
   async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
     const res = await transport.get(url, { signal });
-    if (res.status !== 200) {
-      throw new ConnectorError('unknown', `Reddit responded with status ${res.status}`, {
+    const verdict = classify(res);
+    if (verdict.kind !== 'ok') {
+      throw new ConnectorError(verdict.kind, `Reddit responded with status ${res.status}`, {
         status: res.status,
+        retryAfterSec: verdict.retryAfterSec,
       });
     }
     return readJson(res);
@@ -48,6 +51,10 @@ export function createRedditConnector(options: RedditConnectorOptions): Connecto
 
   async function account(signal: AbortSignal): Promise<{ name: string }> {
     const json = await fetchJson(`${origin}/api/me.json`, signal);
+    // Logged-out `me.json` has historically been an empty object with HTTP 200.
+    if (typeof json === 'object' && json !== null && Object.keys(json).length === 0) {
+      throw new ConnectorError('auth_required', 'Reddit reports no logged-in account', { status: 200 });
+    }
     const parsed = Me.safeParse(json);
     if (!parsed.success) {
       throw new ConnectorError('schema_changed', 'Reddit account response has an unexpected shape');
