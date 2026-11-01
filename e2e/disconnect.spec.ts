@@ -157,3 +157,72 @@ test('disconnect keeping data leaves every item searchable and the row Not conne
   await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
   expect(await hook(sw, 'itemCount', 'reddit')).toBe(250);
 });
+
+test('disconnect during the first import stops it quietly: no error row, no item written afterwards', async ({
+  sw,
+  context,
+  reddit,
+  snapshot,
+}) => {
+  test.setTimeout(90_000);
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit, 1500);
+  const page = await openApp(sw, context);
+  expect((await hook<{ ok: boolean }>(sw, 'connect', 'reddit')).ok).toBe(true);
+  await expect.poll(() => hook<number>(sw, 'itemCount', 'reddit'), { timeout: 30_000 }).toBeGreaterThan(0);
+  expect(await hook<number>(sw, 'itemCount', 'reddit')).toBeLessThan(250);
+
+  const row = await openSheet(page);
+  await expect(row).toContainText('Syncing…');
+  await row.getByRole('button', { name: 'Disconnect Reddit' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('The current sync will stop.');
+  await dialog.getByRole('checkbox').click();
+  await dialog.getByRole('button', { name: 'Disconnect Reddit and delete items' }).click();
+
+  await expect(page.getByText(/^Reddit disconnected and \d+ items? deleted\.$/)).toBeVisible();
+  await expect(row).toContainText('Not connected');
+
+  // Longer than the pacing gap: a slice that kept going would write another page by now.
+  await page.waitForTimeout(3_000);
+  expect(await hook<number>(sw, 'itemCount', 'reddit')).toBe(0);
+  const state = await hook<{ connected: boolean; error?: unknown; job?: unknown; lease?: unknown }>(
+    sw,
+    'syncState',
+    'reddit',
+  );
+  expect(state.connected).toBe(false);
+  expect(state.error).toBeUndefined();
+  expect(state.job).toBeUndefined();
+  expect(state.lease).toBeUndefined();
+  await expect(row).toContainText('Not connected');
+  await expect(page.getByTestId('attention-icon')).toHaveCount(0);
+});
+
+test('a failed disconnect shows the toast and leaves the row and items as they were', async ({
+  sw,
+  context,
+  reddit,
+  snapshot,
+}) => {
+  test.setTimeout(90_000);
+  expect(snapshot).toHaveLength(250);
+  await prepare(sw, context, reddit, 0);
+  const page = await openApp(sw, context);
+  await importAll(sw);
+  await hook(sw, 'failAt', 'disconnect');
+
+  const row = await openSheet(page);
+  await expect(row).toContainText('Synced just now · 250 items', { timeout: 30_000 });
+  await row.getByRole('button', { name: 'Disconnect Reddit' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('checkbox').click();
+  await dialog.getByRole('button', { name: 'Disconnect Reddit and delete items' }).click();
+
+  await expect(page.getByText("Couldn't finish disconnecting Reddit. Try again.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText('Synced just now · 250 items');
+  await expect(row).toContainText('u/diggit_tester');
+  expect(await hook<number>(sw, 'itemCount', 'reddit')).toBe(250);
+  expect((await hook<{ connected: boolean }>(sw, 'syncState', 'reddit')).connected).toBe(true);
+});
