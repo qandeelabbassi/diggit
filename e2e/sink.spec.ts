@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 type Scheme = 'light' | 'dark';
@@ -25,6 +25,36 @@ async function openSink(page: Page, extensionId: string, scheme: Scheme): Promis
 
 async function expectTheme(page: Page, scheme: Scheme): Promise<void> {
   await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^(?!.*dark).*$/);
+}
+
+/**
+ * G-02-10: the dialog's footer and every footer button lie inside the dialog's box on all four edges,
+ * nothing scrolls sideways, and (from sm up) the two buttons share a row.
+ */
+async function expectInsideDialog(dialog: Locator, { oneRow }: { oneRow: boolean }): Promise<void> {
+  const box = (await dialog.boundingBox())!;
+  const footer = dialog.locator('[data-slot="alert-dialog-footer"]');
+  const buttons = footer.getByRole('button');
+  const parts: Array<[string, Locator]> = [['footer', footer]];
+  const buttonCount = await buttons.count();
+  for (let i = 0; i < buttonCount; i++) parts.push([`footer button ${i + 1}`, buttons.nth(i)]);
+  for (const [name, part] of parts) {
+    const rect = (await part.boundingBox())!;
+    expect(rect.x, `${name} left edge`).toBeGreaterThanOrEqual(box.x - 0.5);
+    expect(rect.x + rect.width, `${name} right edge`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+    expect(rect.y, `${name} top edge`).toBeGreaterThanOrEqual(box.y - 0.5);
+    expect(rect.y + rect.height, `${name} bottom edge`).toBeLessThanOrEqual(box.y + box.height + 0.5);
+  }
+  for (const [name, part] of [['dialog', dialog], ['footer', footer]] as const) {
+    const overflow = await part.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(overflow.scroll, `${name} scrollWidth`).toBeLessThanOrEqual(overflow.client);
+  }
+  if (oneRow) {
+    expect(buttonCount).toBe(2);
+    const first = (await buttons.nth(0).boundingBox())!;
+    const second = (await buttons.nth(1).boundingBox())!;
+    expect(Math.abs(first.y - second.y), 'footer buttons share a row').toBeLessThanOrEqual(1);
+  }
 }
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -233,5 +263,33 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await axeViolations()).toEqual([]);
     await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
     await expect(dialog).toHaveCount(0);
+  });
+
+  test(`sink: ${scheme} disconnect dialog keeps its footer and buttons inside the box`, async ({ context, extensionId }) => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openSink(page, extensionId, scheme);
+    const settle = () =>
+      page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const dialog = page.getByRole('alertdialog');
+
+    for (const width of [1280, 640, 520]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle();
+      for (const trigger of ['Open disconnect dialog', 'Open disconnect dialog while syncing']) {
+        await page.getByRole('button', { name: trigger, exact: true }).click();
+        await expect(dialog).toBeVisible();
+        await settle();
+        await expectInsideDialog(dialog, { oneRow: width >= 640 });
+
+        await dialog.getByRole('checkbox', { name: "Also delete Reddit's 412 items from Diggit" }).click();
+        await expect(dialog.getByRole('button', { name: 'Disconnect Reddit and delete items' })).toBeVisible();
+        await settle();
+        await expectInsideDialog(dialog, { oneRow: width >= 640 });
+
+        await dialog.getByRole('button', { name: 'Keep Reddit connected' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    }
   });
 }
