@@ -2,7 +2,7 @@ import { db, type Item } from './db';
 
 const CHUNK = 1000;
 
-async function bumpSeq(): Promise<void> {
+export async function bumpSeq(): Promise<void> {
   const current = (await db.meta.get('seq'))?.value ?? 0;
   await db.meta.put({ key: 'seq', value: current + 1 });
 }
