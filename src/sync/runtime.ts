@@ -75,6 +75,12 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   const granted = await browser.permissions.contains({ origins: [`${origin}/*`] });
   if (!granted) return { ok: false };
 
+  // Already connected: keep the job, lease, account name and items; just make sure it is running.
+  if ((await getSyncState(platform))?.connected) {
+    await requestRun(platform);
+    return { ok: true };
+  }
+
   const controller = new AbortController();
   let account: { name: string };
   try {
@@ -95,6 +101,26 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
 
   void runPlatform(platform);
   return { ok: true };
+}
+
+/**
+ * Starts a slice for each eligible platform without awaiting it, and returns the started list.
+ * Eligibility comes from Dexie only: connected, not syncing (a live lease of this service worker)
+ * and not backing off. 'all' resolves in PLATFORMS order. The engine's lease still guards against
+ * a racing second start.
+ */
+export async function requestRun(target: Platform | 'all'): Promise<Platform[]> {
+  const wanted = PLATFORMS.filter((info) => info.available && (target === 'all' || info.id === target));
+  const started: Platform[] = [];
+  for (const info of wanted) {
+    const row = await getSyncState(info.id);
+    const at = Date.now();
+    if (!row?.connected || hasLiveLease(row, at)) continue;
+    if (row.backoff && row.backoff.until > at) continue;
+    started.push(info.id);
+    void runPlatform(info.id);
+  }
+  return started;
 }
 
 /** Pacing from the non-production override, else undefined (the engine default of 2-5 s). */

@@ -10,6 +10,7 @@ import {
   SYNC_ALARM,
   connectPlatform,
   ensureAlarms,
+  requestRun,
   resumeIfNeeded,
   runPlatform,
 } from '@/sync/runtime';
@@ -74,6 +75,10 @@ export default defineBackground(() => {
   bgMsg.onMessage('sync.connect', async ({ data, sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return connectPlatform(data.platform);
+  });
+  bgMsg.onMessage('sync.run', async ({ data, sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
+    return { started: await requestRun(data.platform) };
   });
 
   // Test hook for Playwright (a toolbar click cannot be simulated). Never in production.

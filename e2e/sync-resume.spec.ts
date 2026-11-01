@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BrowserContext, Worker } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { startFakeReddit, SESSION_COOKIE, type FakeReddit, type SavedChild } from './fake-reddit-server';
-import { expect, launchExtension, test as base } from './fixtures';
+import { expect, launchExtension, openApp, test as base } from './fixtures';
 
 const TOTAL = 1000;
 
@@ -113,4 +113,55 @@ test.fixme('resumes after the extension restarts mid-import (chrome.runtime.relo
     (globalThis as unknown as { chrome: { runtime: { reload(): void } } }).chrome.runtime.reload(),
   ).catch(() => undefined);
   await expectComplete(await next, snapshot);
+});
+
+/** Sends the `sync.run` message the way the UI does, from an extension page. */
+async function syncRun(page: Page, platform: string): Promise<string[]> {
+  const reply = await page.evaluate(
+    (target) =>
+      new Promise<{ res?: { started: string[] }; err?: unknown }>((resolve) =>
+        (
+          globalThis as unknown as {
+            chrome: { runtime: { sendMessage(m: unknown, cb: (r: never) => void): void } };
+          }
+        ).chrome.runtime.sendMessage(
+          { id: 1, type: 'sync.run', data: { platform: target }, timestamp: Date.now() },
+          resolve,
+        ),
+      ),
+    platform,
+  );
+  expect(reply.err).toBeUndefined();
+  return reply.res!.started;
+}
+
+test('connect on a connected platform keeps its job, and sync.run refuses a double start', async ({
+  context,
+  sw,
+  reddit,
+  snapshot,
+}) => {
+  test.setTimeout(120_000);
+  const app = await openApp(sw, context);
+  await startSlowImport(sw, context, reddit);
+
+  const before = await hook<{ job: { id: string } }>(sw, 'syncState', 'reddit');
+  const countBefore = await hook<number>(sw, 'itemCount', 'reddit');
+  expect(((await hook(sw, 'connect', 'reddit')) as { ok: boolean }).ok).toBe(true);
+  const after = await hook<{ job: { id: string } }>(sw, 'syncState', 'reddit');
+  expect(after.job.id).toBe(before.job.id);
+  await expect.poll(() => hook<number>(sw, 'itemCount', 'reddit')).toBeGreaterThan(countBefore);
+
+  // While the import runs, a start request is refused.
+  expect(await syncRun(app, 'reddit')).toEqual([]);
+  expect(await syncRun(app, 'all')).toEqual([]);
+
+  await expectComplete(sw, snapshot);
+  expect(await syncRun(app, 'reddit')).toEqual(['reddit']);
+});
+
+test('sync.run with nothing connected starts nothing', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  expect(await syncRun(app, 'all')).toEqual([]);
+  expect(await syncRun(app, 'reddit')).toEqual([]);
 });
