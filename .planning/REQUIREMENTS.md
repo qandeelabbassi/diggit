@@ -9,7 +9,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Connectors
 
-- [ ] **CONN-01**: User can connect and disconnect each platform individually; Diggit asks for a platform's site access only when the user connects that platform
+- [x] **CONN-01**: User can connect and disconnect each platform individually; Diggit asks for a platform's site access only when the user connects that platform
 - [ ] **CONN-02**: User's X bookmarks are imported using their existing logged-in session
 - [x] **CONN-03**: User's Reddit saved posts and saved comments are imported using their existing logged-in session
 - [ ] **CONN-04**: User's YouTube Watch Later and Liked videos are imported using their existing logged-in session
@@ -24,7 +24,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [ ] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
 - [x] **SYNC-05**: When a platform's response format changes, user sees a "Diggit needs an update" error for that platform; Diggit never treats an unrecognised response as "0 items" or deletes anything because of it
 - [x] **SYNC-06**: Items stay searchable after they drop off a platform's saved list (e.g. past Reddit's 1,000-item cap), and re-syncs never create duplicates
-- [ ] **SYNC-07**: Diggit never changes anything on any platform (no unsave, like, or other write action)
+- [x] **SYNC-07**: Diggit never changes anything on any platform (no unsave, like, or other write action)
 - [ ] **SYNC-08**: A new platform can be added as one self-contained connector without changing any existing connector
 
 ### Search
@@ -139,7 +139,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CONN-01 | Phase 2 | Pending |
+| CONN-01 | Phase 2 | Complete |
 | CONN-02 | Phase 5 | Pending |
 | CONN-03 | Phase 2 | Complete |
 | CONN-04 | Phase 5 | Pending |
@@ -151,7 +151,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SYNC-04 | Phase 5 | Pending |
 | SYNC-05 | Phase 2 | Complete |
 | SYNC-06 | Phase 2 | Complete |
-| SYNC-07 | Phase 2 | Pending |
+| SYNC-07 | Phase 2 | Complete |
 | SYNC-08 | Phase 5 | Pending |
 | SRCH-01 | Phase 1 | Complete |
 | SRCH-02 | Phase 3 | Pending |
