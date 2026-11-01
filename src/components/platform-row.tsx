@@ -101,7 +101,8 @@ export function PlatformRow({
           <Button
             key={action}
             variant={variant}
-            aria-label="Sync Reddit now"
+            // The accessible name starts with the visible label (WCAG 2.5.3) and names the platform so rows stay distinct.
+            aria-label={`${status.syncNowLabel} for Reddit`}
             disabled={loading || status.syncNowDisabled}
             onClick={onSyncNow}
           >
