@@ -2,154 +2,86 @@
 phase: 02-reddit-sync-end-to-end
 reviewed: 2026-11-01T00:00:00Z
 depth: standard
-files_reviewed: 68
+files_reviewed: 2
 files_reviewed_list:
-  - .gitignore
-  - e2e/disconnect.spec.ts
-  - e2e/fake-reddit-server.ts
-  - e2e/platforms.spec.ts
-  - e2e/reddit-rows.spec.ts
-  - e2e/sink.spec.ts
-  - e2e/spike-probe.spec.ts
-  - e2e/sync-errors.spec.ts
-  - e2e/sync-perf.spec.ts
-  - e2e/sync.spec.ts
-  - eslint.config.js
-  - package.json
-  - scripts/assert-build.mjs
-  - scripts/sanitize-reddit-fixture.d.mts
-  - scripts/sanitize-reddit-fixture.mjs
   - src/components/disconnect-dialog.tsx
-  - src/components/platform-row.tsx
-  - src/components/platforms-button.tsx
-  - src/components/platforms-sheet.tsx
-  - src/components/result-list.tsx
-  - src/components/result-row.tsx
-  - src/components/state-message.tsx
-  - src/components/sync-indicator.tsx
-  - src/components/ui/alert-dialog.tsx
-  - src/components/ui/checkbox.tsx
-  - src/components/ui/item.tsx
-  - src/components/ui/separator.tsx
-  - src/components/ui/sheet.tsx
-  - src/connectors/reddit/classify.ts
-  - src/connectors/reddit/index.ts
-  - src/connectors/reddit/normalize.ts
-  - src/connectors/reddit/schema.ts
-  - src/connectors/types.ts
-  - src/db/db.ts
-  - src/db/items.ts
-  - src/entrypoints/app/App.tsx
-  - src/entrypoints/background.ts
-  - src/entrypoints/kitchen-sink/KitchenSink.tsx
-  - src/hooks/use-sync-status.ts
-  - src/lib/dates.ts
-  - src/lib/test-hooks.ts
-  - src/messaging/protocol.ts
-  - src/sync/backoff.ts
-  - src/sync/engine.ts
-  - src/sync/registry.ts
-  - src/sync/runtime.ts
-  - src/sync/spike-probe.ts
-  - src/sync/status.ts
-  - src/sync/store.ts
-  - src/sync/transport-fallback.ts
-  - src/sync/transport-fetch.ts
-  - src/sync/transport-tab.ts
-  - tests/backoff.test.ts
-  - tests/dates.test.ts
-  - tests/db.test.ts
-  - tests/lint-rule.test.ts
-  - tests/reddit-connector.test.ts
-  - tests/sanitize-fixture.test.ts
-  - tests/status.test.ts
-  - tests/sync-connect.test.ts
-  - tests/sync-disconnect.test.ts
-  - tests/sync-engine.test.ts
-  - tests/sync-runtime-alarm.test.ts
-  - tests/sync-store.test.ts
-  - tests/transport-fallback.test.ts
-  - tests/transport-tab.test.ts
-  - tests/transport.test.ts
-  - wxt.config.ts
+  - e2e/sink.spec.ts
 findings:
   critical: 0
-  warning: 0
-  info: 6
+  warning: 3
+  info: 3
   total: 6
 status: issues_found
 ---
 
-# Phase 2: Code Review Report (third pass)
+# Phase 2: Code Review Report (incremental, plan 02-14 / G-02-10)
 
-**Reviewed:** 2026-11-01
+**Reviewed:** 2026-11-01T00:00:00Z
 **Depth:** standard
-**Files Reviewed:** 68
+**Files Reviewed:** 2
 **Status:** issues_found
 
 ## Summary
 
-This pass checks the three pass-2 fixes (commits c43c1d5, 6a39c93, ff98754). Line-level attention went to `src/connectors/types.ts`, `src/sync/runtime.ts`, `src/sync/engine.ts`, `src/sync/store.ts`, `src/sync/transport-fetch.ts`, `transport-tab.ts`, `transport-fallback.ts` and `background.ts`. `vitest run` passes (22 files, 351 tests). `tsc --noEmit` and `eslint src tests` are clean. Tests, e2e specs, `KitchenSink.tsx`, `App.tsx` and the shadcn `ui/*` primitives were only skimmed.
+Scope: the diff since ee48973 (disconnect dialog widening, footer wrap, solid destructive confirm, geometry test, two baselines).
 
-No Critical or Warning issues were found. The six Info items from the previous pass are all still present and unchanged.
+Verified directly (ran the project's `cn` 0.5.1 against the real generated class strings):
+- `cn(<AlertDialogContent base>, 'data-[size=default]:sm:max-w-lg')` drops `data-[size=default]:sm:max-w-sm` and keeps the `max-w-xs` entries, so the width override works.
+- `cn(<destructive variant>, DESTRUCTIVE_CONFIRM)` removes `bg-destructive/10`, `text-destructive`, `hover:bg-destructive/20`, `dark:bg-destructive/20` and `dark:hover:bg-destructive/30`. The `dark:bg-destructive` and `dark:hover:bg-destructive/90` entries are required, not redundant. The focus-visible border and ring classes are intentionally kept.
+- `sm:flex-wrap` coexists with `sm:flex-row sm:justify-end` (separate merge groups).
+- Dark contrast is fine (`#0a0a0a` on `#ff6467`). Light rest state is `#fff` on `#dc2626` (about 4.8:1).
+- ESLint reports nothing on both files. No arbitrary values were introduced and styling is token-only.
+- The geometry test is not vacuous at 1280 and 640: the old `max-w-sm` (352 px content) cannot fit about 450 px of buttons in one row, so the right-edge and one-row assertions would have failed on the old code.
 
-### Verification of the pass-2 fixes
+No blockers. The findings below are contrast on hover, test brittleness, and a formatting typo.
 
-| Previous ID | Verdict | Notes |
-|-------------|---------|-------|
-| WR-01 (`toErrorKind`) | Correct | `types.ts:81-85` maps `ConnectorError` to its kind, a `TimeoutError` DOMException to `network`, and everything else to `unknown`. A bare `TypeError` is `unknown`. Connection failures are converted at the source. `transport-fetch.ts` wraps both the `fetch()` rejection and the `res.text()` body-read rejection. `transport-tab.ts` wraps tab query, script and no-result failures. The remaining plain `Error` ("Transport: blocked request") and a `TypeError` from `new URL()` correctly become `unknown`. An abort from a disconnect is rewrapped as `network` by the fetch transport, but both catch sites test `signal.aborted` first (`engine.ts:165`), and `connectPlatform` uses only `AbortSignal.timeout`. Covered by the new test at `tests/sync-engine.test.ts:303`. |
-| WR-02 (`pauseUntil` / `recordError` guard) | Correct | `pauseUntil` (`store.ts:459-466`) reads the row, checks `connected` and reads `attempts` inside one `rw` transaction. It no longer creates a row. `engine.ts:160-161` maps `false` to `aborted`, and the runtime then sees no back-off and takes the clear branch. `recordError` takes `onlyIfConnected` and the engine catch passes it. `connectPlatform` leaves it off, which is right because the row is not connected yet. The `.catch(() => undefined)` on the engine's `recordError` only hides a failed write, not the original error, which is still returned. |
-| WR-03 (alarm armed before the slice) | Correct | `runtime.ts:235` creates `RESUME_ALARM` after the three async resolvers and just before `runSlice`. The post-slice branches are mutually exclusive and ordered correctly: a future back-off sets a `when` alarm (unless `done`), `more` / `leased` set 0.5 min, and everything else clears. |
+## Warnings
 
-#### Shared-alarm clearing (`runtime.ts:211-219, 260-264`)
+### WR-01: Hover state of the solid destructive confirm drops below the 4.5:1 floor the change exists to meet
 
-- A slice registers its controller in `running` synchronously in `runPlatform` (`runtime.ts:203`), before any `await`. A concurrent slice is therefore visible to `otherSlicesRunning()` from the moment it is called. The caller's own controller is still registered when the count is taken (it is removed in the `finally`), so `total - 1` is exactly "other slices". `Math.max(0, ...)` is only defensive.
-- Slice A deciding to clear while slice B is registered but has not yet armed its alarm: A skips the clear, B arms its own alarm. If B were to register after A's clear call was issued, B's `create` is issued later still, because B first awaits `buildConnector`, `resolvePacing` and `resolveFailpoint`. The order of the two calls holds.
-- Slice A ending `more` overwrites B's 1-min alarm with a 0.5-min one. Both are wake-ups, so this is fine.
-- A slice that outlives the 1-min safety alarm (worst case roughly 25 s budget + 5 s pacing + two 20 s requests) triggers `wake`, and `resumeIfNeeded` sees the live lease, re-arms 0.5 min and continues. Harmless.
-- Today only `reddit` is available, so the multi-slice case is hypothetical anyway. The logic is still correct for it.
-- `running` and the `RESUME_ALARM` name are module state in one service worker. After a service worker restart the map is empty and a leftover alarm is simply handled by `wake`.
+**File:** `src/components/disconnect-dialog.tsx:23-24`
+**Issue:** The comment justifies the restyle by AA contrast (4.8:1 at rest), but `hover:bg-destructive/90` blends `#dc2626` with the footer background (`bg-muted/50` over `#fff`, roughly `#fafafa`) to about `#df3b3b`. White text on that is about 4.4:1, back under 4.5:1 in light mode exactly while the pointer is on the button. Axe does not exercise hover, so the test suite cannot catch it. The comment's contrast claim therefore only holds for the resting state. At rest 4.8:1 is already thin, and the 90% alpha makes the button lighter, the wrong direction for white text.
+**Fix:** Do not lighten the fill on hover. Keep the colour and signal hover another way (token-only), for example:
+```ts
+const DESTRUCTIVE_CONFIRM =
+  'bg-destructive text-primary-foreground hover:bg-destructive dark:bg-destructive dark:hover:bg-destructive hover:ring-3 hover:ring-destructive/30';
+```
+Alternatively document that the AA claim covers the rest state only, and add a hover contrast assertion.
+
+### WR-02: The one-row assertion at 640 px has only about 30 px of slack and contradicts the "wrap" fallback it also ships
+
+**File:** `e2e/sink.spec.ts:57-62` (and the loop call sites at 283 and 287); `src/components/disconnect-dialog.tsx:112`
+**Issue:** From the committed baseline, the two buttons occupy about 448 px of a 480 px content row (about 7% slack) in the darwin font rendering. The footer deliberately gets `sm:flex-wrap` so a wider font produces two rows instead of overflow. The test then asserts `oneRow` for every width >= 640 with the destructive label. On a CI image with different font metrics (or any font fallback), the product behaves as designed (wraps, nothing overflows) but the test fails on "footer buttons share a row". The spec therefore couples a layout-fallback behaviour to a font-metrics-dependent hard assertion. Existing baselines are also darwin-only, whereas CLAUDE.md prescribes a fixed Linux container for baselines.
+**Fix:** Either keep `oneRow` only for the 1280 case, which is the case the design targets, or accept either layout when wrapped as long as containment holds. If the one-row invariant is a requirement, pin the font and run on the baseline OS. Alternatively give the footer more room (for example `max-w-xl`) so the margin is not marginal.
+
+### WR-03: Geometry test does not wait for animations to settle, unlike its sibling test
+
+**File:** `e2e/sink.spec.ts:269-293`
+**Issue:** The existing dialog test asserts `expect(await animations()).toBe(0)` after `settle()` before measuring. The new test measures `boundingBox()` after only a two-rAF `settle()` (about 33 ms) while the popup uses `duration-100` zoom-in-95. `openSink` sets `reducedMotion: 'reduce'`, which probably makes this benign today. But the 0.5 px tolerance is applied to boxes read from a possibly mid-transform element (scale 0.95 to 1). Children scale uniformly so containment usually holds, but the guarantee is accidental. It also makes the screenshot `toHaveScreenshot` the only thing that stabilises the frame.
+**Fix:** After each `settle()` add `await page.waitForFunction(() => document.getAnimations().length === 0);` (or reuse the `animations()` helper used by the neighbouring test) before `expectInsideDialog`.
 
 ## Info
 
-### IN-01: `account()` and the first `getPage()` are still sent back-to-back, so the pacing gap is not applied between them
+### IN-01: Formatting typo `plural =new`
 
-**File:** `src/sync/engine.ts:102-130`
-**Issue:** `lastRequestAt` is written once per iteration, before both requests. In the first iteration `me.json` and `saved.json` go out with only a lease write between them, and `connectPlatform` already called `account()` moments earlier. The next iteration's gap is measured from the start of the previous iteration rather than from the end of its last request, so a slow response shortens the effective politeness gap. This contradicts the 2-5 s pacing the engine states.
-**Fix:** Write `lastRequestAt` after each network call returns, and apply the wait before each call (or skip the engine's `account()` when `row.accountName` was confirmed recently).
+**File:** `src/components/disconnect-dialog.tsx:26`
+**Issue:** `const plural =new Intl.PluralRules('en');` is a missing-space slip introduced in this diff. ESLint does not flag it, and Prettier is not installed (`pnpm exec prettier` not found), so nothing in the gate catches it.
+**Fix:** `const plural = new Intl.PluralRules('en');`
 
-### IN-02: Store stamps `lastSeenAt` with `Date.now()` while jobs use the injected clock
+### IN-02: Visual order differs between stacked and wrapped footer layouts
 
-**File:** `src/sync/store.ts:212` (compared in `markUnlisted`, `src/sync/store.ts:144`, with `job.startedAt`)
-**Issue:** `mergeItems` is called with `now: Date.now()`, but `job.startedAt` comes from the engine's injected `now()`. Harmless in production. Under a fake clock, items can be wrongly marked unlisted or wrongly kept listed.
-**Fix:** Pass `now` through `commitPage` options and use it for `lastSeenAt`.
+**File:** `src/components/disconnect-dialog.tsx:112`
+**Issue:** Below `sm` the footer is `flex-col-reverse` (confirm on top, `Keep Reddit connected` at the bottom). From `sm` up with `flex-wrap` and `flex-row`, a wrap puts `Keep Reddit connected` on the first row and the destructive confirm on the second, which is the opposite stacking. The safe action keeping its position in the first row is arguably fine, but it is an inconsistency, and the geometry test never exercises the wrapped state to confirm it looks acceptable (nothing covers a wrap in the 640+ range).
+**Fix:** Acceptable as is. Optionally add `sm:flex-wrap-reverse`-style handling or a short note in the doc comment that wrapped order is intentional.
 
-### IN-03: Silent error swallowing in the background entrypoint
+### IN-03: Redundant viewport set and uncovered widths in the new test
 
-**File:** `src/entrypoints/background.ts:24`, `src/entrypoints/background.ts:30`
-**Issue:** `wake()` and the `permissions.onRemoved` handler end in `.catch(() => undefined)`. A failing resume (for example a Dexie upgrade error or `buildConnector` throwing) leaves no trace anywhere. `runInBackground` logs the error name, so this is inconsistent.
-**Fix:** Log `error instanceof Error ? error.name : 'unknown'` in both handlers, as `runInBackground` does.
-
-### IN-04: "Check for updates" reports "up to date" for throttled and failed checks
-
-**File:** `src/components/platforms-sheet.tsx:103-112`
-**Issue:** `requestUpdateCheck` returns `throttled` when called too often, and a rejection is mapped to `false` too. Both show "Diggit is up to date. A fix for Reddit isn't released yet.", which can be false when a fix is actually pending.
-**Fix:** Branch on `result.status === 'throttled'` and on the rejection, and show a neutral "Couldn't check right now. Try again later."
-
-### IN-05: `commitPage` does not verify that the committing slice still owns the job
-
-**File:** `src/sync/store.ts:200-248`
-**Issue:** Inside the transaction `commitPage` checks only `current.connected`. It does not compare `current.job?.id` with `job.id`, nor the lease holder. After a disconnect followed by a quick reconnect, a slice that already holds a fetched page could write its stale `advanced` job over the freshly created backfill job. The window is very small (disconnect aborts the slice, and a reconnect needs a permission prompt), so this is hardening rather than a live bug.
-**Fix:** Add `if (current.job?.id !== job.id) return;` next to the `connected` check (the job id is already unique per job).
-
-### IN-06: `SyncStateRow.skipped` is persisted but never read, and an incremental walk overwrites the full-import count
-
-**File:** `src/sync/store.ts:236`, `src/db/db.ts:65`
-**Issue:** No UI or status code reads `skipped` (a grep of `src` outside the connectors finds only writers and the type), so SYNC-05's "counted" requirement is still not visible to anyone. Because the count resets on `pageIndex === 0`, each incremental sync replaces the number from the full import with the (usually zero) count of the latest walk.
-**Fix:** Either surface it in the status fine print (and decide which walk it describes), or document it as diagnostics-only and keep a separate lifetime counter.
+**File:** `e2e/sink.spec.ts:271-278`
+**Issue:** `setViewportSize({ width: 1280 })` is called before `openSink` and again in the first loop iteration. The widths covered (1280, 640, 520) skip the real narrow popup/sheet widths (about 360 px and below), where `max-w-xs` (320 px) with `whitespace-nowrap shrink-0` buttons has about 288 px of content for a roughly 260 px destructive label. That is also marginal. The `count: 0` variant (no checkbox, short height) is not covered.
+**Fix:** Drop the first `setViewportSize`; add 360 (and optionally 320) to the width list with `oneRow: false`.
 
 ---
 
-_Reviewed: 2026-11-01_
+_Reviewed: 2026-11-01T00:00:00Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
