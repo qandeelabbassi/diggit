@@ -1,8 +1,11 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
+import type { Platform } from '@/db/db';
 
 /** Handled by the service worker only. */
 export interface BackgroundProtocol {
   'offscreen.ensure'(): { created: boolean };
+  /** Connects a platform whose host permission the page has already obtained, and starts the import. */
+  'sync.connect'(data: { platform: Platform }): { ok: boolean };
 }
 
 export interface SearchResponse {

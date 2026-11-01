@@ -1,4 +1,6 @@
+import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
+import { E2E_ORIGIN_KEY, connectPlatform } from '@/sync/runtime';
 
 export default defineBackground(() => {
   // Single-flight: concurrent ensure calls share one createDocument.
@@ -46,6 +48,10 @@ export default defineBackground(() => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return { created: await ensureOffscreen() };
   });
+  bgMsg.onMessage('sync.connect', async ({ data, sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
+    return connectPlatform(data.platform);
+  });
 
   // Test hook for Playwright (a toolbar click cannot be simulated). Never in production.
   if (import.meta.env.MODE !== 'production') {
@@ -54,6 +60,16 @@ export default defineBackground(() => {
       await ensureOffscreen();
       return searchMsg.sendMessage('search.debug', { hold });
     };
-    (globalThis as Record<string, unknown>).diggitTestHooks = { openApp, ensureOffscreen, holdIndex };
+    const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
+    const realItems = (platform: Platform) => db.items.where('[platform+isDemo]').equals([platform, 0]);
+    (globalThis as Record<string, unknown>).diggitTestHooks = {
+      openApp,
+      ensureOffscreen,
+      holdIndex,
+      setRedditOrigin,
+      connect: (platform: Platform) => connectPlatform(platform),
+      itemCount: (platform: Platform) => realItems(platform).count(),
+      itemIds: (platform: Platform) => realItems(platform).primaryKeys(),
+    };
   }
 });
