@@ -15,7 +15,15 @@ import { formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { bgMsg } from '@/messaging/protocol';
 
-const plural = new Intl.PluralRules('en');
+/**
+ * Solid destructive fill for the confirm. The generated tinted `destructive` variant measures 3.97:1
+ * (`#dc2626` on `#f7e5e5`, light) once the button is fully visible, under the 4.5:1 AA floor; the
+ * solid fill with `primary-foreground` text is 4.8:1 light and above 6:1 dark. Tokens only.
+ */
+const DESTRUCTIVE_CONFIRM =
+  'bg-destructive text-primary-foreground hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90';
+
+const plural =new Intl.PluralRules('en');
 
 /** `1 item`, `412 items`, `1,000 items`. */
 function items(n: number): string {
@@ -35,7 +43,8 @@ export interface DisconnectDialogProps {
  * `Disconnect Reddit?` confirmation. The safe path is the visual default: `Keep Reddit connected`
  * takes initial focus, the delete box starts unticked, and the destructive confirm exists only
  * while the box is ticked. Confirming sends `sync.disconnect`; a failure closes the dialog with a
- * toast and leaves the row as it was.
+ * toast and leaves the row as it was. The dialog is max-w-lg from sm up so the destructive confirm
+ * fits beside `Keep Reddit connected` (G-02-10), and the footer wraps rather than overflowing.
  */
 export function DisconnectDialog({ open, onOpenChange, count, syncing }: DisconnectDialogProps) {
   const [deleteData, setDeleteData] = useState(false);
@@ -72,7 +81,7 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
         else close();
       }}
     >
-      <AlertDialogContent initialFocus={keepRef}>
+      <AlertDialogContent initialFocus={keepRef} className="data-[size=default]:sm:max-w-lg">
         <AlertDialogHeader>
           <AlertDialogTitle>Disconnect Reddit?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -100,11 +109,16 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
               : null}
           </p>
         )}
-        <AlertDialogFooter>
+        <AlertDialogFooter className="sm:flex-wrap">
           <AlertDialogCancel ref={keepRef} disabled={running}>
             Keep Reddit connected
           </AlertDialogCancel>
-          <AlertDialogAction variant={destructive ? 'destructive' : 'default'} disabled={running} onClick={() => void confirm()}>
+          <AlertDialogAction
+            variant={destructive ? 'destructive' : 'default'}
+            className={destructive ? DESTRUCTIVE_CONFIRM : undefined}
+            disabled={running}
+            onClick={() => void confirm()}
+          >
             {destructive ? 'Disconnect Reddit and delete items' : 'Disconnect Reddit'}
           </AlertDialogAction>
         </AlertDialogFooter>
