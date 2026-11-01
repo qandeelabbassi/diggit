@@ -128,6 +128,18 @@ describe('commitPage', () => {
   });
 });
 
+describe('skipped count (SYNC-05)', () => {
+  it('sums skipped children over a walk and restarts the count on the first page', async () => {
+    const page = (skipped: number): Page => ({ ...makePage(), skipped });
+    await commitPage('reddit', page(2), job);
+    expect((await getSyncState('reddit'))?.skipped).toBe(2);
+    await commitPage('reddit', page(3), { ...job, pageIndex: 1 });
+    expect((await getSyncState('reddit'))?.skipped).toBe(5);
+    await commitPage('reddit', page(1), job);
+    expect((await getSyncState('reddit'))?.skipped).toBe(1);
+  });
+});
+
 describe('lease', () => {
   const lease = { holder: 'a', swId: 'sw1', now: 1_000, leaseMs: 45_000 };
 

@@ -215,6 +215,8 @@ export async function commitPage(
           }
         : {}),
       lease,
+      // Children skipped as unknown or invalid, summed over the walk (the first page starts the count).
+      skipped: (job.pageIndex === 0 ? 0 : current.skipped) + page.skipped,
       // A good page proves the platform is reachable and the format known: every failure
       // marker from earlier runs is over.
       error: undefined,
