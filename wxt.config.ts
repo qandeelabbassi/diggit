@@ -5,13 +5,20 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   vite: () => ({ plugins: [tailwindcss()] }),
-  manifest: {
+  // Function form: the manifest depends on the build mode (CONTEXT Reddit Connection).
+  manifest: ({ mode }) => ({
     name: 'Diggit',
-    // Later plans add permissions only when they need them. `storage` holds the persisted theme.
-    // No host permissions, no content scripts.
-    permissions: ['unlimitedStorage', 'offscreen', 'storage'],
+    // `storage` holds the persisted theme; `alarms` drives the periodic sync. No cookies, scripting
+    // or content scripts: the service worker reads Reddit with the user's own session.
+    permissions: ['unlimitedStorage', 'offscreen', 'storage', 'alarms'],
+    // Reddit access is requested at connect time, never at install (least privilege).
+    optional_host_permissions: ['https://www.reddit.com/*'],
+    // The e2e build cannot click the native permission prompt, so it holds the local fake server's
+    // hosts up front. A match pattern without a port matches every port, so the fake server's
+    // random port (see e2e/fake-reddit-server.ts) is covered by these two entries.
+    ...(mode === 'e2e' ? { host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'] } : {}),
     action: { default_title: 'Diggit' }, // no default_popup: action.onClicked fires
-  },
+  }),
   hooks: {
     // The kitchen sink is a test fixture: built for `--mode e2e`, never for the shipped package.
     'entrypoints:resolved': (wxt, entrypoints) => {
