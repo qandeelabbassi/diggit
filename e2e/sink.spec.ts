@@ -269,8 +269,13 @@ for (const scheme of ['light', 'dark'] as const) {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1280, height: 900 });
     await openSink(page, extensionId, scheme);
-    const settle = () =>
+    const settleFrames = () =>
       page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    // Two frames, then no running animation: boxes are never read from a mid-transform popup.
+    const settle = async () => {
+      await settleFrames();
+      await page.waitForFunction(() => document.getAnimations().length === 0);
+    };
     const dialog = page.getByRole('alertdialog');
     // Containment holds at every width. The one-row check is font-metric dependent (the footer
     // deliberately wraps rather than overflows), so it only runs at 1280, where the design targets it.
