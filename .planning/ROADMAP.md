@@ -13,7 +13,7 @@ Diggit is built in seven vertical slices. Each one ends with a build the user ca
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Searchable Sample Library** - Load Diggit in Chrome and find sample items by keyword in a full-page search, on the MV3, data and shadcn-only foundation (completed 2026-11-01)
-- [ ] **Phase 2: Reddit Sync End to End** - Real Reddit saved posts and comments sync in through the shared, resumable, polite sync engine and become searchable
+- [x] **Phase 2: Reddit Sync End to End** - Real Reddit saved posts and comments sync in through the shared, resumable, polite sync engine and become searchable (completed 2026-11-02)
 - [ ] **Phase 3: Half-Memory Search** - On-device meaning-based search merged with keyword results, tuned and proven on a real half-memory test set
 - [ ] **Phase 4: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run
 - [ ] **Phase 5: YouTube, X and LinkedIn** - The remaining platforms land as self-contained connectors, from least to most fragile (LinkedIn last, opt-in), with failures isolated per platform
@@ -60,7 +60,7 @@ Plans:
   4. When Reddit returns a response Diggit doesn't recognise, user sees "Diggit needs an update" for Reddit, and no items are deleted or reported as zero
   5. User can disconnect Reddit and is offered the option to delete its data. Diggit never changes anything on Reddit: the saved list and other account state are identical before and after any sync
 
-**Plans**: 14/14 plans executed (02-14 gap closure pending)
+**Plans**: 14/14 plans complete (02-14 gap closure pending)
 
 Plans:
 **Wave 1**
@@ -200,7 +200,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
-| 2. Reddit Sync End to End | 14/14 | In Progress | - |
+| 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
 | 3. Half-Memory Search | 0/TBD | Not started | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |

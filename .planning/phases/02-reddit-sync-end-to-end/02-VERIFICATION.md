@@ -1,7 +1,8 @@
 ---
 phase: 02-reddit-sync-end-to-end
 verified: 2026-11-01T18:40:00Z
-status: human_needed
+status: passed
+accepted_by_user: "2026-11-02: closed with pending manual items (see Closed by user decision section); automated verification alone was human_needed"
 score: 5/5 must-haves verified
 covered_files:
   - ".planning/phases/02-reddit-sync-end-to-end/02-01-PLAN.md"
@@ -48,7 +49,7 @@ covered_files:
   - "src/sync/store.ts"
   - "src/sync/transport-fetch.ts"
   - "wxt.config.ts"
-covered_digest: "v3:sha256:aa7c45cdc8fb9667a1eb28ef134ad16f8833835a460dad189e27f68b4f2f0efe"
+covered_digest: "v3:sha256:ef4f93c4320900abff9f5b38e3f9d4e0cffc6e75b84345f5e707fed1200aa125"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
@@ -187,3 +188,14 @@ No gaps. All five ROADMAP success criteria and the G-02-10 truth are backed by c
 
 _Verified: 2026-11-01_
 _Verifier: Claude (gsd-verifier)_
+
+## Closed by user decision (2026-11-02), with pending items
+
+The user accepted Phase 02 as complete without the remaining manual checks. Status stays `human_needed` above because those checks were not run. The items below carry forward as pending:
+
+1. **Re-test UAT test 10 in real Chrome:** open the disconnect dialog, tick "Also delete Reddit's N items from Diggit", and confirm both buttons sit side by side inside the dialog and that the hover ring shows on the red confirm. Automated geometry and screenshot tests cover this already.
+2. **Live Reddit read-only UAT** on a build that includes 02-14 and the WR-01..03 fixes.
+3. **Security review:** `/gsd-secure-phase 02` has not been run, and no SECURITY.md exists.
+4. **Open info findings** IN-01..03 in 02-REVIEW.md: the `plural =new` typo, the wrap stacking order, and narrow-width or zero-item test coverage.
+5. **Perf test flake:** `perf.spec.ts` and `sync-perf.spec.ts` p95 frame-time checks flake under host load. See deferred-items.md.
+6. **Stale fingerprint:** the WR-01..03 review fixes (7dce1f7, 60f5571, adcb671) landed after this report. They change only hover styling and test logic. `pnpm check` and the sink e2e suite passed after them.

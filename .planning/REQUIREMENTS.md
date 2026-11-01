@@ -19,8 +19,8 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 ### Sync
 
 - [x] **SYNC-01**: Connected platforms sync new saves automatically in the background while Chrome is open, at a polite pace (one request at a time per platform, backing off when the platform asks it to)
-- [ ] **SYNC-02**: User can trigger "Sync now" for one platform or for all platforms
-- [ ] **SYNC-03**: User can see each platform's status: connected, syncing (with item count), last synced time, or an error with a plain-language explanation and what to do next
+- [x] **SYNC-02**: User can trigger "Sync now" for one platform or for all platforms
+- [x] **SYNC-03**: User can see each platform's status: connected, syncing (with item count), last synced time, or an error with a plain-language explanation and what to do next
 - [ ] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
 - [x] **SYNC-05**: When a platform's response format changes, user sees a "Diggit needs an update" error for that platform; Diggit never treats an unrecognised response as "0 items" or deletes anything because of it
 - [x] **SYNC-06**: Items stay searchable after they drop off a platform's saved list (e.g. past Reddit's 1,000-item cap), and re-syncs never create duplicates
@@ -78,7 +78,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 ### Settings & Data
 
 - [ ] **SET-01**: User can delete all local Diggit data with one confirmation
-- [ ] **SET-02**: User can delete one platform's data, and is offered this when disconnecting it
+- [x] **SET-02**: User can delete one platform's data, and is offered this when disconnecting it
 - [x] **SET-03**: User can choose light, dark or system theme
 - [x] **SET-04**: All UI uses the shadcn/ui components and tokens only; off-system styling fails the lint check
 
@@ -146,8 +146,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CONN-05 | Phase 5 | Pending |
 | CONN-06 | Phase 2 | Complete |
 | SYNC-01 | Phase 2 | Complete |
-| SYNC-02 | Phase 2 | Pending |
-| SYNC-03 | Phase 2 | Pending |
+| SYNC-02 | Phase 2 | Complete |
+| SYNC-03 | Phase 2 | Complete |
 | SYNC-04 | Phase 5 | Pending |
 | SYNC-05 | Phase 2 | Complete |
 | SYNC-06 | Phase 2 | Complete |
@@ -184,7 +184,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ONB-03 | Phase 7 | Pending |
 | ONB-04 | Phase 7 | Pending |
 | SET-01 | Phase 6 | Pending |
-| SET-02 | Phase 2 | Pending |
+| SET-02 | Phase 2 | Complete |
 | SET-03 | Phase 1 | Complete |
 | SET-04 | Phase 1 | Complete |
 | LNCH-01 | Phase 1 | Complete |
