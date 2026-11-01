@@ -103,3 +103,63 @@ describe('SET-04 lint gate', () => {
     expect(messages).toEqual([]);
   });
 });
+
+// SYNC-07 (lint layer): a connector can only read, and only the two transports touch the network.
+describe('SYNC-07 read-only boundary', () => {
+  const ruleCount = (messages: { ruleId: string | null }[], ruleId: string) =>
+    messages.filter((m) => m.ruleId === ruleId).length;
+  const connectorFile = 'src/connectors/reddit/x.ts';
+
+  describe('connector imports', () => {
+    it.each([
+      ["import { db } from '@/db/db';", 'the database'],
+      ["import Dexie from 'dexie';", 'dexie'],
+      ["import { commitPage } from '@/sync/store';", 'the sync store'],
+      ["import { createXConnector } from '../x/index';", 'another connector by relative path'],
+      ["import { createXConnector } from '@/connectors/x/index';", 'another connector by alias'],
+    ])('errors on %s (%s)', async (source) => {
+      const messages = await lint(`${source}\nexport const a = 1;\n`, connectorFile);
+      expect(ruleCount(messages, 'no-restricted-imports')).toBeGreaterThanOrEqual(1);
+    });
+
+    it("passes the shared contract and the connector's own files", async () => {
+      const source = [
+        "import type { Connector } from '@/connectors/types';",
+        "import { classify } from './classify';",
+        'export type A = Connector;',
+        'export const b = classify;',
+        '',
+      ].join('\n');
+      expect(ruleCount(await lint(source, connectorFile), 'no-restricted-imports')).toBe(0);
+    });
+  });
+
+  describe('connector globals', () => {
+    it.each(['fetch', 'browser', 'chrome', 'XMLHttpRequest', 'WebSocket'])('errors on the %s global', async (name) => {
+      const messages = await lint(`export const go = () => ${name};\n`, connectorFile);
+      expect(ruleCount(messages, 'no-restricted-globals')).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe('fetch anywhere in src', () => {
+    const call = 'export const go = () => fetch("https://example.invalid", { method: "POST" });\n';
+
+    it('errors in app code', async () => {
+      const messages = await lint(call, 'src/components/x.tsx');
+      expect(ruleCount(messages, 'no-restricted-globals')).toBeGreaterThanOrEqual(1);
+    });
+
+    it('errors for XMLHttpRequest in app code', async () => {
+      const messages = await lint('export const x = new XMLHttpRequest();\n', 'src/lib/x.ts');
+      expect(ruleCount(messages, 'no-restricted-globals')).toBeGreaterThanOrEqual(1);
+    });
+
+    it.each(['src/sync/transport-fetch.ts', 'src/sync/transport-tab.ts'])('passes in %s', async (file) => {
+      expect(ruleCount(await lint(call, file), 'no-restricted-globals')).toBe(0);
+    });
+
+    it('errors in the engine and the other sync files', async () => {
+      expect(ruleCount(await lint(call, 'src/sync/engine.ts'), 'no-restricted-globals')).toBeGreaterThanOrEqual(1);
+    });
+  });
+});
