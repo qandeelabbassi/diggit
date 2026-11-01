@@ -5,15 +5,15 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Hover state of the solid destructive confirm drops below the 4.5:1 floor the change exists to meet"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The one-row assertion at 640 px has only about 30 px of slack and contradicts the \"wrap\" fallback it also ships"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Geometry test does not wait for animations to settle, unlike its sibling test"
   - id: IN-01
     severity: info
@@ -68,9 +68,9 @@ recorded: 2026-11-01T18:16:07.327Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
+| WR-01 | warning | fixed | 7dce1f7 |
+| WR-02 | warning | fixed | 60f5571 |
+| WR-03 | warning | fixed | adcb671 |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
