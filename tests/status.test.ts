@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncStateRow } from '@/db/db';
-import { ATTENTION_KINDS, deriveStatus, type StatusContext } from '@/sync/status';
+import { ATTENTION_KINDS, connectFailureMessage, deriveStatus, type StatusContext } from '@/sync/status';
 
 const NOW = new Date(2026, 10, 1, 12, 0, 0).getTime();
 const MIN = 60_000;
@@ -371,5 +371,22 @@ describe('ATTENTION_KINDS', () => {
   it('leaves rate_limited and network out', () => {
     expect(ATTENTION_KINDS).not.toContain('rate_limited');
     expect(ATTENTION_KINDS).not.toContain('network');
+  });
+});
+
+describe('connectFailureMessage (a granted Connect that failed)', () => {
+  it('tells a logged-out user to log in and names no declined access', () => {
+    expect(connectFailureMessage('auth_required')).toContain('logged out of Reddit');
+    expect(connectFailureMessage('auth_required')).not.toContain('Nothing was connected');
+  });
+
+  it('has distinct wording for network, rate limit and a changed format, and a safe default', () => {
+    const messages = [
+      connectFailureMessage('network'),
+      connectFailureMessage('rate_limited'),
+      connectFailureMessage('schema_changed'),
+      connectFailureMessage(undefined),
+    ];
+    expect(new Set(messages).size).toBe(4);
   });
 });

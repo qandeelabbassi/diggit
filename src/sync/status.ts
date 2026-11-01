@@ -214,3 +214,24 @@ function errorCopy(
       };
   }
 }
+
+/**
+ * One sentence for a Connect that was granted site access but failed afterwards (the account
+ * lookup was refused). `kind` is the error the failed attempt just recorded, if any.
+ */
+export function connectFailureMessage(kind: ErrorKind | undefined): string {
+  switch (kind) {
+    case 'auth_required':
+      return "You're logged out of Reddit. Log in, then choose Connect Reddit.";
+    case 'rate_limited':
+      return 'Reddit asked Diggit to slow down. Try connecting again in a few minutes.';
+    case 'network':
+      return "Diggit couldn't reach Reddit. Check your internet connection and try again.";
+    case 'schema_changed':
+      return 'Diggit needs an update for Reddit. Choose Check for updates, then try again.';
+    case 'platform_blocked':
+      return 'Reddit is blocking requests from Diggit right now. Try again later.';
+    default:
+      return "Diggit couldn't connect Reddit. Try again.";
+  }
+}

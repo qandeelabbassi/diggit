@@ -10,7 +10,8 @@ import { permissionOverride } from '@/lib/test-hooks';
 import { notify } from '@/lib/notify';
 import { bgMsg } from '@/messaging/protocol';
 import { PLATFORMS, REDDIT_PERMISSION_ORIGIN } from '@/sync/registry';
-import { deriveStatus } from '@/sync/status';
+import { getSyncState } from '@/sync/store';
+import { connectFailureMessage, deriveStatus } from '@/sync/status';
 
 const REDDIT_LOGIN_URL = 'https://www.reddit.com/login';
 const UPDATE_LOCK_MS = 5_000;
@@ -37,20 +38,28 @@ export function PlatformsSheet({ open, onOpenChange }: PlatformsSheetProps) {
     // Synchronous, before the permission prompt: the row reads `Waiting for Chrome…`.
     setConnecting(true);
     setDeclined(false);
+    const startedAt = Date.now();
     try {
       // The request must be the first async call: Chrome only prompts inside the click gesture.
       // `permissionOverride` is null in production builds; e2e builds cannot click the prompt.
       const override = permissionOverride();
       const granted =
-        override ?? (await browser.permissions.request({ origins: [REDDIT_PERMISSION_ORIGIN] }));
+        override ?? (await browser.permissions.request({ origins: [REDDIT_PERMISSION_ORIGIN] }).catch(() => false));
       if (!granted) {
         setDeclined(true);
         return;
       }
       const result = await bgMsg.sendMessage('sync.connect', { platform: 'reddit' });
-      if (result.ok) notify('Reddit connected. Importing your saves.');
+      if (result.ok) {
+        notify('Reddit connected. Importing your saves.');
+      } else {
+        // Access was granted but the account lookup failed: say why instead of staying silent.
+        const failed = (await getSyncState('reddit'))?.error;
+        notify(connectFailureMessage(failed && failed.at >= startedAt ? failed.kind : undefined));
+      }
     } catch {
-      setDeclined(true);
+      // The permission prompt was answered; only the hand-off to the background failed.
+      notify("Diggit couldn't reach its background worker. Try again.");
     } finally {
       setConnecting(false);
     }
