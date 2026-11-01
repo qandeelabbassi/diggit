@@ -96,6 +96,7 @@ None yet.
 
 ### Blockers/Concerns
 
+- [Phase 2]: ROADMAP SC2 restart not proven in browser for chrome.runtime.reload (Playwright cannot re-enable the reloaded extension; covered by Vitest SW-restart test + Chrome relaunch e2e) — see 02-07-SUMMARY.md
 - [Phase 3]: HIGH research risk (Worker inside offscreen, WebGPU device loss, golden set built on real data)
 - [Phase 5]: HIGH research risk (no verified LinkedIn saved-posts endpoint; X transaction-id question); heaviest phase, can split LinkedIn out if needed
 

@@ -18,7 +18,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Sync
 
-- [ ] **SYNC-01**: Connected platforms sync new saves automatically in the background while Chrome is open, at a polite pace (one request at a time per platform, backing off when the platform asks it to)
+- [x] **SYNC-01**: Connected platforms sync new saves automatically in the background while Chrome is open, at a polite pace (one request at a time per platform, backing off when the platform asks it to)
 - [ ] **SYNC-02**: User can trigger "Sync now" for one platform or for all platforms
 - [ ] **SYNC-03**: User can see each platform's status: connected, syncing (with item count), last synced time, or an error with a plain-language explanation and what to do next
 - [ ] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
@@ -145,7 +145,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CONN-04 | Phase 5 | Pending |
 | CONN-05 | Phase 5 | Pending |
 | CONN-06 | Phase 2 | Complete |
-| SYNC-01 | Phase 2 | Pending |
+| SYNC-01 | Phase 2 | Complete |
 | SYNC-02 | Phase 2 | Pending |
 | SYNC-03 | Phase 2 | Pending |
 | SYNC-04 | Phase 5 | Pending |
