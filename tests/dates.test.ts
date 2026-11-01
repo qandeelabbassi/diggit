@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateLabel, fullDate, rel } from '@/lib/dates';
+import { dateLabel, fullDate, rel, syncedAgo } from '@/lib/dates';
 
 const DAY = 86_400_000;
 // Local noon, so day arithmetic never lands on a timezone boundary.
@@ -58,5 +58,41 @@ describe('dateLabel', () => {
 describe('fullDate', () => {
   it('gives the long local date and time with plain spaces', () => {
     expect(fullDate(new Date(2026, 2, 4, 14, 15).getTime())).toBe('March 4, 2026 at 2:15 PM');
+  });
+});
+
+describe('syncedAgo', () => {
+  const SEC = 1000;
+  const MIN = 60 * SEC;
+  const HOUR = 60 * MIN;
+
+  it('says just now under 60 seconds', () => {
+    expect(syncedAgo(NOW, NOW)).toBe('just now');
+    expect(syncedAgo(NOW - 59 * SEC, NOW)).toBe('just now');
+  });
+
+  it('says 1 min ago at exactly 60 seconds', () => {
+    expect(syncedAgo(NOW - 60 * SEC, NOW)).toBe('1 min ago');
+  });
+
+  it('counts minutes up to 59', () => {
+    expect(syncedAgo(NOW - 59 * MIN, NOW)).toBe('59 min ago');
+  });
+
+  it('says 1 hr ago at exactly 60 minutes', () => {
+    expect(syncedAgo(NOW - 60 * MIN, NOW)).toBe('1 hr ago');
+  });
+
+  it('counts hours up to 23', () => {
+    expect(syncedAgo(NOW - 23 * HOUR, NOW)).toBe('23 hr ago');
+  });
+
+  it('falls through to rel() words at 24 hours', () => {
+    expect(syncedAgo(NOW - 24 * HOUR, NOW)).toBe('yesterday');
+    expect(syncedAgo(NOW - 3 * 24 * HOUR, NOW)).toBe('3 days ago');
+  });
+
+  it('treats a time in the future as just now', () => {
+    expect(syncedAgo(NOW + 5 * MIN, NOW)).toBe('just now');
   });
 });
