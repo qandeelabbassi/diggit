@@ -1,7 +1,7 @@
 ---
 phase: "03"
 slug: "half-memory-search"
-status: draft
+status: approved
 shadcn_initialized: true
 preset: none
 extends: ["../01-searchable-sample-library/01-UI-SPEC.md", "../02-reddit-sync-end-to-end/02-UI-SPEC.md"]
@@ -155,7 +155,7 @@ Combined examples: `1,200 saved items, newest first · Semantic index 340 / 1,20
 
 | Element | Copy |
 |---------|------|
-| Retry button label | `Retry`; accessible name `Retry meaning search` (contains the visible label) |
+| Retry button label | `Retry`; accessible name `Retry meaning search` (contains the visible label). The short visible label is deliberate: it sits directly after `Meaning search unavailable: …`, which supplies the noun, and the status line has no room for a longer label at 560px |
 | Retry while running | the button is disabled, then removed; the segment shows `Getting meaning search ready…`. If it fails again the unavailable segment and `Retry` return |
 | Info icon accessible name | `Meaning search: {modelLabel}, on-device ({backend}), {m} items indexed` |
 | Info tooltip, line 1 | `Meaning search is on, running on-device ({backend}) with {modelLabel}.` |
@@ -192,7 +192,7 @@ No-match heading and body, first-run copy, error state, Reddit strings. The no-m
 | Export button | `Export library` |
 | Export toast | `Library exported. Move the file to eval/local/.` |
 | List footer when more than 100 match | `Showing 100 of {n}. Narrow the filter.` |
-| Empty | `No items match.` |
+| Empty | `No items match “{filter}”. Clear the filter to see all items.` |
 
 ---
 
@@ -242,7 +242,7 @@ A single, unanimated replacement of the list when the merged meaning results arr
 
 1 to 2 character queries, an unavailable model, and a semantic index with zero vectors skip the meaning leg entirely: keyword-only, no pending state, no Badge.
 
-No-match gating (changes the Phase 1 rule above): for a query of 3+ characters, with the meaning leg available and not yet answered, keyword `total === 0` keeps the previous list and count on screen. `Nothing matches “{query}”` renders only when the merged response is final and empty, or when the meaning leg is unavailable, skipped, failed, or has not answered within 3 seconds `[default]` (then the query is treated as keyword-only and the semantic segment is unchanged). A final merged list that is meaning-only renders normally, every row with the Badge.
+No-match gating (changes the Phase 1 rule above): for a query of 3+ characters, with the meaning leg available and not yet answered, keyword `total === 0` keeps the previous list and count on screen. `Nothing matches “{query}”` renders only when the merged response is final and empty, or when the meaning leg is unavailable, skipped, failed, or has not answered within 3 seconds `[default]` (then the query is treated as keyword-only and the semantic segment is unchanged). A meaning response that arrives after the 3 s ceiling is still applied with the normal swap rule below; if `Nothing matches` is showing and the merged list is non-empty, the list replaces it. Responses for an older query are always discarded. A final merged list that is meaning-only renders normally, every row with the Badge.
 
 ### Dev-only eval helper (`eval-helper.html`)
 
@@ -280,7 +280,7 @@ No-match gating (changes the Phase 1 rule above): for a query of 3+ characters, 
 | Library changes (sync adds items, Demo library toggled) | Index catches up silently below the 50-item threshold, with progress above it |
 | Meaning search unavailable, user keeps searching | Keyword search is unaffected, no pending state, no Badge; the status line keeps the unavailable sentence and `Retry` |
 
-Motion: nothing animates in this phase. `prefers-reduced-motion` needs no new handling; Playwright with `reducedMotion: 'reduce'` still asserts `document.getAnimations()` is empty with a building status line, an unavailable status line and a swapped result list.
+Motion: nothing new animates in this phase, with one exception: the info-icon tooltip keeps the stock shadcn `TooltipContent` open/close fade-zoom (repo-owned `components/ui/tooltip.tsx`, unchanged), which is an accepted exception. Under `prefers-reduced-motion` it must not animate: verify this at plan time, and if tw-animate-css does not already honour reduced motion, pass `motion-reduce:animate-none` via `className` from the app-side wrapper (never edit `components/ui/*`). `prefers-reduced-motion` needs no new handling; Playwright with `reducedMotion: 'reduce'` still asserts `document.getAnimations()` is empty with a building status line, an unavailable status line, a swapped result list and an open info tooltip.
 
 Accessibility: the main status region stays one polite live region with the 500 ms throttle; the progress count is `aria-hidden` and milestones go through a second `sr-only` polite region; `Retry` and the info trigger are real buttons with accessible names and keyboard operation; the Badge text is part of the option's accessible name so screen-reader users hear `Similar in meaning` when the row is read; the swap never moves DOM focus; the TriangleAlert icon is decorative and the sentence carries the meaning; contrast is AA for every new string in both themes (Meta `muted-foreground` is 7.1:1 or better per Phase 1; `foreground` for the error sentence is higher).
 
@@ -361,12 +361,12 @@ Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confi
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-05 (gsd-ui-checker; 4 FLAGs resolved in spec)
