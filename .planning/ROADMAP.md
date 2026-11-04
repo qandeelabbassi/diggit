@@ -114,7 +114,25 @@ Plans:
   4. Meaning-based search runs entirely on-device with the bundled model: the DevTools network tab shows no item text leaving the browser and no model download
   5. Running the half-memory test set (40-100 real queries, data never committed) reports top-3 hit rate, top-10 hit rate and MRR. Those numbers back each of these choices: the shipped embedding model (picked from 2-3 candidates), the merge weights, the similarity cut-off, and whether the on-device re-ranker ships
 
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+**Wave 1**
+- [ ] 03-01-PLAN.md — Pure search core: embed text, vector index, RRF + meaning-only, re-rank slot, eval metrics/decision rules, 10k/50k bench
+- [ ] 03-02-PLAN.md — On-device embedder: approved install + model/ORT packaging, CSP, env guard, embed Worker in offscreen, spikes S1-S4, Node eval host
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 03-03-PLAN.md — Meaning search in the full page: Dexie v3 embeddings, resumable backfill, two-stage search.semantic, badge, single-swap rules
+- [ ] 03-04-PLAN.md — Test-set harness: dev-only eval helper (list/copy id/export), pnpm eval runner, tuning/re-ranker/parity modes, data guards
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 03-05-PLAN.md — Semantic status line (progress, ready tooltip, unavailable + Retry), kitchen sink + geometry, offline EMB-01 proof, 10k pipeline perf
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 03-06-PLAN.md — User writes the real test set; measure candidates, parity, weights/floor, re-ranker; user decides with the numbers
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 03-07-PLAN.md — Apply the approved model/tuning/re-ranker, final RESULTS row, production UAT
 **UI hint**: yes
 
 ### Phase 4: Quick Search Palette
