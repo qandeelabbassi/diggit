@@ -20,9 +20,9 @@ describe('approved shipped configuration', () => {
     expect(DEFAULT_FUSE.wMeaning).toBe(1);
   });
 
-  it('uses the revised absolute floor 0.60 and relative margin 0.08 for the shipped model', () => {
-    // 03-EVAL.md `## Decision revision`: raised from 0.55 after the user's real-library check.
-    expect(DEFAULT_FLOOR[SHIPPED_MODEL]).toBe(0.6);
+  it('uses the revised absolute floor 0.50 and relative margin 0.08 for the shipped model', () => {
+    // 03-EVAL.md `## Decision revision`: 0.50 is a safety net; the margin filters. Set by the user after two real-library checks.
+    expect(DEFAULT_FLOOR[SHIPPED_MODEL]).toBe(0.5);
     expect(DEFAULT_MARGIN[SHIPPED_MODEL]).toBe(0.08);
   });
 
@@ -45,9 +45,9 @@ describe('approved shipped configuration', () => {
     });
     const engine = new HybridEngine(2, { fuse: DEFAULT_FUSE, floor: DEFAULT_FLOOR[SHIPPED_MODEL], margin: DEFAULT_MARGIN[SHIPPED_MODEL], keywordMode: DEFAULT_KEYWORD_MODE });
     engine.add([item('x:near', 'alpha'), item('x:far', 'beta')]);
-    // Query vector (1, 0): cosine 0.7 for "near" (kept), 0.5 for "far" (below 0.60, dropped).
+    // Query vector (1, 0): cosine 0.7 for "near" (kept), 0.4 for "far" (below 0.50, dropped).
     engine.upsertVector('x:near', [0.7, Math.sqrt(0.51)]);
-    engine.upsertVector('x:far', [0.5, Math.sqrt(0.75)]);
+    engine.upsertVector('x:far', [0.4, Math.sqrt(0.84)]);
     const kw = engine.searchKeyword('zzzz unmatched');
     const out = engine.searchMeaning([1, 0], kw, { mode: 'meaning' });
     expect(out.ids).toEqual(['x:near']);

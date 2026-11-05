@@ -55,11 +55,12 @@ describe('KeywordEngine matching', () => {
     expect(price).toContain('x:priced');
   });
 
-  it('returns the item at every prefix step of a word typed one letter at a time', () => {
+  it('returns the item at every prefix step from three letters on (prefix needs 3+ letters)', () => {
     const engine = engineWith(make({ id: 'x:p', text: 'pricing' }));
-    for (const step of ['p', 'pr', 'pri', 'pric', 'prici', 'pricin', 'pricing']) {
+    for (const step of ['pri', 'pric', 'prici', 'pricin', 'pricing']) {
       expect(engine.search(step).ids, step).toContain('x:p');
     }
+    for (const step of ['p', 'pr']) expect(engine.search(step).ids, step).toEqual([]);
   });
 
   it('folds accents: zoe finds Zoë and jose finds José', () => {

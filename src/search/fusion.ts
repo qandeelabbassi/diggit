@@ -13,12 +13,12 @@ export interface FuseOptions {
 export const DEFAULT_FUSE: FuseOptions = { k: 60, wKeyword: 1, wMeaning: 1, keywordDepth: 100, meaningDepth: 50 };
 
 /**
- * Absolute floor on the cosine of a meaning hit, per model (D-11). bge-small: 0.60, raised from the 0.55 tuned on
- * the synthetic demo library after the user's real-library check (03-EVAL.md `## Decision revision`): bge-small
- * gives unrelated short posts 0.55 to 0.65 there. The other two are the AND-grid plateau centres recorded in
+ * Absolute floor on the cosine of a meaning hit, per model (D-11). bge-small: 0.50, a safety net only; the relative
+ * margin below does the real filtering (03-EVAL.md `## Decision revision`: 0.55 was tuned on synthetic data, 0.60
+ * removed a correct real-library hit scoring 0.55 to 0.60). The other two are the AND-grid plateau centres recorded in
  * 03-EVAL.md for the models that do not ship.
  */
-export const DEFAULT_FLOOR: Record<ModelKey, number> = { 'leaf-ir': 0.3, 'bge-small': 0.6, granite: 0.4 };
+export const DEFAULT_FLOOR: Record<ModelKey, number> = { 'leaf-ir': 0.3, 'bge-small': 0.5, granite: 0.4 };
 
 /**
  * Relative cut-off on the meaning leg: a hit is kept only if score >= max(floor, topMeaningScore - margin), so a

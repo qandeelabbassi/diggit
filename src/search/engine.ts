@@ -17,6 +17,21 @@ export interface SearchEngine {
 // The same tokenizer for indexing and searching: MiniSearch's default one is never used.
 const tokenize = (text: string): string[] => text.split(SPLIT).filter(Boolean);
 
+/**
+ * Typo tolerance by query-term length (the stemmed term MiniSearch searches for): none under 5 letters, at most 1
+ * edit for 5 to 7 letters, at most 2 edits for 8 or more. `false` means exact matching only. Tightened after the
+ * real-library check: a 4-letter term ("knot", the stem of "knots") allowed 1 edit and matched "not" and "know".
+ */
+export function fuzzyEdits(term: string): number | false {
+  const n = [...term].length;
+  return n < 5 ? false : n < 8 ? 1 : 2;
+}
+
+/** Prefix matching only for the term being typed (the last one) and only from 3 letters. */
+export function prefixAllowed(term: string, index: number, terms: readonly string[]): boolean {
+  return index === terms.length - 1 && [...term].length >= 3;
+}
+
 /** True when no matched document term equals a query term or starts with one (prefix), so every match was fuzzy. */
 export function isFuzzyOnly(matched: readonly string[], queryTerms: readonly string[]): boolean {
   for (const t of matched) for (const q of queryTerms) if (t === q || t.startsWith(q)) return false;
@@ -34,8 +49,8 @@ export class KeywordEngine implements SearchEngine {
     searchOptions: {
       tokenize,
       processTerm: queryTerm,
-      prefix: true,
-      fuzzy: (term) => (term.length >= 4 ? 0.2 : false),
+      prefix: prefixAllowed,
+      fuzzy: fuzzyEdits,
       combineWith: 'AND',
       boost: { title: 2, author: 1.5, context: 1.5, text: 1 },
     },

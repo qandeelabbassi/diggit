@@ -14,12 +14,14 @@ measured at floor 0.30). All rows come from a 40-item synthetic demo library wit
 positive, 6 negative): indicative only, SC5's real-library test set is a follow-up. Rows are appended below the table,
 so keep this note above it.
 
-Revision after the user's real-library check (03-EVAL.md `## Decision revision`): the shipped meaning cut-off is now
-absolute floor 0.60 plus a relative margin 0.08 (keep a hit only if score >= max(0.60, top - 0.08)), and keyword hits
-that matched only through fuzzy edits rank after every other hit. The shipped row is therefore the LAST bge-small row
-with floor 0.60 (the table has no margin column; margin 0.08 and the fuzzy-only demotion were on for that run). On the
-same synthetic library it moved top-3 100.0% -> 97.7%, MRR 0.966 -> 0.943, false-positive 50.0% -> 50.0%: the demo
-library has no real-data noise tail, so these rows cannot show the benefit.
+Revision after the user's real-library checks (03-EVAL.md `## Decision revision`, two rounds). Shipped now: meaning
+cut-off = absolute floor 0.50 plus a relative margin 0.08 (keep a hit only if score >= max(0.50, top - 0.08)); keyword
+hits that matched only through fuzzy edits rank after every other hit; keyword typo tolerance is none under 5 letters,
+1 edit for 5 to 7, 2 edits for 8+, prefix only on the last term from 3 letters. The shipped row is the LAST bge-small
+row (floor 0.50); the table has no margin column, so margin 0.08, the demotion and the tighter typo rules were on for
+that run. Synthetic library, floor 0.55 / no margin -> floor 0.60 (round 1) -> floor 0.50 (round 2): top-3 100.0% ->
+97.7% -> 100.0%, MRR 0.966 -> 0.943 -> 0.966, false-positive 50.0% -> 50.0% -> 100.0%. The demo library has no real-data
+noise tail, so these rows cannot show the benefit.
 
 | Date | Model | dtype | Positives | Negatives | top-3 | top-10 | MRR | False-positive rate | Query ms (p50) | Package MB | w keyword | w meaning | Floor | Keyword mode | Re-rank |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,3 +33,4 @@ library has no real-data noise tail, so these rows cannot show the benefit.
 | 2026-11-05 | granite | q8 | 44 | 6 | 97.7% | 97.7% | 0.968 | 100.0% | 797 | 179.1 | 1.00 | 1.00 | 0.30 | and | on |
 | 2026-11-05 | bge-small | q8 | 44 | 6 | 100.0% | 100.0% | 0.966 | 50.0% | 27 | 128.4 | 1.00 | 1.00 | 0.55 | and | off |
 | 2026-11-05 | bge-small | q8 | 44 | 6 | 97.7% | 97.7% | 0.943 | 50.0% | 31 | 128.4 | 1.00 | 1.00 | 0.60 | and | off |
+| 2026-11-05 | bge-small | q8 | 44 | 6 | 100.0% | 100.0% | 0.966 | 100.0% | 47 | 128.4 | 1.00 | 1.00 | 0.50 | and | off |
