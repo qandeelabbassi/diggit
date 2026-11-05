@@ -17,6 +17,23 @@ export interface BackgroundProtocol {
   'sync.disconnect'(data: { platform: Platform; deleteData: boolean }): { deleted: number };
 }
 
+/** The on-device model as the offscreen document reports it to the page (SRCH-05, D-14, D-15). */
+export interface EmbedStatus {
+  /** `off` only in test builds that open the document without the model. */
+  state: 'off' | 'loading' | 'building' | 'ready' | 'unavailable';
+  /** Rows stored for the ACTIVE embedderId. */
+  n: number;
+  /** Items with real text to embed. */
+  m: number;
+  /** Items with no real text (placeholders). */
+  k: number;
+  backend: 'webgpu' | 'wasm' | null;
+  /** Closed failure kind, set only while `state` is `unavailable`. Never raw error text. */
+  reason?: FailureKind;
+  /** m - n, never negative. */
+  waiting: number;
+}
+
 export interface SearchResponse {
   queryId: number;
   /** The meta.seq the index reflected when it answered. */
@@ -44,8 +61,15 @@ export interface SearchProtocol {
     meaningOnly: string[];
   };
   'search.status'(): { ready: boolean; indexed: number; seq: number; failed: boolean; vectors: number };
-  /** Non-production builds only: hold or release index reconciliation (deterministic index-lag tests). */
-  'search.debug'(data: { hold: boolean }): { held: boolean };
+  /** Progress, backend and failure of the on-device model (no data; answered from the latest Worker report). */
+  'embed.status'(): EmbedStatus;
+  /** Re-runs model initialisation on the preferred backend. `accepted` is false while an init is already running. */
+  'embed.retry'(): { accepted: boolean };
+  /**
+   * Non-production builds only: hold or release index reconciliation (deterministic index-lag tests), and/or make
+   * the model fail now with a closed failure kind (`null` clears it, so the next init succeeds).
+   */
+  'search.debug'(data: { hold?: boolean; failEmbed?: FailureKind | null }): { held: boolean };
   /**
    * Non-production builds only: embed text in the embed Worker and report what ran. `device` forces a
    * backend (an unavailable WebGPU falls back to WASM), `loseDevice` destroys the WebGPU device first

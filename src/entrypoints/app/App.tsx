@@ -15,6 +15,7 @@ import { iterateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { useBrowseIds } from '@/hooks/use-browse-ids';
 import { useRoute } from '@/hooks/use-route';
+import { useSemanticStatus } from '@/hooks/use-semantic-status';
 import { useSearch } from '@/hooks/use-search';
 import { useDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, formatCount } from '@/lib/format';
@@ -33,6 +34,15 @@ export default function App() {
       <Routes />
     </ErrorBoundary>
   );
+}
+
+/**
+ * The status line with the on-device model's state. Polling lives here, so a progress update re-renders only this
+ * subtree and never the result list. Semantic work never feeds the header's busy state.
+ */
+function SemanticStatusLine({ text, enabled, allowed }: { text: string; enabled: boolean; allowed: boolean }) {
+  const status = useSemanticStatus(enabled);
+  return <StatusLine text={text} semantic={allowed ? status.view : undefined} />;
 }
 
 function Routes() {
@@ -286,7 +296,11 @@ function Library() {
             placeholder={placeholder}
             disabled={fieldDisabled}
           />
-          <StatusLine text={statusText} />
+          <SemanticStatusLine
+            text={statusText}
+            enabled={total !== undefined && total > 0}
+            allowed={(view === 'list' || view === 'no-match') && !building}
+          />
         </div>
         {(view === 'pending' || view === 'seeding' || view === 'importing') && <SkeletonRows />}
         {view === 'first-run' && (
