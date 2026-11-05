@@ -111,7 +111,7 @@ pass(`total output ${totalMb} MB (budget ${MAX_PACKAGE_BYTES / 1e6} MB)`);
 const jsFiles = files.filter((f) => f.endsWith('.js'));
 const background = read(path.join(OUT, 'background.js'));
 if (background.includes('diggitTestHooks')) fail('background.js contains diggitTestHooks');
-const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice', 'diggitEvalHooks'];
+const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice', 'diggitEvalHooks', 'holdSemantic', 'seedVectors', 'debug.canary'];
 for (const file of jsFiles) {
   const text = read(file);
   for (const needle of HOOK_STRINGS) {

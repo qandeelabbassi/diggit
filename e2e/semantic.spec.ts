@@ -184,3 +184,127 @@ test('backfill: query embedding while a WASM backfill runs (spike S5)', async ({
   expect(sorted.length).toBeGreaterThanOrEqual(10);
   expect((await status(sw)).vectors).toBeLessThan(10_000);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Swap rules (D-16). `holdSemantic` parks the meaning leg so "pending" can be observed; `seedVectors` gives the library
+// pseudo-random vectors and queries a synthetic vector, so the first two cases need no model (a random vector is never
+// within the 0.30 floor of another, i.e. the merged result equals the keyword result).
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface PageHooks {
+  diggitPageHooks: { holdSemantic(on: boolean): Promise<void>; seedVectors(count: number): Promise<number> };
+}
+const holdSemantic = (page: Page, on: boolean) =>
+  page.evaluate((value) => (globalThis as unknown as PageHooks).diggitPageHooks.holdSemantic(value), on);
+const seedVectors = (page: Page, count: number) =>
+  page.evaluate((n) => (globalThis as unknown as PageHooks).diggitPageHooks.seedVectors(n), count);
+
+const NONSENSE = 'qzxvjkw';
+
+test('swap: no-match waits for the meaning leg, shows after its empty answer, and after the 3 s ceiling', async ({ sw, context }) => {
+  const page = await openApp(sw, context);
+  await loadLibrary(page, 'standard');
+  expect(await seedVectors(page, 40)).toBe(40);
+  const search = page.getByLabel('Search saved items');
+  const noMatch = page.getByText('Nothing matches');
+
+  // Meaning leg parked: the keyword leg is empty, the previous list stays and nothing says "Nothing matches".
+  await holdSemantic(page, true);
+  await search.fill(NONSENSE);
+  await page.waitForTimeout(1500);
+  await expect(noMatch).toHaveCount(0);
+  await expect(page.getByTestId('item-row').first()).toBeVisible();
+
+  // Released with an empty merged result: now it is final.
+  await holdSemantic(page, false);
+  await expect(noMatch).toBeVisible({ timeout: 10_000 });
+
+  // The ceiling: a parked leg stops blocking the verdict after 3 s.
+  await holdSemantic(page, true);
+  await search.fill('');
+  await expect(page.getByTestId('item-row').first()).toBeVisible();
+  await search.fill(`${NONSENSE}x`);
+  await page.waitForTimeout(1500);
+  await expect(noMatch).toHaveCount(0);
+  await expect(noMatch).toBeVisible({ timeout: 5_000 });
+  // A late answer is still applied by the normal rule (here: empty again, so still no match).
+  await holdSemantic(page, false);
+  await page.waitForTimeout(600);
+  await expect(noMatch).toBeVisible();
+});
+
+test('swap: an identical merged result changes nothing on screen', async ({ sw, context }) => {
+  const page = await openApp(sw, context);
+  await loadLibrary(page, 'standard');
+  await seedVectors(page, 40);
+  const search = page.getByLabel('Search saved items');
+
+  await holdSemantic(page, true);
+  await search.fill('pricing');
+  await expect(page.getByTestId('item-row').first()).toBeVisible();
+  await expect(page.getByText(/results? for/)).toBeVisible();
+
+  // Watch the list: after this point any DOM change or replaced row node is a re-render.
+  await page.evaluate(() => {
+    const list = document.querySelector('[role="listbox"]')!;
+    const w = window as unknown as { __mutations: number; __firstRow: Element | null };
+    w.__mutations = 0;
+    w.__firstRow = list.querySelector('[role="option"]');
+    new MutationObserver((records) => (w.__mutations += records.length)).observe(list, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+  await holdSemantic(page, false);
+  await page.waitForTimeout(1200);
+  const after = await page.evaluate(() => {
+    const w = window as unknown as { __mutations: number; __firstRow: Element | null };
+    return { mutations: w.__mutations, sameNode: document.querySelector('[role="listbox"] [role="option"]') === w.__firstRow };
+  });
+  expect(after).toEqual({ mutations: 0, sameNode: true });
+
+  // Whitespace around the words is not a new query.
+  await search.fill('pricing  ');
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as unknown as { __mutations: number }).__mutations)).toBe(0);
+});
+
+test('swap: the merged list replaces the keyword list silently and the selection follows its item', async ({ sw, context }) => {
+  const page = await openApp(sw, context, { meaning: true });
+  await loadLibrary(page, 'standard');
+  await waitForVectors(sw);
+  const search = page.getByLabel('Search saved items');
+  // Keep the pointer off the rows: a hover colour transition under a moving list is not a swap animation.
+  await page.mouse.move(2, 2);
+  const selectedId = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('[role="option"][aria-selected="true"]');
+      return decodeURIComponent((row?.getAttribute('href') ?? '').split('#/sample/')[1] ?? '');
+    });
+
+  await holdSemantic(page, true);
+  await search.fill('pricing agencies');
+  await expect(page.getByTestId('item-row').first()).toBeVisible();
+  await expect(page.getByText('Similar in meaning')).toHaveCount(0);
+  const rows = page.getByTestId('item-row');
+  const keywordCount = await rows.count();
+  expect(keywordCount).toBeGreaterThan(0);
+
+  // Before any arrow key the selection is row 1; after one it is pinned to an item id.
+  await search.press('ArrowDown');
+  const chosen = await selectedId();
+  expect(chosen).not.toBe('');
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+
+  await holdSemantic(page, false);
+  await expect(page.getByText('Similar in meaning').first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => rows.count()).toBeGreaterThan(keywordCount);
+  expect(await selectedId()).toBe(chosen);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  // The swap itself starts no CSS animation (a colour transition on a row the pointer rests on is not one).
+  const swapAnimations = () =>
+    page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation).map((a) => (a as CSSAnimation).animationName));
+  expect(await swapAnimations()).toEqual([]);
+});

@@ -191,14 +191,42 @@ function dropVectors(msg: VectorsMessage): void {
 // ---------------------------------------------------------------------------------------------
 
 interface Request {
-  kind: 'query' | 'semantic' | 'status' | 'hold' | 'space' | 'vectors' | 'drop';
+  kind: 'query' | 'semantic' | 'status' | 'hold' | 'space' | 'vectors' | 'drop' | 'seed';
   rid: number;
   queryId?: number;
   query?: string;
   hold?: boolean;
+  count?: number;
   vector?: unknown;
   embedderId?: unknown;
   mode?: 'hybrid' | 'keyword' | 'meaning';
+}
+
+/** The embedder space the perf seam seeds (test builds only; a real model's ids never match it). */
+const SEEDED_SPACE = `${SHIPPED_MODEL}:seeded`;
+
+/**
+ * Test builds only (perf runs at 10k without real inference): holds pseudo-random unit vectors for the first
+ * `count` items, in their own space. Never reachable in production, the message kind is not handled there.
+ */
+async function seedVectors(count: number): Promise<number> {
+  setActiveSpace(SEEDED_SPACE);
+  const ids = ((await db.items.toCollection().primaryKeys()) as string[]).slice(0, count);
+  let state = 0x9e3779b9;
+  const vec = new Float32Array(DIM);
+  for (const id of ids) {
+    let norm = 0;
+    for (let d = 0; d < DIM; d++) {
+      state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x297a2d39) >>> 0;
+      vec[d] = state / 0x80000000 - 1;
+      norm += vec[d]! * vec[d]!;
+    }
+    norm = Math.sqrt(norm);
+    for (let d = 0; d < DIM; d++) vec[d] = vec[d]! / norm;
+    upsertVector(id, vec);
+  }
+  lastKeyword = null;
+  return vectorIds.size;
 }
 
 /** 'pending' when a meaning stage can follow this keyword reply, 'off' when it never will (D-11). */
@@ -248,6 +276,11 @@ scope.onmessage = (event) => {
       reconcileAndReport();
     }
     scope.postMessage({ rid: msg.rid, held });
+  } else if (import.meta.env.MODE !== 'production' && msg.kind === 'seed') {
+    void seedVectors(typeof msg.count === 'number' ? Math.max(0, Math.floor(msg.count)) : 0).then(
+      (seeded) => scope.postMessage({ rid: msg.rid, seeded }),
+      () => scope.postMessage({ rid: msg.rid, seeded: -1 }),
+    );
   } else if (msg.kind === 'space') {
     if (typeof msg.embedderId === 'string') setActiveSpace(msg.embedderId);
   } else if (msg.kind === 'vectors') {

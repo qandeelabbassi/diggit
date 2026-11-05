@@ -33,6 +33,7 @@ export type EmbedRequest =
   | { kind: 'embedQuery'; rid: number; text: string }
   | { kind: 'embedDocs'; rid: number; texts: string[] }
   | { kind: 'debug.loseDevice'; rid: number }
+  | { kind: 'debug.canary'; rid: number }
   /** Unsolicited: a query was just sent, so keep backfill batches small for a while (D-10). */
   | { kind: 'activity' };
 
@@ -362,5 +363,13 @@ scope.onmessage = (event) => {
     const device = webgpu?.device;
     if (device?.destroy) device.destroy();
     scope.postMessage({ rid: msg.rid, destroyed: Boolean(device?.destroy) });
+  } else if (import.meta.env.MODE !== 'production' && msg.kind === 'debug.canary') {
+    // EMB-01 control: the Worker's own global fetch (not the guarded env.fetch) to a remote origin. With the network
+    // cut it must reject; the offline spec also sees the attempt in the Worker's own request log.
+    // eslint-disable-next-line no-restricted-globals -- deliberate remote call: the EMB-01 control, test builds only
+    fetch('https://example.com/canary').then(
+      (response) => scope.postMessage({ rid: msg.rid, canary: 'resolved', status: response.status }),
+      (error: unknown) => scope.postMessage({ rid: msg.rid, canary: 'rejected', message: String(error) }),
+    );
   }
 };

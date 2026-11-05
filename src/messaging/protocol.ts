@@ -67,9 +67,19 @@ export interface SearchProtocol {
   'embed.retry'(): { accepted: boolean };
   /**
    * Non-production builds only: hold or release index reconciliation (deterministic index-lag tests), and/or make
-   * the model fail now with a closed failure kind (`null` clears it, so the next init succeeds).
+   * the model fail now with a closed failure kind (`null` clears it, so the next init succeeds); `holdSemantic`
+   * parks `search.semantic` before it embeds (a pending meaning leg on demand); `seedVectors` gives the first n
+   * items pseudo-random unit vectors in a space of their own and makes queries use a synthetic vector (10k perf
+   * runs without real inference).
    */
-  'search.debug'(data: { hold?: boolean; failEmbed?: FailureKind | null }): { held: boolean };
+  'search.debug'(data: {
+    hold?: boolean;
+    holdSemantic?: boolean;
+    seedVectors?: number;
+    /** The embed Worker calls the global `fetch` on a remote URL (EMB-01 control) and reports what happened. */
+    canary?: boolean;
+    failEmbed?: FailureKind | null;
+  }): { held: boolean; seeded?: number; canary?: { outcome: 'rejected' | 'resolved'; message?: string } };
   /**
    * Non-production builds only: embed text in the embed Worker and report what ran. `device` forces a
    * backend (an unavailable WebGPU falls back to WASM), `loseDevice` destroys the WebGPU device first
