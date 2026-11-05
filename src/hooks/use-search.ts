@@ -38,10 +38,28 @@ async function runQuery(query: string): Promise<SearchResponse> {
   }
 }
 
+/** Second stage: the offscreen document embeds the query and fuses the meaning leg in (D-11). Not retried. */
+function runSemantic(queryId: number, query: string): Promise<SearchResponse> {
+  return searchMsg.sendMessage('search.semantic', { queryId, query });
+}
+
+/** True when both responses show the same list, the same Badge set and the same total (apply-if-changed). */
+export function sameResult(a: SearchResponse | null, b: SearchResponse): boolean {
+  return (
+    a !== null &&
+    a.total === b.total &&
+    a.ids.length === b.ids.length &&
+    a.ids.every((id, i) => id === b.ids[i]) &&
+    (a.meaningOnly ?? []).join('\n') === (b.meaningOnly ?? []).join('\n')
+  );
+}
+
 /**
- * Keyword search through the offscreen Worker.
+ * Keyword search through the offscreen Worker, then the meaning leg merged in when it arrives.
  *
- * - Stale responses (an older query) are dropped.
+ * - Stale responses (an older query) are dropped, for both stages.
+ * - The keyword reply renders first. When it says `semantic: 'pending'` (3+ characters and vectors exist), the
+ *   page asks for the merged result and swaps it in with one state change, or sets nothing when it is identical.
  * - The index is "behind" while its meta.seq is below the page's live meta.seq (cold boot, or
  *   right after a library was written). Then status is `building`, `search.status` is polled
  *   every 200 ms (only while behind) and the current query runs once the index catches up.
@@ -102,6 +120,14 @@ export function useSearch(query: string): UseSearch {
         if (mine !== latest.current) return;
         setFailed(false);
         setResponse(next);
+        if (next.semantic !== 'pending') return;
+        runSemantic(next.queryId, query).then(
+          (merged) => {
+            if (mine === latest.current) setResponse((prev) => (sameResult(prev, merged) ? prev : merged));
+          },
+          // The meaning leg is best effort: the keyword results already on screen stand.
+          () => undefined,
+        );
       },
       () => {
         if (mine === latest.current) setFailed(true);

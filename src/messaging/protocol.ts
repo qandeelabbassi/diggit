@@ -24,12 +24,26 @@ export interface SearchResponse {
   total: number;
   ids: string[];
   terms: string[];
+  /**
+   * Keyword replies only: 'pending' when a `search.semantic` request can follow, 'off' when it never will
+   * (under 3 characters, or no vectors in the index yet). Absent on semantic replies.
+   */
+  semantic?: 'pending' | 'off';
+  /** Semantic replies only: ids that are in the meaning results and NOT in the keyword results. */
+  meaningOnly?: string[];
 }
 
 /** Handled by the offscreen document only (message types are disjoint per context). */
 export interface SearchProtocol {
   'search.query'(data: { queryId: number; query: string }): SearchResponse;
-  'search.status'(): { ready: boolean; indexed: number; seq: number; failed: boolean };
+  /**
+   * Second stage of a search: embeds the query on-device and fuses the meaning leg with the keyword leg
+   * (RRF). `mode` is honoured in non-production builds only (eval and parity runs).
+   */
+  'search.semantic'(data: { queryId: number; query: string; mode?: 'hybrid' | 'keyword' | 'meaning' }): SearchResponse & {
+    meaningOnly: string[];
+  };
+  'search.status'(): { ready: boolean; indexed: number; seq: number; failed: boolean; vectors: number };
   /** Non-production builds only: hold or release index reconciliation (deterministic index-lag tests). */
   'search.debug'(data: { hold: boolean }): { held: boolean };
   /**
@@ -50,6 +64,8 @@ export interface SearchProtocol {
     spaceChanges: string[];
     /** `loseDevice` only: whether a live WebGPU device existed to destroy. */
     deviceDestroyed?: boolean;
+    /** Embed time in ms of the last 200 `search.semantic` queries (spike S5: latency while a backfill runs). */
+    queryTimings: { ms: number; backfilling: boolean }[];
   };
 }
 

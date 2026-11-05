@@ -16,8 +16,8 @@ export async function bumpSeq(): Promise<void> {
  * callers never pass it.
  */
 export async function seedDemo(items: Item[], afterChunk?: () => void): Promise<void> {
-  await db.transaction('rw', db.items, db.meta, async () => {
-    await db.items.where('isDemo').equals(1).delete();
+  await db.transaction('rw', db.items, db.meta, db.embeddings, async () => {
+    await deleteDemoRows();
     for (let i = 0; i < items.length; i += CHUNK) {
       await db.items.bulkPut(items.slice(i, i + CHUNK));
       afterChunk?.();
@@ -26,10 +26,20 @@ export async function seedDemo(items: Item[], afterChunk?: () => void): Promise<
   });
 }
 
-/** Deletes only demo rows (isDemo 1) and bumps meta.seq, in one transaction. */
+/**
+ * Deletes the demo rows (isDemo 1) and their embeddings. Deleting data must delete the vectors derived from
+ * it, so this runs inside the caller's transaction, which must include `items` and `embeddings`.
+ */
+async function deleteDemoRows(): Promise<void> {
+  const ids = (await db.items.where('isDemo').equals(1).primaryKeys()) as string[];
+  await db.items.bulkDelete(ids);
+  await db.embeddings.bulkDelete(ids);
+}
+
+/** Deletes only demo rows (isDemo 1) and their embeddings and bumps meta.seq, in one transaction. */
 export async function removeDemo(): Promise<void> {
-  await db.transaction('rw', db.items, db.meta, async () => {
-    await db.items.where('isDemo').equals(1).delete();
+  await db.transaction('rw', db.items, db.meta, db.embeddings, async () => {
+    await deleteDemoRows();
     await bumpSeq();
   });
 }

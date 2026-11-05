@@ -22,6 +22,8 @@ export interface ResultRowProps {
   /** Matched terms from the engine; empty in browse mode. */
   terms?: Set<string>;
   selected?: boolean;
+  /** In the meaning results but not the keyword results: shows the "Similar in meaning" Badge and no highlights. */
+  meaningOnly?: boolean;
   /** Renders the skeleton variant (same 128px box) while the row's data is loading. */
   loading?: boolean;
   /** Skeleton only: show the media block. */
@@ -101,6 +103,7 @@ export function ResultRow({
   item,
   terms = NO_TERMS,
   selected = false,
+  meaningOnly = false,
   loading = false,
   withMedia = false,
   id,
@@ -109,6 +112,9 @@ export function ResultRow({
   now,
 }: ResultRowProps) {
   if (loading || !item) return <SkeletonRow withMedia={withMedia} />;
+
+  // A meaning-only row matched no query term, so nothing in it is highlighted.
+  const highlightTerms = meaningOnly ? NO_TERMS : terms;
 
   const isReddit = item.platform === 'reddit';
   const author = isReddit ? redditName(item.author, 'u/') : item.author;
@@ -131,14 +137,26 @@ export function ResultRow({
       data-testid="item-row"
       // Focus stays in the search field when a row is pressed.
       onMouseDown={(event) => event.preventDefault()}
-      className={cn('block h-32 overflow-hidden rounded-lg p-4 transition-colors hover:bg-muted', selected && 'bg-muted')}
+      className={cn(
+        'group/row block h-32 overflow-hidden rounded-lg p-4 transition-colors hover:bg-muted',
+        selected && 'bg-muted',
+      )}
     >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="outline" className="shrink-0 font-semibold">
           {PLATFORM_LABEL[item.platform]}
         </Badge>
-        <span className="min-w-0 truncate">{highlight(author, terms)}</span>
-        {showContext && <span className="min-w-0 truncate">{highlight(context, terms)}</span>}
+        {meaningOnly && (
+          // secondary equals the row's hover and selected fill, so the pill swaps to background there (UI-SPEC).
+          <Badge
+            variant="secondary"
+            className={cn('shrink-0 font-semibold', selected ? 'bg-background' : 'group-hover/row:bg-background')}
+          >
+            Similar in meaning
+          </Badge>
+        )}
+        <span className="min-w-0 truncate">{highlight(author, highlightTerms)}</span>
+        {showContext && <span className="min-w-0 truncate">{highlight(context, highlightTerms)}</span>}
         <Tooltip>
           {/* A span, not the default button: the whole row is one link, so nothing inside it is interactive. */}
           <TooltipTrigger render={<span className="ml-auto shrink-0" />}>{dateLabel(item, now)}</TooltipTrigger>
@@ -151,12 +169,12 @@ export function ResultRow({
             <div className="mb-1 truncate text-sm leading-normal font-semibold">
               {/* The prefix sits outside the highlighter and is not part of the indexed title. */}
               {item.kind === 'comment' && <span className="text-muted-foreground">Comment on </span>}
-              {highlight(item.title, terms)}
+              {highlight(item.title, highlightTerms)}
             </div>
           )}
           {item.text !== '' && (
             <p className="line-clamp-2 text-sm leading-normal text-muted-foreground">
-              {highlight(snippet(item.text, terms), terms)}
+              {highlight(snippet(item.text, highlightTerms), highlightTerms)}
             </p>
           )}
         </div>
