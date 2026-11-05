@@ -14,13 +14,16 @@ export interface UseSearch {
 const POLL_MS = 200;
 
 let ensured: Promise<unknown> | null = null;
-function ensureOnce(): Promise<unknown> {
+/** Asks the service worker for the offscreen document once; `forget` retries after the document was closed. */
+export function ensureOffscreen(forget = false): Promise<unknown> {
+  if (forget) ensured = null;
   ensured ??= bgMsg.sendMessage('offscreen.ensure').catch((error: unknown) => {
     ensured = null;
     throw error;
   });
   return ensured;
 }
+const ensureOnce = () => ensureOffscreen();
 
 let nextQueryId = 0;
 

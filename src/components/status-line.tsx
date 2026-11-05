@@ -1,12 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
+import { SemanticControl, SemanticSegment } from '@/components/semantic-status';
+import { milestone, percent, type SemanticView } from '@/lib/semantic-copy';
+import { cn } from '@/lib/utils';
 
 /** Screen readers hear a change at most this often, so per-keystroke counts never chatter. */
 const ANNOUNCE_EVERY_MS = 500;
 
-/** The polite live region under the search field: counts, or `Getting search ready…`. */
-export function StatusLine({ text }: { text: string }) {
+/**
+ * Milestone announcements for the semantic build (start, 25/50/75 %, done), spoken from a second, visually hidden
+ * polite region so the per-batch digits stay silent. Adjusts state during render (no effect, no ref).
+ */
+function useMilestones(view: SemanticView | undefined): string {
+  const [seen, setSeen] = useState<{ pct: number | null; text: string }>({ pct: null, text: '' });
+  let pct: number | null = null;
+  if (view?.kind === 'building') pct = percent(view.n, view.m);
+  // A ready view only counts as "done" when a visible build ran before it.
+  else if (view?.kind === 'ready') pct = seen.pct === null ? null : 100;
+  if (pct !== seen.pct) setSeen({ pct, text: milestone(seen.pct, pct) ?? seen.text });
+  return seen.text;
+}
+
+export interface StatusLineProps {
+  /** The count segment (`40 saved items, newest first`, …). */
+  text: string;
+  /** Meaning-search state; undefined renders nothing semantic. */
+  semantic?: SemanticView | undefined;
+  /** Retry for the unavailable state. The button is a sibling of the live region. */
+  onRetry?: (() => void) | undefined;
+  /** A Retry request is in flight: the button is disabled. */
+  retrying?: boolean;
+}
+
+/**
+ * The status row under the search field (UI-SPEC "Status line"): the polite live region holds the count segment
+ * (throttled, truncates first) and the semantic segment (never truncates); the controls are siblings so their
+ * labels are not re-announced; a second region speaks the semantic milestones.
+ */
+export function StatusLine({ text, semantic, onRetry, retrying = false }: StatusLineProps) {
   const [shown, setShown] = useState(text);
   const lastChange = useRef(0);
+  const milestoneText = useMilestones(semantic);
 
   useEffect(() => {
     if (text === shown) return;
@@ -18,9 +51,22 @@ export function StatusLine({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [text, shown]);
 
+  const showSegment = semantic !== undefined && semantic.kind !== 'ready';
+  // The unavailable sentence needs the whole row on a narrow page, so the count segment gives way there.
+  const unavailable = semantic?.kind === 'unavailable';
   return (
-    <p role="status" aria-live="polite" className="min-h-9 truncate pt-2 pb-3 text-xs text-muted-foreground">
-      {shown}
-    </p>
+    <div className="flex min-h-9 items-center gap-2 pt-2 pb-3 text-xs text-muted-foreground">
+      <p role="status" aria-live="polite" className="flex min-w-0 items-center">
+        <span className={cn('min-w-0 truncate', unavailable && '@max-narrow:hidden')}>{shown}</span>
+        {showSegment && shown !== '' && (
+          <span className={cn('shrink-0 whitespace-pre', unavailable && '@max-narrow:hidden')}> · </span>
+        )}
+        {showSegment && <SemanticSegment view={semantic} />}
+      </p>
+      {semantic !== undefined && <SemanticControl view={semantic} onRetry={onRetry} retrying={retrying} />}
+      <span aria-live="polite" aria-atomic="true" className="sr-only">
+        {milestoneText}
+      </span>
+    </div>
   );
 }

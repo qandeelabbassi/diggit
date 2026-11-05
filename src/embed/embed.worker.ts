@@ -14,7 +14,7 @@ import { MODELS, SHIPPED_MODEL, embedderIdFor, type Backend, type ModelKey } fro
 import { TEXT_VERSION, buildEmbedText } from './embed-text';
 import { Embedder, type TransformersLike } from './embedder';
 import { configureTransformersEnv } from './env';
-import { classifyFailure, type FailureKind } from './failure';
+import { FAILURE_REASON, classifyFailure, type FailureKind } from './failure';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -28,7 +28,8 @@ const scope = self as unknown as WorkerScope;
 configureTransformersEnv(transformers.env, scope.location.href);
 
 export type EmbedRequest =
-  | { kind: 'init'; rid: number; device?: 'webgpu' | 'wasm'; model?: ModelKey }
+  /** `failWith` (non-production only) makes this init fail with that closed kind, for the unavailable-state e2e. */
+  | { kind: 'init'; rid: number; device?: 'webgpu' | 'wasm'; model?: ModelKey; failWith?: FailureKind }
   | { kind: 'embedQuery'; rid: number; text: string }
   | { kind: 'embedDocs'; rid: number; texts: string[] }
   | { kind: 'debug.loseDevice'; rid: number }
@@ -59,10 +60,52 @@ function toBackend(backend: Backend): 'webgpu' | 'wasm' {
   return backend === 'webgpu' ? 'webgpu' : 'wasm';
 }
 
-async function init(device: 'webgpu' | 'wasm' | undefined, model: ModelKey | undefined): Promise<void> {
+// ---------------------------------------------------------------------------------------------
+// Progress report (SRCH-05, D-14, D-15). Unsolicited `progress` messages carry the state of the model and the
+// counts the status line shows; the offscreen main thread keeps the latest and answers `embed.status` from it.
+// Only closed failure kinds ever leave this file.
+// ---------------------------------------------------------------------------------------------
+type ProgressState = 'loading' | 'building' | 'ready' | 'unavailable';
+/** True from a reported failure until the next init: no backfill runs meanwhile (no retry loop, no flicker). */
+let unavailable = false;
+/** n: rows in the active embedderId; m: items with real text; k: items without. */
+const counts = { n: 0, m: 0, k: 0 };
+
+function activeBackend(): 'webgpu' | 'wasm' | null {
+  return embedder?.ready ? toBackend(embedder.backend) : null;
+}
+
+function postProgress(state: ProgressState, failure?: FailureKind): void {
+  unavailable = state === 'unavailable';
+  scope.postMessage({
+    kind: 'progress',
+    state,
+    n: counts.n,
+    m: counts.m,
+    k: counts.k,
+    backend: activeBackend(),
+    ...(unavailable && failure ? { failure } : {}),
+  });
+}
+
+function reportFailure(failure: FailureKind): void {
+  scope.postMessage({ kind: 'failed', failure });
+  postProgress('unavailable', failure);
+}
+
+async function init(
+  device: 'webgpu' | 'wasm' | undefined,
+  model: ModelKey | undefined,
+  failWith: FailureKind | undefined,
+): Promise<void> {
+  postProgress('loading');
   if (embedder) await embedder.dispose();
   embedder = undefined;
   modelKey = model ?? SHIPPED_MODEL;
+  if (failWith) {
+    reportFailure(failWith);
+    throw new Error('injected failure');
+  }
   const next = new Embedder({
     transformers: transformers as unknown as TransformersLike,
     modelKey,
@@ -77,7 +120,7 @@ async function init(device: 'webgpu' | 'wasm' | undefined, model: ModelKey | und
   try {
     await next.init();
   } catch (error) {
-    scope.postMessage({ kind: 'failed', failure: classifyFailure(error) });
+    reportFailure(classifyFailure(error));
     throw error;
   }
   embedder = next;
@@ -85,8 +128,12 @@ async function init(device: 'webgpu' | 'wasm' | undefined, model: ModelKey | und
   requestReconcile();
 }
 
-function runInit(device: 'webgpu' | 'wasm' | undefined, model: ModelKey | undefined): Promise<void> {
-  const run = initChain.then(() => init(device, model));
+function runInit(
+  device: 'webgpu' | 'wasm' | undefined,
+  model: ModelKey | undefined,
+  failWith: FailureKind | undefined,
+): Promise<void> {
+  const run = initChain.then(() => init(device, model, failWith));
   initChain = run.catch(() => undefined);
   initializing = run;
   return run;
@@ -164,7 +211,7 @@ async function embedBatch(mine: Embedder, embedderId: string, batch: BatchItem[]
     // A run that started on WebGPU and failed leaves this Worker's ORT unusable (spike S4): ask the host to
     // replace the Worker. Anything else is reported by closed kind and not retried here.
     if (startedOnGpu) scope.postMessage({ kind: 'restart' });
-    else scope.postMessage({ kind: 'failed', failure: classifyFailure(error) });
+    else reportFailure(classifyFailure(error));
     return false;
   }
   // The embedder may have switched space while this batch ran: those vectors do not belong to `embedderId`.
@@ -172,6 +219,8 @@ async function embedBatch(mine: Embedder, embedderId: string, batch: BatchItem[]
   const rows: EmbeddingRow[] = batch.map((b, i) => ({ id: b.id, embedderId, vec: vectors[i]!, srcDate: b.sortDate }));
   await db.embeddings.bulkPut(rows);
   for (const b of batch) known.set(b.id, b.sortDate);
+  counts.n += batch.length;
+  postProgress(counts.n < counts.m ? 'building' : 'ready');
   const dim = vectors[0]?.length ?? 0;
   const flat = new Float32Array(dim * batch.length);
   vectors.forEach((vector, i) => flat.set(vector, i * dim));
@@ -182,7 +231,7 @@ async function embedBatch(mine: Embedder, embedderId: string, batch: BatchItem[]
 async function reconcileOnce(): Promise<void> {
   const mine = embedder;
   // Only the shipped model has a backfill: the debug seam may load other candidates for experiments.
-  if (!mine || !mine.ready || mine.key !== SHIPPED_MODEL) return;
+  if (!mine || !mine.ready || mine.key !== SHIPPED_MODEL || unavailable) return;
   const embedderId = idOf(mine);
   await refreshKnown(embedderId);
 
@@ -203,6 +252,10 @@ async function reconcileOnce(): Promise<void> {
     ...foreign.map((id) => ({ id, embedderId: '', srcDate: 0 })),
   ];
   const plan = planBackfill(items, rows, embedderId);
+  counts.n = plan.n;
+  counts.m = plan.m;
+  counts.k = items.length - plan.m;
+  postProgress(plan.todo.length > 0 ? 'building' : 'ready');
 
   if (plan.orphans.length > 0) {
     await db.embeddings.bulkDelete(plan.orphans);
@@ -257,7 +310,12 @@ scope.onmessage = (event) => {
   const msg = event.data as EmbedRequest;
   if (msg.kind === 'init') {
     const device = msg.device === 'webgpu' || msg.device === 'wasm' ? msg.device : undefined;
-    runInit(device, validModel(msg.model)).then(
+    // Only a non-production build honours `failWith`; production never reads it.
+    const failWith =
+      import.meta.env.MODE !== 'production' && typeof msg.failWith === 'string' && msg.failWith in FAILURE_REASON
+        ? msg.failWith
+        : undefined;
+    runInit(device, validModel(msg.model), failWith).then(
       () => scope.postMessage({ rid: msg.rid, backend: toBackend(embedder!.backend), embedderId: currentId() }),
       (error) => fail(msg.rid, error),
     );
