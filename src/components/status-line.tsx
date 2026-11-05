@@ -1,17 +1,34 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SemanticControl, SemanticSegment } from '@/components/semantic-status';
-import type { SemanticView } from '@/lib/semantic-copy';
+import { milestone, percent, type SemanticView } from '@/lib/semantic-copy';
+import { cn } from '@/lib/utils';
 
 /** Screen readers hear a change at most this often, so per-keystroke counts never chatter. */
 const ANNOUNCE_EVERY_MS = 500;
+
+/**
+ * Milestone announcements for the semantic build (start, 25/50/75 %, done), spoken from a second, visually hidden
+ * polite region so the per-batch digits stay silent. Adjusts state during render (no effect, no ref).
+ */
+function useMilestones(view: SemanticView | undefined): string {
+  const [seen, setSeen] = useState<{ pct: number | null; text: string }>({ pct: null, text: '' });
+  let pct: number | null = null;
+  if (view?.kind === 'building') pct = percent(view.n, view.m);
+  // A ready view only counts as "done" when a visible build ran before it.
+  else if (view?.kind === 'ready') pct = seen.pct === null ? null : 100;
+  if (pct !== seen.pct) setSeen({ pct, text: milestone(seen.pct, pct) ?? seen.text });
+  return seen.text;
+}
 
 export interface StatusLineProps {
   /** The count segment (`40 saved items, newest first`, …). */
   text: string;
   /** Meaning-search state; undefined renders nothing semantic. */
   semantic?: SemanticView | undefined;
-  /** Retry control for the unavailable state; rendered next to the live region. */
-  control?: ReactNode;
+  /** Retry for the unavailable state. The button is a sibling of the live region. */
+  onRetry?: (() => void) | undefined;
+  /** A Retry request is in flight: the button is disabled. */
+  retrying?: boolean;
 }
 
 /**
@@ -19,11 +36,10 @@ export interface StatusLineProps {
  * (throttled, truncates first) and the semantic segment (never truncates); the controls are siblings so their
  * labels are not re-announced; a second region speaks the semantic milestones.
  */
-export function StatusLine({ text, semantic, control }: StatusLineProps) {
+export function StatusLine({ text, semantic, onRetry, retrying = false }: StatusLineProps) {
   const [shown, setShown] = useState(text);
   const lastChange = useRef(0);
-  // Milestone text for the sr-only region (start, 25/50/75 %, done) is added with the screen-reader contract.
-  const milestoneText = '';
+  const milestoneText = useMilestones(semantic);
 
   useEffect(() => {
     if (text === shown) return;
@@ -35,16 +51,19 @@ export function StatusLine({ text, semantic, control }: StatusLineProps) {
     return () => clearTimeout(timer);
   }, [text, shown]);
 
-  const showSegment = semantic !== undefined && (semantic.kind === 'loading' || semantic.kind === 'building');
+  const showSegment = semantic !== undefined && semantic.kind !== 'ready';
+  // The unavailable sentence needs the whole row on a narrow page, so the count segment gives way there.
+  const unavailable = semantic?.kind === 'unavailable';
   return (
     <div className="flex min-h-9 items-center gap-2 pt-2 pb-3 text-xs text-muted-foreground">
       <p role="status" aria-live="polite" className="flex min-w-0 items-center">
-        <span className="min-w-0 truncate">{shown}</span>
-        {showSegment && shown !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
+        <span className={cn('min-w-0 truncate', unavailable && '@max-narrow:hidden')}>{shown}</span>
+        {showSegment && shown !== '' && (
+          <span className={cn('shrink-0 whitespace-pre', unavailable && '@max-narrow:hidden')}> · </span>
+        )}
         {showSegment && <SemanticSegment view={semantic} />}
       </p>
-      {control}
-      {semantic?.kind === 'ready' && <SemanticControl view={semantic} />}
+      {semantic !== undefined && <SemanticControl view={semantic} onRetry={onRetry} retrying={retrying} />}
       <span aria-live="polite" aria-atomic="true" className="sr-only">
         {milestoneText}
       </span>

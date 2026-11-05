@@ -40,9 +40,26 @@ export default function App() {
  * The status line with the on-device model's state. Polling lives here, so a progress update re-renders only this
  * subtree and never the result list. Semantic work never feeds the header's busy state.
  */
-function SemanticStatusLine({ text, enabled, allowed }: { text: string; enabled: boolean; allowed: boolean }) {
+function SemanticStatusLine({
+  text,
+  enabled,
+  allowed,
+  focusSearch,
+}: {
+  text: string;
+  enabled: boolean;
+  allowed: boolean;
+  focusSearch(): void;
+}) {
   const status = useSemanticStatus(enabled);
-  return <StatusLine text={text} semantic={allowed ? status.view : undefined} />;
+  // The Retry button disappears once the model is loading again, so focus goes to the search field first.
+  const onRetry = () => {
+    focusSearch();
+    void status.retry();
+  };
+  return (
+    <StatusLine text={text} semantic={allowed ? status.view : undefined} onRetry={onRetry} retrying={status.retrying} />
+  );
 }
 
 function Routes() {
@@ -300,6 +317,7 @@ function Library() {
             text={statusText}
             enabled={total !== undefined && total > 0}
             allowed={(view === 'list' || view === 'no-match') && !building}
+            focusSearch={() => inputRef.current?.focus()}
           />
         </div>
         {(view === 'pending' || view === 'seeding' || view === 'importing') && <SkeletonRows />}

@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import type { FailureKind } from '@/embed/failure';
+import { bgMsg, searchMsg } from '@/messaging/protocol';
 
 /**
  * Page-side test seams for Playwright (non-production builds only). Production builds never set
@@ -83,6 +85,15 @@ if (enabled) {
     },
     denyPermission: () => {
       denyPermissionOn = true;
+    },
+    /**
+     * Makes the on-device model fail now with a closed kind (`load`, `oom`, `lost`, `other`), which shows the
+     * unavailable state and Retry; `null` clears it so the next init (Retry) can succeed. Routed through the
+     * offscreen document's `search.debug` seam, which does not exist in production builds.
+     */
+    failEmbed: async (kind: FailureKind | null) => {
+      await bgMsg.sendMessage('offscreen.ensure');
+      await searchMsg.sendMessage('search.debug', { failEmbed: kind });
     },
     releaseFirstRead: () => {
       firstReadReleased = true;

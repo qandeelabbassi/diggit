@@ -1,7 +1,7 @@
 // Every string of the semantic-index status (03-UI-SPEC "Copywriting Contract"), as pure functions so the copy is
 // unit-testable and the components stay presentational. Numbers use Intl.NumberFormat and Intl.PluralRules.
 import { MODELS, SHIPPED_MODEL } from '@/embed/config';
-import type { FailureKind } from '@/embed/failure';
+import { FAILURE_REASON, type FailureKind } from '@/embed/failure';
 
 /** After the first full build, catch-up shows progress only when more than this many items are waiting. */
 export const SEMANTIC_PROGRESS_MIN = 50;
@@ -44,6 +44,15 @@ export function segmentText(view: { state: 'loading' } | { state: 'building'; n:
   return `${head}${tail}`;
 }
 
+/**
+ * The sentence for a failed model. `{reason}` comes from the closed set only: item text and raw error messages
+ * are never shown, so a value outside the set falls back to the catch-all (T-03-19).
+ */
+export function unavailableText(kind: FailureKind): string {
+  const reason = Object.hasOwn(FAILURE_REASON, kind) ? FAILURE_REASON[kind] : FAILURE_REASON.other;
+  return `Meaning search unavailable: ${reason}. Keyword search still works.`;
+}
+
 /** Accessible name of the info trigger. */
 export function infoLabel(args: { label: string; backend: SemanticBackend | null; m: number }): string {
   const where = args.backend === null ? '' : `, on-device (${backendLabel(args.backend)})`;
@@ -54,6 +63,8 @@ export function infoLabel(args: { label: string; backend: SemanticBackend | null
 export function tooltipLines(args: { backend: SemanticBackend | null; m: number; k: number; label: string }): string[] {
   const where = args.backend === null ? '' : ` running on-device (${backendLabel(args.backend)})`;
   const lines = [`Meaning search is on,${where || ' running on-device'} with ${args.label}.`];
+  // Placed after line 1: WebGPU is the fast path, so its absence is worth one plain sentence.
+  if (args.backend === 'wasm') lines.push("WebGPU isn't available here, so indexing is slower.");
   const items = plurals.select(args.m) === 'one' ? 'item' : 'items';
   let count = `${fmt(args.m)} ${items} searchable by meaning.`;
   if (args.k > 0) count += ` ${fmt(args.k)} ${plurals.select(args.k) === 'one' ? 'has' : 'have'} no text to match.`;
@@ -64,6 +75,21 @@ export function tooltipLines(args: { backend: SemanticBackend | null; m: number;
 /** Progress as a whole percent, rounded down so 100 only ever means done. */
 export function percent(n: number, m: number): number {
   return m <= 0 ? 0 : Math.floor((100 * Math.min(n, m)) / m);
+}
+
+const MILESTONES = [25, 50, 75] as const;
+
+/**
+ * The screen-reader announcement for a change in build progress, or null when there is nothing new to say.
+ * Percentages are whole numbers, `null` means "no visible build", and 100 means done. Start, 25/50/75 % and done
+ * are each spoken once; a big jump reports the highest milestone it crossed.
+ */
+export function milestone(prev: number | null, next: number | null): string | null {
+  if (next === null) return null;
+  if (next >= 100) return prev === null || prev < 100 ? 'Meaning search is ready' : null;
+  if (prev === null || prev >= 100) return 'Semantic index building';
+  const crossed = MILESTONES.filter((step) => prev < step && next >= step).at(-1);
+  return crossed === undefined ? null : `Semantic index ${crossed}% built`;
 }
 
 /** What the page learns from the offscreen document (`embed.status`). */
