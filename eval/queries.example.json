@@ -1,0 +1,12 @@
+[
+  {
+    "query": "<your half-memory here>",
+    "expected": ["<id of the saved item you were trying to find>"],
+    "note": "Optional free text for yourself. Format example only."
+  },
+  {
+    "query": "<something you never saved>",
+    "expected": [],
+    "note": "An empty expected list marks a negative query: nothing in the library should match."
+  }
+]
