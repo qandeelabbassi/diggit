@@ -114,6 +114,20 @@ export default defineBackground(() => {
       await ensureOffscreen();
       return searchMsg.sendMessage('search.status');
     };
+    // Meaning stage alone (03-09 parity and latency specs), with a leg choice, the model state, and the debug seam.
+    let semanticId = 0;
+    const searchSemantic = async (query: string, mode: 'hybrid' | 'keyword' | 'meaning' = 'hybrid') => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('search.semantic', { queryId: ++semanticId, query, mode });
+    };
+    const embedStatus = async () => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('embed.status');
+    };
+    const searchDebug = async (data: Parameters<typeof searchMsg.sendMessage<'search.debug'>>[1]) => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('search.debug', data);
+    };
     const searchKeyword = async (query: string) => {
       await ensureOffscreen();
       return searchMsg.sendMessage('search.query', { queryId: 1, query });
@@ -135,6 +149,9 @@ export default defineBackground(() => {
       holdIndex,
       embedDebug,
       searchStatus,
+      searchSemantic,
+      embedStatus,
+      searchDebug,
       searchKeyword,
       setEmbeddingOff,
       setRedditOrigin,

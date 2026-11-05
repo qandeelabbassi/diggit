@@ -305,6 +305,9 @@ function syntheticVector(query: string): Float32Array {
   return vec;
 }
 const MAX_DEBUG_TEXTS = 32;
+/** Re-ranker trial (03-09, non-production only): set through `search.debug`, applied after fusion in `search.semantic`. */
+let rerankTrial: { enabled: boolean; topN: 10 | 20; maxLength: 128 | 256; device: 'wasm' | 'webgpu' } | null = null;
+const RERANK_TIMEOUT_MS = 60_000;
 
 function assertOwn(sender: { id?: string }): void {
   if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
@@ -353,6 +356,14 @@ searchMsg.onMessage('search.semantic', async ({ data, sender }) => {
     }
   }
   const result = await search.call({ kind: 'semantic', queryId: data.queryId, query, vector, embedderId, mode });
+  if (import.meta.env.MODE !== 'production' && rerankTrial?.enabled && mode !== 'keyword' && Array.isArray(result.ids)) {
+    const { topN, maxLength, device } = rerankTrial;
+    const ids = result.ids as string[];
+    const reply = await embed.call({ kind: 'debug.rerank', query, ids: ids.slice(0, topN), maxLength, device }, RERANK_TIMEOUT_MS);
+    if (typeof reply.failure === 'string') throw new Error('Re-ranker trial unavailable');
+    result.ids = [...(reply.ids as string[]), ...ids.slice(topN)];
+    result.rerankMs = reply.ms as number;
+  }
   return result as unknown as SearchResponse & { meaningOnly: string[] };
 });
 
@@ -390,7 +401,14 @@ if (import.meta.env.MODE !== 'production') {
       (data.holdSemantic !== undefined && typeof data.holdSemantic !== 'boolean') ||
       (data.canary !== undefined && typeof data.canary !== 'boolean') ||
       (data.seedVectors !== undefined && !(Number.isFinite(data.seedVectors) && data.seedVectors >= 0)) ||
-      (data.failEmbed !== undefined && data.failEmbed !== null && !FAILURE_KINDS.has(data.failEmbed))
+      (data.failEmbed !== undefined && data.failEmbed !== null && !FAILURE_KINDS.has(data.failEmbed)) ||
+      (data.rerankTrial !== undefined &&
+        !(
+          typeof data.rerankTrial.enabled === 'boolean' &&
+          (data.rerankTrial.topN === 10 || data.rerankTrial.topN === 20) &&
+          (data.rerankTrial.maxLength === 128 || data.rerankTrial.maxLength === 256) &&
+          (data.rerankTrial.device === undefined || data.rerankTrial.device === 'wasm' || data.rerankTrial.device === 'webgpu')
+        ))
     ) {
       throw new Error('Rejected: malformed search.debug');
     }
@@ -420,6 +438,9 @@ if (import.meta.env.MODE !== 'production') {
       const reply = await search.call({ kind: 'seed', count: data.seedVectors }, 120_000);
       seeded = reply.seeded as number;
       syntheticQueries = seeded > 0;
+    }
+    if (data.rerankTrial !== undefined) {
+      rerankTrial = data.rerankTrial.enabled ? { ...data.rerankTrial, device: data.rerankTrial.device ?? 'wasm' } : null;
     }
     if (data.failEmbed !== undefined) {
       injectedFailure = data.failEmbed;
