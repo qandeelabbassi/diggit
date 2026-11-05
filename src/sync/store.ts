@@ -107,7 +107,28 @@ export async function mergeItems(
   const rows = items.map((item, index) =>
     toRow(item, existing[index], options.now, options.orderBase - index),
   );
+  // CR-01: sortDate stays as first written, so a changed body needs its own signal. Bump the content revision of
+  // every known item whose indexed content changed; the search index and the embeddings re-do exactly those.
+  const changed = rows.filter((row, index) => {
+    const before = existing[index];
+    return before !== undefined && contentChanged(before, row);
+  });
+  if (changed.length > 0) {
+    const revs = await db.revs.bulkGet(changed.map((row) => row.id));
+    await db.revs.bulkPut(changed.map((row, i) => ({ id: row.id, rev: (revs[i]?.rev ?? 0) + 1 })));
+  }
   await db.items.bulkPut(rows);
+}
+
+/** True when any field the keyword index or the embed text reads differs. */
+function contentChanged(before: Item, after: Item): boolean {
+  return (
+    before.author !== after.author ||
+    before.context !== after.context ||
+    before.title !== after.title ||
+    before.text !== after.text ||
+    before.kind !== after.kind
+  );
 }
 
 /** Room above the stored maximum for one incremental job: up to 1000 pages of 100 new saves. */
@@ -197,7 +218,7 @@ export async function commitPage(
     pageIndex: job.pageIndex + 1,
     itemsSeen: job.itemsSeen + page.items.length,
   };
-  await db.transaction('rw', db.items, db.syncState, db.meta, async () => {
+  await db.transaction('rw', db.items, db.syncState, db.meta, db.revs, async () => {
     // A disconnect may have landed while this page was in flight: read `connected` inside the
     // transaction and write nothing (no items, no seq bump) unless the platform is still connected.
     const current = await db.syncState.get(platform);
@@ -415,7 +436,7 @@ export async function disconnectPlatform(
   platform: Platform,
   options: { deleteData: boolean },
 ): Promise<{ deleted: number }> {
-  return db.transaction('rw', db.items, db.syncState, db.meta, db.embeddings, async () => {
+  return db.transaction('rw', db.items, db.syncState, db.meta, db.embeddings, db.revs, async () => {
     const existing = await db.syncState.get(platform);
     let deleted = 0;
     if (options.deleteData) {
@@ -423,6 +444,7 @@ export async function disconnectPlatform(
       const ids = (await db.items.where('[platform+isDemo]').equals([platform, 0]).primaryKeys()) as string[];
       await db.items.bulkDelete(ids);
       await db.embeddings.bulkDelete(ids);
+      await db.revs.bulkDelete(ids);
       deleted = ids.length;
       await bumpSeq();
     }

@@ -27,8 +27,9 @@ const engine = new HybridEngine(DIM, {
   margin: DEFAULT_MARGIN[SHIPPED_MODEL],
   keywordMode: DEFAULT_KEYWORD_MODE,
 });
-// id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
-const indexed = new Map<string, number>();
+// id -> the sortDate and content revision it was indexed with: an id whose stored values differ is re-indexed
+// (CR-01: a re-sync can change the text while sortDate stays as first written).
+const indexed = new Map<string, { date: number; rev: number }>();
 let indexedSeq = 0;
 let ready = false;
 let failed = false; // the most recent reconcile failed (cleared by the next success)
@@ -57,27 +58,43 @@ function reconcile(): Promise<void> {
   const run = chain.then(async () => {
     const seq = (await db.meta.get('seq'))?.value ?? 0;
     // primaryKeys() and keys() on the same index come back in the same order; one read
-    // transaction keeps them consistent with each other.
-    const [keys, dates] = await db.transaction('r', db.items, async () => {
+    // transaction keeps them consistent with each other (the revisions are read in the same snapshot).
+    const [keys, dates, revRows] = await db.transaction('r', db.items, db.revs, async () => {
       const index = db.items.orderBy('sortDate');
-      return [(await index.primaryKeys()) as string[], (await index.keys()) as number[]] as const;
+      return [(await index.primaryKeys()) as string[], (await index.keys()) as number[], await db.revs.toArray()] as const;
     });
+    const revs = new Map(revRows.map((r) => [r.id, r.rev] as const));
     const current = new Map(keys.map((k, i) => [k, dates[i]!] as const));
-    // Removed ids, and ids whose content changed under the same id (a re-seed or, later, a
-    // connector re-sync), leave the index first; changed ids then come back through `fresh`.
-    const stale = [...indexed].filter(([id, date]) => current.get(id) !== date).map(([id]) => id);
-    if (stale.length) {
-      engine.remove(stale); // keyword and vector entries together
-      for (const id of stale) {
+    // Removed ids, and ids whose content changed under the same id (a re-seed or a re-sync that edited or
+    // completed the text), leave the keyword index first; changed ids then come back through `fresh`.
+    const gone: string[] = [];
+    const changed: string[] = [];
+    for (const [id, was] of indexed) {
+      const date = current.get(id);
+      if (date === undefined) gone.push(id);
+      else if (date !== was.date || (revs.get(id) ?? 0) !== was.rev) changed.push(id);
+    }
+    if (gone.length) {
+      engine.remove(gone); // keyword and vector entries together
+      for (const id of gone) {
         indexed.delete(id);
         vectorIds.delete(id);
       }
+      lastKeyword = null;
+    }
+    if (changed.length) {
+      // Keyword entry only: the vector may already be the up-to-date one (the embed Worker can post it before this
+      // run), so it stays until the embed Worker replaces or drops it.
+      engine.keyword.remove(changed);
+      for (const id of changed) indexed.delete(id);
+      lastKeyword = null;
     }
     const fresh = keys.filter((k) => !indexed.has(k));
     for (let i = 0; i < fresh.length; i += 2000) {
       const docs = (await db.items.bulkGet(fresh.slice(i, i + 2000))).filter((d) => d !== undefined);
       engine.add(docs);
-      for (const doc of docs) indexed.set(doc.id, doc.sortDate);
+      lastKeyword = null;
+      for (const doc of docs) indexed.set(doc.id, { date: doc.sortDate, rev: revs.get(doc.id) ?? 0 });
     }
     await sweepVectors(current);
     lastKeyword = null;

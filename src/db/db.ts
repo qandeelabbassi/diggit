@@ -76,6 +76,18 @@ export interface EmbeddingRow {
   vec: Float32Array;
   /** The item's `sortDate` when it was embedded: a different value marks the row stale. */
   srcDate: number;
+  /** The item's content revision (`ContentRevRow.rev`, 0 when absent) when it was embedded: a different value marks the row stale. */
+  srcRev?: number;
+}
+
+/**
+ * Content revision of an item whose indexed text (author, context, title, text, kind) changed on a re-sync while
+ * its `sortDate` stayed as first written. No row means revision 0. The search index and the embeddings compare
+ * it next to `sortDate`, so an edited or completed item is re-indexed and re-embedded.
+ */
+export interface ContentRevRow {
+  id: string;
+  rev: number;
 }
 
 export const db = new Dexie('diggit') as Dexie & {
@@ -83,6 +95,7 @@ export const db = new Dexie('diggit') as Dexie & {
   meta: EntityTable<MetaRow, 'key'>;
   syncState: EntityTable<SyncStateRow, 'platform'>;
   embeddings: EntityTable<EmbeddingRow, 'id'>;
+  revs: EntityTable<ContentRevRow, 'id'>;
 };
 
 db.version(1).stores({ items: 'id, sortDate, platform, isDemo', meta: 'key' });
@@ -102,6 +115,16 @@ db.version(3).stores({
   meta: 'key',
   syncState: 'platform',
   embeddings: 'id, embedderId',
+});
+
+// Version 4 adds the content-revision table (CR-01). No upgrade function: a missing row means revision 0, which
+// is what every existing index entry and embedding row was built against.
+db.version(4).stores({
+  items: 'id, sortDate, platform, isDemo, [platform+isDemo]',
+  meta: 'key',
+  syncState: 'platform',
+  embeddings: 'id, embedderId',
+  revs: 'id',
 });
 
 // Deliberately no versionchange handler: a subscriber that returns false would

@@ -147,8 +147,8 @@ function runInit(
 // Backfill
 // ---------------------------------------------------------------------------------------------
 
-/** id -> srcDate of the rows stored for the active embedderId (kept in step with Dexie by refreshKnown). */
-let known = new Map<string, number>();
+/** id -> srcDate and srcRev of the rows stored for the active embedderId (kept in step with Dexie by refreshKnown). */
+let known = new Map<string, { date: number; rev: number }>();
 let knownFor: string | null = null;
 let dirty = false;
 let running = false;
@@ -188,7 +188,7 @@ async function refreshKnown(id: string): Promise<void> {
   const missing = [...keys].filter((key) => !known.has(key));
   for (let i = 0; i < missing.length; i += 500) {
     const rows = await db.embeddings.bulkGet(missing.slice(i, i + 500));
-    for (const row of rows) if (row) known.set(row.id, row.srcDate);
+    for (const row of rows) if (row) known.set(row.id, { date: row.srcDate, rev: row.srcRev ?? 0 });
   }
 }
 
@@ -202,6 +202,7 @@ interface BatchItem {
   id: string;
   text: string;
   sortDate: number;
+  rev: number;
 }
 
 /** Embeds and persists one batch, then hands the vectors on. False means this run must stop. */
@@ -220,9 +221,9 @@ async function embedBatch(mine: Embedder, embedderId: string, batch: BatchItem[]
   }
   // The embedder may have switched space while this batch ran: those vectors do not belong to `embedderId`.
   if (embedder !== mine || !mine.ready || idOf(mine) !== embedderId) return false;
-  const rows: EmbeddingRow[] = batch.map((b, i) => ({ id: b.id, embedderId, vec: vectors[i]!, srcDate: b.sortDate }));
+  const rows: EmbeddingRow[] = batch.map((b, i) => ({ id: b.id, embedderId, vec: vectors[i]!, srcDate: b.sortDate, srcRev: b.rev }));
   await db.embeddings.bulkPut(rows);
-  for (const b of batch) known.set(b.id, b.sortDate);
+  for (const b of batch) known.set(b.id, { date: b.sortDate, rev: b.rev });
   counts.n += batch.length;
   postProgress(counts.n < counts.m ? 'building' : 'ready');
   const dim = vectors[0]?.length ?? 0;
@@ -242,17 +243,20 @@ async function reconcileOnce(): Promise<void> {
   // Eligible items need real text; an item that is already up to date keeps no text in memory (planBackfill only
   // tests for null).
   const items: ItemMeta[] = [];
+  const revs = new Map((await db.revs.toArray()).map((r) => [r.id, r.rev] as const));
   await db.items
     .orderBy('sortDate')
     .reverse()
     .each((item) => {
       const text = buildEmbedText(item);
-      const current = text !== null && known.get(item.id) === item.sortDate;
-      items.push({ id: item.id, sortDate: item.sortDate, text: current ? '' : text });
+      const rev = revs.get(item.id) ?? 0;
+      const stored = known.get(item.id);
+      const current = text !== null && stored?.date === item.sortDate && stored.rev === rev;
+      items.push({ id: item.id, sortDate: item.sortDate, rev, text: current ? '' : text });
     });
   const foreign = (await db.embeddings.where('embedderId').notEqual(embedderId).primaryKeys()) as string[];
   const rows: RowMeta[] = [
-    ...[...known].map(([id, srcDate]) => ({ id, embedderId, srcDate })),
+    ...[...known].map(([id, k]) => ({ id, embedderId, srcDate: k.date, srcRev: k.rev })),
     ...foreign.map((id) => ({ id, embedderId: '', srcDate: 0 })),
   ];
   const plan = planBackfill(items, rows, embedderId);
@@ -272,10 +276,14 @@ async function reconcileOnce(): Promise<void> {
     if (embedder !== mine) return;
     const windowIds = plan.todo.slice(start, start + BUCKET_WINDOW);
     const byId = new Map<string, BatchItem>();
+    // Revisions are read BEFORE the items: a merge landing between the two reads then leaves the row marked with
+    // the older revision, so the next plan re-embeds it (the other order could mark old text as current).
+    const windowRevs = await db.revs.bulkGet(windowIds);
+    const revOf = new Map(windowRevs.filter((r) => r !== undefined).map((r) => [r.id, r.rev] as const));
     for (const item of await db.items.bulkGet(windowIds)) {
       if (!item) continue;
       const text = buildEmbedText(item);
-      if (text !== null) byId.set(item.id, { id: item.id, text, sortDate: item.sortDate });
+      if (text !== null) byId.set(item.id, { id: item.id, text, sortDate: item.sortDate, rev: revOf.get(item.id) ?? 0 });
     }
     let remaining = windowIds.filter((id) => byId.has(id));
     while (remaining.length > 0) {

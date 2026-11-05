@@ -5,6 +5,8 @@
 export interface ItemMeta {
   id: string;
   sortDate: number;
+  /** The item's content revision (0 when it never changed after first import). */
+  rev?: number;
   /**
    * The embed text, or null when the item has nothing real to embed (placeholder-only). planBackfill only
    * tests for null, so a caller that already knows an item is up to date may pass any non-null string
@@ -17,6 +19,8 @@ export interface RowMeta {
   id: string;
   embedderId: string;
   srcDate: number;
+  /** The content revision the row was embedded at (0 when absent). */
+  srcRev?: number;
 }
 
 export interface BackfillPlan {
@@ -32,7 +36,7 @@ export interface BackfillPlan {
 
 /**
  * Reconciles items against stored embedding rows for one embedder space.
- * - an eligible item with no row in `embedderId`, or whose row has a different srcDate, goes to `todo`;
+ * - an eligible item with no row in `embedderId`, or whose row has a different srcDate or content revision, goes to `todo`;
  * - a row whose item is gone, is no longer embeddable, or belongs to another space is an orphan.
  * A row with a stale srcDate is NOT an orphan: the next write replaces it in place (never a duplicate).
  */
@@ -53,7 +57,7 @@ export function planBackfill(items: readonly ItemMeta[], rows: readonly RowMeta[
     if (item.text === null) continue;
     m += 1;
     const row = current.get(item.id);
-    if (row !== undefined && row.srcDate === item.sortDate) n += 1;
+    if (row !== undefined && row.srcDate === item.sortDate && (row.srcRev ?? 0) === (item.rev ?? 0)) n += 1;
     else todo.push(item);
   }
   // Newest first; the id breaks ties so the order is deterministic.
