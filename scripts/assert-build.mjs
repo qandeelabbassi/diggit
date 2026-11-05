@@ -8,7 +8,7 @@ import { MANIFEST } from './fetch-models.mjs';
 import { ORT_FILES, hashProblems, shippedModel } from './verify-assets.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.output/chrome-mv3');
-const EXPECTED_CSP = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'";
+const EXPECTED_CSP = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https://www.reddit.com";
 const MAX_PACKAGE_BYTES = 150 * 1000 * 1000;
 
 function fail(message) {
@@ -144,10 +144,13 @@ for (const file of offscreenChunks) {
 }
 pass('no test hooks, no ?e2e= flag and no debug message in any built script');
 
-// 4b. The embed worker is exempt from the network-call scan below (transformers.js legitimately contains
-// fetch(, XMLHttpRequest and its default huggingface.co / jsDelivr URLs), so it gets a positive check instead:
-// the origin guard from src/embed/env.ts must be in the chunk. Runtime enforcement is that guard plus the
-// allowRemoteModels / wasmPaths settings, unit-tested, and the offline e2e.
+// 4b. The embed worker is exempt from the network-call scan below: the bundled transformers.js legitimately
+// contains fetch(, XMLHttpRequest and its default huggingface.co / jsDelivr URLs as dead defaults, so a text scan
+// of that vendor chunk cannot tell a live call from a default (and the app code is bundled into the same file).
+// What replaces the scan: (1) the CSP check in 3b pins `connect-src 'self' https://www.reddit.com`, so the browser
+// itself refuses any request from this Worker to another origin, including ORT's own loads that bypass the JS
+// guard; (2) the origin guard from src/embed/env.ts must be in the chunk; (3) allowRemoteModels / wasmPaths are
+// unit-tested; (4) the offline e2e.
 for (const worker of embedWorkers) {
   if (!read(path.join(OUT, worker)).includes('Blocked non-local fetch')) fail(`${worker} does not contain the "Blocked non-local fetch" origin guard`);
 }

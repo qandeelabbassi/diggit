@@ -36,7 +36,15 @@ export default defineConfig({
     ...(mode === 'spike' ? { host_permissions: ['https://www.reddit.com/*'] } : {}),
     // ORT compiles WebAssembly, which the default extension CSP blocks. `wasm-unsafe-eval` allows WASM
     // compilation only (no eval of strings); there is no remote script source, so ORT's CDN default fails closed.
-    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
+    // `connect-src` is the platform-level network restriction (WR-06): the extension, the service worker, the
+    // offscreen document and its Workers can reach only their own files and Reddit, whatever any library does
+    // (ORT loads its .mjs/.wasm itself and bypasses the JS fetch guard in src/embed/env.ts). The e2e build adds the
+    // local fake server; `wxt dev` adds its reload server. scripts/assert-build.mjs pins the production string.
+    content_security_policy: {
+      extension_pages: `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https://www.reddit.com${
+        mode === 'e2e' ? ' http://localhost:* http://127.0.0.1:*' : mode === 'development' ? ' ws://localhost:* http://localhost:*' : ''
+      }`,
+    },
     action: { default_title: 'Diggit' }, // no default_popup: action.onClicked fires
   }),
   hooks: {

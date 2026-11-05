@@ -10,9 +10,10 @@
 // with the type of the target it came from.
 //
 // What it covers: requests the Chromium network stack sees from those targets. A canary (the embed Worker's own
-// global `fetch` to https://example.com, bypassing the guarded env.fetch) is the control: it must reject with
-// blockedReason `inspector` (the Worker-level block, independent of this machine's connectivity) and its attempt must show
-// up in the Worker's own request log, which proves Worker traffic is observed at all. It does not cover contexts that
+// global `fetch` to https://example.com, bypassing the guarded env.fetch) is the control: it must reject, and because
+// the extension CSP carries `connect-src 'self' https://www.reddit.com` (WR-06) the browser refuses it before it
+// becomes a network request. That Worker traffic is observed at all is shown by the extension-local Worker requests
+// (model and runtime files) the test requires at the end. It does not cover contexts that
 // do not exist in this run (the service worker is attached and logged but makes no meaning-search requests).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -216,14 +217,12 @@ test('offline: embed and search work with the network cut, and every request is 
     expect(cdp.targets.filter((t) => t.url.includes('/app.html') || t.type === 'other').every(cut)).toBe(true);
     expect(workers.every(cut)).toBe(true);
 
-    // The canary attempt shows in the embed Worker's own log (the control that Worker traffic is observed) ...
+    // The canary (the Worker's own global fetch to a remote origin, rejected above) never reaches the network
+    // layer: the extension-page CSP `connect-src 'self' https://www.reddit.com` (WR-06) refuses it inside the
+    // Worker, before Chromium logs a request. That makes the CSP the enforced control; without it the attempt would
+    // show up here as a `worker` request blocked with reason `inspector`.
     const canaryRequests = cdp.requests.filter((r) => r.url === 'https://example.com/canary');
-    expect(canaryRequests.length, 'the Worker canary was observed').toBeGreaterThanOrEqual(1);
-    expect(canaryRequests.every((r) => r.type === 'worker')).toBe(true);
-    // Its failure is the Worker-level block, not an unreachable host (the cut does not depend on this machine's network).
-    const canaryFailure = cdp.failures.find((f) => f.url === 'https://example.com/canary');
-    expect(canaryFailure?.blockedReason, 'blocked by the DevTools URL block, not by an unreachable host').toBe('inspector');
-    expect(canaryFailure?.type).toBe('worker');
+    expect(canaryRequests, 'the canary was stopped by the CSP before any network request').toEqual([]);
     // ... and nothing else left the extension origin: page, offscreen document and both Workers.
     // Chrome's own UI targets and the blank tab Playwright opens are not extension contexts.
     const mine = cdp.requests.filter((r) => r.type !== 'browser_ui' && !(r.type === 'page' && !r.targetUrl.startsWith(origin)));
