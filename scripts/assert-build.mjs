@@ -41,6 +41,11 @@ if (names.includes('kitchen-sink.html')) fail('kitchen-sink.html is in the produ
 if (names.some((n) => n.includes('kitchen-sink'))) fail('a kitchen-sink file is in the production build');
 pass('no kitchen sink');
 
+// 1b. The dev-only eval helper (D-01, D-02, T-03-16) exports the user's whole library: it never ships.
+if (names.includes('eval-helper.html')) fail('eval-helper.html is in the production build');
+if (names.some((n) => n.includes('eval-helper'))) fail('an eval-helper file is in the production build');
+pass('no eval helper');
+
 // 2. Required files.
 for (const required of ['app.html', 'offscreen.html', 'theme-init.js', 'icon/128.png', 'manifest.json', 'background.js']) {
   if (!names.includes(required)) fail(`${required} is missing from the production build`);
@@ -106,7 +111,7 @@ pass(`total output ${totalMb} MB (budget ${MAX_PACKAGE_BYTES / 1e6} MB)`);
 const jsFiles = files.filter((f) => f.endsWith('.js'));
 const background = read(path.join(OUT, 'background.js'));
 if (background.includes('diggitTestHooks')) fail('background.js contains diggitTestHooks');
-const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice'];
+const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice', 'diggitEvalHooks'];
 for (const file of jsFiles) {
   const text = read(file);
   for (const needle of HOOK_STRINGS) {
