@@ -81,6 +81,17 @@ Limits of this evidence, stated plainly:
 - The spec records requests to non-extension URLs through `context.on('request')`. I did not verify that Playwright reports requests made by the offscreen document or its Worker, so "no request left the extension" is enforced by the unit-tested `env.fetch` origin guard, `allowRemoteModels = false`, the extension CSP and the successful offline run, not by that recorder alone.
 - After a restart the replacement Worker stays on WASM q8 for the rest of the offscreen document's life; retrying WebGPU later is a later-plan policy choice.
 
+## S5 - Query-embed latency while a WASM backfill runs (measured in 03-05)
+
+`e2e/semantic.spec.ts` "spike S5": the 10,000-item demo library, an embed Worker forced onto WASM q8 through `embed.debug` (its init starts the backfill, batch size 8, shrinking to 4 for 1.5 s after each query), then 24 distinct 3+ character queries typed 800 ms apart through the search field while the backfill keeps running. The latency is the embed Worker's time from receiving `embedQuery` to posting the vector (the Worker reports `backfilling: running` with each timing; only samples taken during a backfill are counted).
+
+| Run | n | p50 | p95 | max |
+|-----|---|-----|-----|-----|
+| 1 (machine load average about 10) | 24 | 14 ms | 14 ms | 15 ms |
+| 2 (machine load average about 45, other agents running) | 24 | 22 ms | 29 ms | 44 ms |
+
+Both p95 values are far below the 150 ms threshold in 03-RESEARCH Pattern 2, so the remedy (a second, query-only embed Worker) is NOT needed for the shipped design: queries wait for at most the batch in flight, and the backfill starts no new batch while a query is pending. Limits: 24 samples per run on one machine, a query vector only (the search and fusion legs are measured by 03-01 and 03-08); a heavier text length mix than the synthetic demo library could lengthen a WASM batch.
+
 ## Decisions carried forward
 
 1. Embed Worker lives in the offscreen document (S1).
