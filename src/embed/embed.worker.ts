@@ -15,6 +15,7 @@ import { TEXT_VERSION, buildEmbedText } from './embed-text';
 import { Embedder, type TransformersLike } from './embedder';
 import { configureTransformersEnv } from './env';
 import { FAILURE_REASON, classifyFailure, type FailureKind } from './failure';
+import { CrossEncoderReranker, type CrossEncoderTransformers } from '@/search/cross-encoder';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -34,6 +35,8 @@ export type EmbedRequest =
   | { kind: 'embedDocs'; rid: number; texts: string[] }
   | { kind: 'debug.loseDevice'; rid: number }
   | { kind: 'debug.canary'; rid: number }
+  /** Non-production only (re-ranker trial, 03-09): re-orders `ids` for `query` with the cross-encoder. */
+  | { kind: 'debug.rerank'; rid: number; query: string; ids: string[]; maxLength: number; device: 'wasm' | 'webgpu' }
   /** Unsolicited: a query was just sent, so keep backfill batches small for a while (D-10). */
   | { kind: 'activity' };
 
@@ -297,6 +300,28 @@ function validModel(value: unknown): ModelKey | undefined {
   return typeof value === 'string' && value in MODELS ? (value as ModelKey) : undefined;
 }
 
+// Re-ranker trial (03-09, non-production only): one cross-encoder per device, loaded on first use.
+const trialRerankers = new Map<string, CrossEncoderReranker>();
+
+async function debugRerank(msg: Extract<EmbedRequest, { kind: 'debug.rerank' }>): Promise<void> {
+  let reranker = trialRerankers.get(msg.device);
+  if (!reranker) {
+    reranker = new CrossEncoderReranker({
+      transformers: transformers as unknown as CrossEncoderTransformers,
+      device: msg.device,
+      dtype: msg.device === 'webgpu' ? 'fp16' : 'q8',
+    });
+    trialRerankers.set(msg.device, reranker);
+  }
+  reranker.maxLength = msg.maxLength;
+  const rows = await db.items.bulkGet(msg.ids);
+  const candidates: { id: string; text: string }[] = [];
+  for (const row of rows) if (row) candidates.push({ id: row.id, text: buildEmbedText(row) ?? '' });
+  const start = performance.now();
+  const ids = await reranker.rerank(msg.query, candidates);
+  scope.postMessage({ rid: msg.rid, ids, ms: performance.now() - start });
+}
+
 /**
  * `restart` tells the host to replace this Worker. After a destroyed WebGPU device the ORT runtime in this
  * Worker is unusable even for WASM sessions (measured in spike S4), so a run that started on WebGPU and then
@@ -363,6 +388,8 @@ scope.onmessage = (event) => {
     const device = webgpu?.device;
     if (device?.destroy) device.destroy();
     scope.postMessage({ rid: msg.rid, destroyed: Boolean(device?.destroy) });
+  } else if (import.meta.env.MODE !== 'production' && msg.kind === 'debug.rerank') {
+    debugRerank(msg).catch((error) => fail(msg.rid, error));
   } else if (import.meta.env.MODE !== 'production' && msg.kind === 'debug.canary') {
     // EMB-01 control: the Worker's own global fetch (not the guarded env.fetch) to a remote origin. With the network
     // cut it must reject; the offline spec also sees the attempt in the Worker's own request log.

@@ -48,6 +48,8 @@ export interface SearchResponse {
   semantic?: 'pending' | 'off';
   /** Semantic replies only: ids that are in the meaning results and NOT in the keyword results. */
   meaningOnly?: string[];
+  /** Non-production builds only (re-ranker trial, 03-09): milliseconds the cross-encoder pass took. */
+  rerankMs?: number;
 }
 
 /** Handled by the offscreen document only (message types are disjoint per context). */
@@ -79,6 +81,11 @@ export interface SearchProtocol {
     /** The embed Worker calls the global `fetch` on a remote URL (EMB-01 control) and reports what happened. */
     canary?: boolean;
     failEmbed?: FailureKind | null;
+    /**
+     * Re-ranker trial (03-09): while enabled, `search.semantic` re-orders its first `topN` results with the
+     * cross-encoder (on `device`, token cap `maxLength`) and reports the time in `rerankMs`.
+     */
+    rerankTrial?: { enabled: boolean; topN: 10 | 20; maxLength: 128 | 256; device?: 'wasm' | 'webgpu' };
   }): { held: boolean; seeded?: number; canary?: { outcome: 'rejected' | 'resolved'; message?: string } };
   /**
    * Non-production builds only: embed text in the embed Worker and report what ran. `device` forces a
