@@ -3,7 +3,7 @@ import type { Item } from '@/db/db';
 import { SPLIT, indexTerms, queryTerm } from './tokenize';
 import { VectorIndex } from './vector-index';
 import { DEFAULT_FUSE, computeMeaningOnly, rrf, type FuseOptions } from './fusion';
-import { noopReranker, type Reranker } from './rerank';
+import { RERANK_BUDGET_MS, RERANK_TOP_N, noopReranker, withTimeout, type Reranker } from './rerank';
 
 export interface SearchEngine {
   add(items: Item[]): void;
@@ -91,6 +91,8 @@ export interface HybridOptions {
   /** Minimum cosine for a meaning hit; tuned per model in plan 03-06. */
   floor?: number;
   reranker?: Reranker;
+  /** Time the Reranker may take before the fused order stands. Default RERANK_BUDGET_MS. */
+  rerankBudgetMs?: number;
   /** 'or-fallback' re-runs the keyword leg with OR only when AND finds nothing. Default stays 'and' until decided. */
   keywordMode?: 'and' | 'or-fallback';
 }
@@ -114,6 +116,7 @@ export class HybridEngine {
   fuse: FuseOptions;
   floor: number;
   reranker: Reranker;
+  rerankBudgetMs: number;
   keywordMode: 'and' | 'or-fallback';
 
   constructor(dim: number, o: HybridOptions = {}) {
@@ -121,6 +124,7 @@ export class HybridEngine {
     this.fuse = o.fuse ?? DEFAULT_FUSE;
     this.floor = o.floor ?? 0;
     this.reranker = o.reranker ?? noopReranker;
+    this.rerankBudgetMs = o.rerankBudgetMs ?? RERANK_BUDGET_MS;
     this.keywordMode = o.keywordMode ?? 'and';
   }
 
@@ -166,11 +170,30 @@ export class HybridEngine {
     return { ids: fused, meaningOnly };
   }
 
-  /** Re-ranks the first n ids with the configured reranker and splices the result back in front of the tail. */
-  async rerankTop(query: string, ids: string[], textOf: (id: string) => string, n = 20): Promise<string[]> {
+  /**
+   * Stage 2 as the live pipeline runs it: the merged list from `searchMeaning`, then the re-rank slot on its top ids.
+   * The slot runs once per semantic query and only when a meaning leg produced results.
+   */
+  async searchMeaningReranked(
+    query: string,
+    queryVector: ArrayLike<number> | null,
+    keyword: { ids: string[]; idSet: ReadonlySet<string>; browse?: boolean },
+    opts: { mode?: 'hybrid' | 'keyword' | 'meaning'; textOf: (id: string) => string; topN?: number },
+  ): Promise<{ ids: string[]; meaningOnly: string[] }> {
+    const merged = this.searchMeaning(queryVector, keyword, { mode: opts.mode });
+    if (keyword.browse || queryVector === null || opts.mode === 'keyword' || merged.ids.length === 0) return merged;
+    const ids = await this.rerankTop(query, merged.ids, opts.textOf, opts.topN ?? RERANK_TOP_N);
+    return { ids, meaningOnly: merged.meaningOnly };
+  }
+
+  /**
+   * Re-ranks the first n ids with the configured reranker and splices the result back in front of the tail.
+   * A throw or a reply later than `rerankBudgetMs` leaves the input order unchanged.
+   */
+  async rerankTop(query: string, ids: string[], textOf: (id: string) => string, n = RERANK_TOP_N): Promise<string[]> {
     const head = ids.slice(0, n);
     if (head.length === 0) return ids;
-    const out = await this.reranker.rerank(
+    const out = await withTimeout(this.reranker, this.rerankBudgetMs).rerank(
       query,
       head.map((id) => ({ id, text: textOf(id) })),
     );

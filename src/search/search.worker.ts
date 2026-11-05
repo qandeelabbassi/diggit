@@ -257,16 +257,24 @@ scope.onmessage = (event) => {
       msg.vector instanceof Float32Array && msg.vector.length === DIM && msg.embedderId === activeEmbedderId
         ? msg.vector
         : null;
-    const { ids, meaningOnly } = engine.searchMeaning(vector, { ...keyword, browse: false }, { mode: msg.mode });
-    scope.postMessage({
-      rid: msg.rid,
-      queryId: msg.queryId,
-      seq: indexedSeq,
-      total: ids.length,
-      ids,
-      terms: keyword.terms,
-      meaningOnly,
-    });
+    // The re-rank slot sits after fusion. The configured Reranker is the no-op (the user chose not to ship a
+    // cross-encoder), which ignores text; a shipping Reranker must read item text from Dexie before this call.
+    const leg = { ...keyword, browse: false };
+    void engine
+      .searchMeaningReranked(query, vector, leg, { mode: msg.mode, textOf: () => '' })
+      // The slot never throws (withTimeout); if it somehow does, the fused order still gets answered.
+      .catch(() => engine.searchMeaning(vector, leg, { mode: msg.mode }))
+      .then(({ ids, meaningOnly }) => {
+        scope.postMessage({
+          rid: msg.rid,
+          queryId: msg.queryId,
+          seq: indexedSeq,
+          total: ids.length,
+          ids,
+          terms: keyword.terms,
+          meaningOnly,
+        });
+      });
   } else if (msg.kind === 'status') {
     scope.postMessage({ rid: msg.rid, ready, failed, indexed: engine.keyword.size(), seq: indexedSeq, vectors: engine.vectors.size() });
   } else if (msg.kind === 'hold') {

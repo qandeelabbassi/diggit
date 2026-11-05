@@ -9,7 +9,7 @@ Rows are appended with `EVAL_WRITE=1`. A re-ranked row reports query embedding p
 
 Shipped configuration (plan 03-10, user-approved in 03-EVAL.md `## Decision`): the bge-small q8 row with floor 0.55 and re-rank off,
 wKeyword 1, wMeaning 1, floor 0.55, keyword mode AND, re-rank off (not shipped: best gain +2.3 points, below the +5
-gate; WASM p50 502 to 1018 ms against 300 ms). WebGPU fp16 and WASM q8 share one embedder space (parity 93.2% / 93.8%,
+gate; WASM p50 502 to 1018 ms against 300 ms; the no-op slot stays on the live path, top 20, 300 ms budget). WebGPU fp16 and WASM q8 share one embedder space (parity 93.2% / 93.8%,
 measured at floor 0.30). All rows come from a 40-item synthetic demo library with 50 Claude-authored queries (44
 positive, 6 negative): indicative only, SC5's real-library test set is a follow-up. Rows are appended below the table,
 so keep this note above it.
