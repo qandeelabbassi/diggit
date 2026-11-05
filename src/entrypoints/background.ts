@@ -35,7 +35,7 @@ export default defineBackground(() => {
   // Single-flight: concurrent ensure calls share one createDocument.
   let creating: Promise<void> | null = null;
 
-  // Only the service worker creates the offscreen document (it hosts the search Worker).
+  // Only the service worker creates the offscreen document (it hosts the search and embed Workers).
   async function ensureOffscreen(): Promise<boolean> {
     const existing = await browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
     if (existing.length > 0) return false;
@@ -43,7 +43,7 @@ export default defineBackground(() => {
       .createDocument({
         url: 'offscreen.html',
         reasons: ['WORKERS'],
-        justification: 'Run the local search index in a Worker',
+        justification: 'Run the local search index and on-device embedding model in Workers',
       })
       .finally(() => {
         creating = null;
@@ -97,6 +97,11 @@ export default defineBackground(() => {
       await ensureOffscreen();
       return searchMsg.sendMessage('search.debug', { hold });
     };
+    // Embeds text in the offscreen embed Worker (spike S1/S4 and the embedding e2e specs).
+    const embedDebug = async (data: Parameters<typeof searchMsg.sendMessage<'embed.debug'>>[1]) => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('embed.debug', data);
+    };
     const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
     const setTransport = (kind: 'sw-fetch' | 'tab-fetch') => browser.storage.local.set({ [E2E_TRANSPORT_KEY]: kind });
     const setPacing = (ms: number | null) =>
@@ -110,6 +115,7 @@ export default defineBackground(() => {
       openApp,
       ensureOffscreen,
       holdIndex,
+      embedDebug,
       setRedditOrigin,
       setTransport,
       probeReddit,

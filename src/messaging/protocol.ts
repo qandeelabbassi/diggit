@@ -1,5 +1,7 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
 import type { Platform } from '@/db/db';
+import type { ModelKey } from '@/embed/config';
+import type { FailureKind } from '@/embed/failure';
 
 /** Handled by the service worker only. */
 export interface BackgroundProtocol {
@@ -30,6 +32,25 @@ export interface SearchProtocol {
   'search.status'(): { ready: boolean; indexed: number; seq: number; failed: boolean };
   /** Non-production builds only: hold or release index reconciliation (deterministic index-lag tests). */
   'search.debug'(data: { hold: boolean }): { held: boolean };
+  /**
+   * Non-production builds only: embed text in the embed Worker and report what ran. `device` forces a
+   * backend (an unavailable WebGPU falls back to WASM), `loseDevice` destroys the WebGPU device first
+   * (spike S4), `model` picks a candidate (an unshipped one yields `failure: 'load'`, never a download), `keep` reuses the already initialised session (warm timings).
+   */
+  'embed.debug'(data: { texts: string[]; device?: 'webgpu' | 'wasm'; loseDevice?: boolean; model?: ModelKey; keep?: boolean }): {
+    /** The backend that produced the vectors; null when the model failed to load. */
+    backend: 'webgpu' | 'wasm' | null;
+    embedderId: string;
+    dims: number;
+    vectors: number[][];
+    ms: number;
+    /** Set when the model could not run; one of the closed kinds, never raw text. */
+    failure?: FailureKind;
+    /** Every embedder-space change the host has been told about since the document started. */
+    spaceChanges: string[];
+    /** `loseDevice` only: whether a live WebGPU device existed to destroy. */
+    deviceDestroyed?: boolean;
+  };
 }
 
 export const bgMsg = defineExtensionMessaging<BackgroundProtocol>();
