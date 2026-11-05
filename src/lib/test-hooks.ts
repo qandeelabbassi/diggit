@@ -95,6 +95,16 @@ if (enabled) {
       await bgMsg.sendMessage('offscreen.ensure');
       await searchMsg.sendMessage('search.debug', { failEmbed: kind });
     },
+    /** Parks the meaning leg (`search.semantic`) until `holdSemantic(false)`: keyword results arrive, the merge waits. */
+    holdSemantic: async (on: boolean) => {
+      await bgMsg.sendMessage('offscreen.ensure');
+      await searchMsg.sendMessage('search.debug', { holdSemantic: on });
+    },
+    /** Pseudo-random unit vectors for the first `count` items (perf at 10k without inference). Returns the count held. */
+    seedVectors: async (count: number) => {
+      await bgMsg.sendMessage('offscreen.ensure');
+      return (await searchMsg.sendMessage('search.debug', { seedVectors: count })).seeded ?? 0;
+    },
     releaseFirstRead: () => {
       firstReadReleased = true;
       for (const listener of listeners) listener();

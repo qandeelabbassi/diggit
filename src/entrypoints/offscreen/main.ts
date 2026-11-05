@@ -1,4 +1,4 @@
-import { MAX_CHARS, MODELS, type ModelKey } from '@/embed/config';
+import { MAX_CHARS, MODELS, SHIPPED_MODEL, type ModelKey } from '@/embed/config';
 import { classifyFailure, type FailureKind } from '@/embed/failure';
 import { searchMsg, type EmbedStatus, type SearchResponse } from '@/messaging/protocol';
 
@@ -281,6 +281,29 @@ function retryEmbed(): boolean {
 if (!embeddingOff) void initEmbed();
 
 const MAX_QUERY = 500;
+
+// Test seams, read only under `MODE !== 'production'` (the whole branch is removed from production builds).
+/** While set, `search.semantic` waits here before embedding (`holdSemantic`), so "meaning leg pending" is deterministic. */
+let semanticGate: Promise<void> | null = null;
+let releaseSemanticGate: (() => void) | null = null;
+/** After `seedVectors`: queries get a deterministic pseudo-random vector in the seeded space instead of an embed. */
+let syntheticQueries = false;
+
+function syntheticVector(query: string): Float32Array {
+  const dim = MODELS[SHIPPED_MODEL].dim;
+  let state = 0x811c9dc5;
+  for (const ch of query) state = Math.imul(state ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  const vec = new Float32Array(dim);
+  let norm = 0;
+  for (let d = 0; d < dim; d++) {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x297a2d39) >>> 0;
+    vec[d] = state / 0x80000000 - 1;
+    norm += vec[d]! * vec[d]!;
+  }
+  norm = Math.sqrt(norm);
+  for (let d = 0; d < dim; d++) vec[d] = vec[d]! / norm;
+  return vec;
+}
 const MAX_DEBUG_TEXTS = 32;
 
 function assertOwn(sender: { id?: string }): void {
@@ -311,11 +334,15 @@ searchMsg.onMessage('search.semantic', async ({ data, sender }) => {
       ? data.mode
       : undefined;
   await booted;
+  if (import.meta.env.MODE !== 'production' && semanticGate) await semanticGate;
   // Tell the backfill the user is typing so its next batches are small (D-10).
   currentEmbedWorker.postMessage({ kind: 'activity' });
   let vector: Float32Array | null = null;
   let embedderId: string | undefined;
-  if (mode !== 'keyword') {
+  if (import.meta.env.MODE !== 'production' && syntheticQueries && mode !== 'keyword') {
+    vector = syntheticVector(query.trim());
+    embedderId = `${SHIPPED_MODEL}:seeded`;
+  } else if (mode !== 'keyword') {
     const reply = await embedCall({ kind: 'embedQuery', text: query.trim() }, EMBED_QUERY_TIMEOUT_MS);
     if (typeof reply.failure === 'string') throw new Error('Meaning search unavailable');
     vector = reply.vector as Float32Array;
@@ -360,6 +387,8 @@ if (import.meta.env.MODE !== 'production') {
     if (
       !data ||
       (data.hold !== undefined && typeof data.hold !== 'boolean') ||
+      (data.holdSemantic !== undefined && typeof data.holdSemantic !== 'boolean') ||
+      (data.seedVectors !== undefined && !(Number.isFinite(data.seedVectors) && data.seedVectors >= 0)) ||
       (data.failEmbed !== undefined && data.failEmbed !== null && !FAILURE_KINDS.has(data.failEmbed))
     ) {
       throw new Error('Rejected: malformed search.debug');
@@ -368,12 +397,30 @@ if (import.meta.env.MODE !== 'production') {
       const reply = await search.call({ kind: 'hold', hold: data.hold });
       held = reply.held as boolean;
     }
+    if (data.holdSemantic !== undefined) {
+      if (data.holdSemantic && !semanticGate) {
+        semanticGate = new Promise<void>((resolve) => {
+          releaseSemanticGate = resolve;
+        });
+      } else if (!data.holdSemantic) {
+        releaseSemanticGate?.();
+        semanticGate = null;
+        releaseSemanticGate = null;
+      }
+    }
+    let seeded: number | undefined;
+    if (data.seedVectors !== undefined) {
+      await booted;
+      const reply = await search.call({ kind: 'seed', count: data.seedVectors }, 120_000);
+      seeded = reply.seeded as number;
+      syntheticQueries = seeded > 0;
+    }
     if (data.failEmbed !== undefined) {
       injectedFailure = data.failEmbed;
       // A kind makes the model fail now (so the unavailable state can be shown); null only clears it for the next init.
       if (injectedFailure !== null) retryEmbed();
     }
-    return { held };
+    return { held, ...(seeded !== undefined ? { seeded } : {}) };
   });
 
   // The (device, model) the embed Worker was last initialised with by embed.debug; `keep` skips a repeat init.
