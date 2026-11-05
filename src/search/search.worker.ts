@@ -2,6 +2,7 @@ import { liveQuery } from 'dexie';
 import { db } from '@/db/db';
 import { MODELS, SHIPPED_MODEL } from '@/embed/config';
 import { HybridEngine } from './engine';
+import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE, DEFAULT_MARGIN } from './fusion';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -17,11 +18,15 @@ const VECTOR_PAGE = 2000;
 /** Meaning leg is skipped below this many characters (D-11): 1-2 characters stay keyword-only. */
 const MIN_MEANING_CHARS = 3;
 
-// Fusion uses DEFAULT_FUSE until 03-10 applies the tuned weights. The floor is the same 0.30 placeholder the
-// Node eval runs with (03-04): a floor of 0 would return the 50 nearest items for ANY query, so a nonsense
-// word could never show "Nothing matches". 03-10 replaces it with the approved per-model floor.
-const INTERIM_FLOOR = 0.3;
-const engine = new HybridEngine(DIM, { floor: INTERIM_FLOOR });
+// The user-approved tuning (03-EVAL.md `## Decision` and `## Decision revision`): fusion weights, the per-model
+// absolute meaning floor plus the relative margin, and AND keyword matching. A floor of 0 would return the 50 nearest items for ANY query, so a nonsense word could
+// never show "Nothing matches".
+const engine = new HybridEngine(DIM, {
+  fuse: DEFAULT_FUSE,
+  floor: DEFAULT_FLOOR[SHIPPED_MODEL],
+  margin: DEFAULT_MARGIN[SHIPPED_MODEL],
+  keywordMode: DEFAULT_KEYWORD_MODE,
+});
 // id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
 const indexed = new Map<string, number>();
 let indexedSeq = 0;
@@ -36,12 +41,12 @@ let activeEmbedderId: string | null = null;
 let vectorGeneration = 0;
 
 // The last keyword result, reused by the meaning stage for the same query (cleared whenever the index changes).
-let lastKeyword: { query: string; ids: string[]; idSet: Set<string>; terms: string[] } | null = null;
+let lastKeyword: { query: string; ids: string[]; idSet: Set<string>; terms: string[]; fuzzyOnly: Set<string> } | null = null;
 
 function keywordFor(query: string) {
   if (lastKeyword?.query === query) return lastKeyword;
   const leg = engine.searchKeyword(query);
-  lastKeyword = { query, ids: leg.ids, idSet: leg.idSet, terms: leg.terms };
+  lastKeyword = { query, ids: leg.ids, idSet: leg.idSet, terms: leg.terms, fuzzyOnly: leg.fuzzyOnly };
   return lastKeyword;
 }
 
@@ -257,16 +262,24 @@ scope.onmessage = (event) => {
       msg.vector instanceof Float32Array && msg.vector.length === DIM && msg.embedderId === activeEmbedderId
         ? msg.vector
         : null;
-    const { ids, meaningOnly } = engine.searchMeaning(vector, { ...keyword, browse: false }, { mode: msg.mode });
-    scope.postMessage({
-      rid: msg.rid,
-      queryId: msg.queryId,
-      seq: indexedSeq,
-      total: ids.length,
-      ids,
-      terms: keyword.terms,
-      meaningOnly,
-    });
+    // The re-rank slot sits after fusion. The configured Reranker is the no-op (the user chose not to ship a
+    // cross-encoder), which ignores text; a shipping Reranker must read item text from Dexie before this call.
+    const leg = { ...keyword, browse: false };
+    void engine
+      .searchMeaningReranked(query, vector, leg, { mode: msg.mode, textOf: () => '' })
+      // The slot never throws (withTimeout); if it somehow does, the fused order still gets answered.
+      .catch(() => engine.searchMeaning(vector, leg, { mode: msg.mode }))
+      .then(({ ids, meaningOnly }) => {
+        scope.postMessage({
+          rid: msg.rid,
+          queryId: msg.queryId,
+          seq: indexedSeq,
+          total: ids.length,
+          ids,
+          terms: keyword.terms,
+          meaningOnly,
+        });
+      });
   } else if (msg.kind === 'status') {
     scope.postMessage({ rid: msg.rid, ready, failed, indexed: engine.keyword.size(), seq: indexedSeq, vectors: engine.vectors.size() });
   } else if (msg.kind === 'hold') {

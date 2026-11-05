@@ -53,11 +53,11 @@ let typingUntil = 0;
 const TYPING_WINDOW_MS = 1500;
 
 function idOf(e: Embedder): string {
-  return embedderIdFor(e.key, e.dtypeFamily, TEXT_VERSION);
+  return embedderIdFor(e.key, TEXT_VERSION);
 }
 
 function currentId(): string {
-  return embedderIdFor(modelKey, embedder!.dtypeFamily, TEXT_VERSION);
+  return embedderIdFor(modelKey, TEXT_VERSION);
 }
 
 function toBackend(backend: Backend): 'webgpu' | 'wasm' {
@@ -114,10 +114,10 @@ async function init(
     transformers: transformers as unknown as TransformersLike,
     modelKey,
     preferDevice: device,
-    // A mid-run switch to WASM q8 is a different embedder space: tell the host so it never mixes them.
+    // A mid-run switch from WebGPU fp16 to WASM q8 stays in the same embedder space (shared by the 03-09
+    // parity PASS, see embedderIdFor): announce it anyway, the host ignores an unchanged id, and plan again.
     onBackendChange: () => {
-      scope.postMessage({ kind: 'space', embedderId: embedderIdFor(modelKey, next.dtypeFamily, TEXT_VERSION) });
-      // The run in progress belongs to the old space: plan again under the new one.
+      scope.postMessage({ kind: 'space', embedderId: embedderIdFor(modelKey, TEXT_VERSION) });
       requestReconcile();
     },
   });

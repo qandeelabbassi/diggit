@@ -6,6 +6,7 @@
 //   EVAL_MODELS=leaf-ir,bge-small,granite   candidates to score (default: all three)
 //   EVAL_SELFCHECK=1                        pipeline check on the demo library; needs no queries file
 //   EVAL_FLOOR=0.3 EVAL_W_KEYWORD=1         parameters for the scored run
+//   EVAL_MARGIN=0.08                        relative meaning cut-off (default: off)
 //   EVAL_TUNE=1                             grid over keyword weight and floor, train vs held-out
 //   EVAL_KEYWORD_MODE=or-fallback           keyword leg retries with OR when AND finds nothing
 //   EVAL_RERANK=1                           cross-encoder trial: top 20 / top 10 and 256 / 128 token caps
@@ -51,7 +52,8 @@ function paramsFromEnv(): Partial<Params> {
   const out: Partial<Params> = {};
   if (process.env.EVAL_FLOOR) out.floor = Number(process.env.EVAL_FLOOR);
   if (process.env.EVAL_W_KEYWORD) out.wKeyword = Number(process.env.EVAL_W_KEYWORD);
-  for (const v of Object.values(out)) if (!Number.isFinite(v)) throw new Error('EVAL_FLOOR / EVAL_W_KEYWORD must be numbers');
+  if (process.env.EVAL_MARGIN) out.margin = Number(process.env.EVAL_MARGIN);
+  for (const v of Object.values(out)) if (!Number.isFinite(v)) throw new Error('EVAL_FLOOR / EVAL_W_KEYWORD / EVAL_MARGIN must be numbers');
   return out;
 }
 

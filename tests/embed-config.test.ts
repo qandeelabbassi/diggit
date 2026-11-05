@@ -53,8 +53,10 @@ describe('model config', () => {
     expect(MODELS.granite.shippedMb).toBeGreaterThan(150);
   });
 
-  it('keeps the leaf-ir default and the bounded text limits', () => {
-    expect(SHIPPED_MODEL).toBe('leaf-ir');
+  it('ships the user-approved bge-small and the bounded text limits', () => {
+    expect(SHIPPED_MODEL).toBe('bge-small');
+    // The package stays under the 150 MB budget with the approved model.
+    expect(MODELS[SHIPPED_MODEL].shippedMb).toBeLessThan(150);
     expect(MAX_TOKENS).toBe(256);
     expect(MAX_CHARS).toBe(1500);
   });
@@ -67,11 +69,17 @@ describe('embedder spaces', () => {
     expect(dtypeFamilyOf('cpu')).toBe('q8');
   });
 
-  it('makes fp16 and q8 different spaces by default', () => {
-    expect(embedderIdFor('leaf-ir', 'fp16', 1)).not.toBe(embedderIdFor('leaf-ir', 'q8', 1));
-    expect(embedderIdFor('leaf-ir', 'q8', 1)).not.toBe(embedderIdFor('leaf-ir', 'q8', 2));
-    expect(embedderIdFor('leaf-ir', 'q8', 1)).not.toBe(embedderIdFor('bge-small', 'q8', 1));
-    expect(embedderIdFor('leaf-ir', 'fp16', 3)).toBe('leaf-ir:fp16:t3');
+  it('puts WebGPU fp16 and WASM q8 in ONE shared space (user-approved after the parity PASS)', () => {
+    // The id carries no dtype family: the same string is produced whichever backend embedded the text.
+    expect(embedderIdFor('bge-small', 1)).toBe('bge-small:t1');
+    expect(embedderIdFor('bge-small', 1)).not.toContain('fp16');
+    expect(embedderIdFor('bge-small', 1)).not.toContain('q8');
+    expect(embedderIdFor(SHIPPED_MODEL, 3)).toBe(`${SHIPPED_MODEL}:t3`);
+  });
+
+  it('still starts a new space for another model or text version', () => {
+    expect(embedderIdFor('bge-small', 1)).not.toBe(embedderIdFor('bge-small', 2));
+    expect(embedderIdFor('bge-small', 1)).not.toBe(embedderIdFor('leaf-ir', 1));
   });
 });
 

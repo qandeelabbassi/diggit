@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
+import { MANIFEST } from './fetch-models.mjs';
 import { ORT_FILES, shippedModel } from './verify-assets.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.output/chrome-mv3');
@@ -101,6 +102,18 @@ for (const name of allowed) {
   if (!modelFiles.includes(name)) fail(`${name} (shipped model file) is missing from the build`);
 }
 pass(`models/ holds only the shipped model ${shipped.id} (${allowed.size} allow-listed files)`);
+
+// 3d. No re-ranker ships (QUAL-04, D-12): the user decided against it (03-EVAL.md `## Decision`), so neither its model
+// files nor its code may be in the package. The slot itself (a no-op) is plain engine code and stays.
+const rerankerId = MANIFEST.reranker.id;
+if (modelFiles.some((n) => n.startsWith(`models/${rerankerId}/`))) fail(`re-ranker model files (${rerankerId}) are in the build`);
+for (const file of files.filter((f) => f.endsWith('.js'))) {
+  const text = read(file);
+  for (const needle of ['ms-marco', 'debug.rerank', 'rerankTrial', 'CrossEncoder']) {
+    if (text.includes(needle)) fail(`${rel(file)} contains the re-ranker string "${needle}"`);
+  }
+}
+pass('no re-ranker model files and no cross-encoder code in the package (the no-op slot stays)');
 
 const totalBytes = files.reduce((sum, f) => sum + fs.statSync(f).size, 0);
 const totalMb = (totalBytes / 1e6).toFixed(1);

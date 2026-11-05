@@ -1,8 +1,15 @@
-/** The re-rank slot (D-12): exists whether or not a model ships. Pure: no browser, Dexie or Worker globals. */
+/**
+ * The re-rank slot (D-12): exists whether or not a model ships. The user chose NOT to ship a cross-encoder
+ * (03-EVAL.md `## Decision`), so the configured Reranker is `noopReranker`. Pure: no browser, Dexie or Worker globals.
+ */
 export interface Reranker {
   /** Returns candidate ids in the new order. */
   rerank(query: string, candidates: { id: string; text: string }[]): Promise<string[]>;
 }
+
+/** How many fused results the slot looks at, and the time it may take before the fused order stands (D-12). */
+export const RERANK_TOP_N = 20;
+export const RERANK_BUDGET_MS = 300;
 
 export const noopReranker: Reranker = {
   rerank: (_query, candidates) => Promise.resolve(candidates.map((c) => c.id)),

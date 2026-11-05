@@ -231,3 +231,50 @@ Recorded from the user's own replies at the 03-09 Task 3 checkpoint ("use the re
 Caveat: the bge-small parity PASS was measured at floor 0.30, not at the chosen floor 0.55. The shared-space policy rests on that measurement. Parity at floor 0.55 was not run.
 
 Implementation of these values (`SHIPPED_MODEL`, shared embedder id, floor, weights) is plan 03-10; `src/embed/config.ts` is unchanged by 03-09.
+
+## Decision revision (user-approved)
+
+Made by the user after two checks of the shipped build on their real Reddit library (03-10 Task 3), which the
+synthetic-data tuning above could not predict. The query "tying knots" showed three problems, fixed in two rounds.
+
+Round 1 (after the first real-library check): the right hit was #1, but a typo-style keyword hit ranked second (RRF
+gave the top keyword hit about the same score as the top meaning hit), followed by unrelated meaning hits that cleared
+the 0.55 floor (bge-small scores unrelated short or title-only posts 0.55 to 0.65 on real data). The user chose a
+relative meaning cut-off and demotion of fuzzy-only keyword hits.
+
+Round 2 (after the second check): with the absolute floor raised to 0.60, the correct hit (scoring between 0.55 and
+0.60) was removed and only the typo-style keyword hit remained. The user chose floor 0.50 as a safety net only (the
+relative margin does the filtering) and a much tighter keyword typo tolerance.
+
+| Item | Was (03-09 decision) | Now | Where it applies |
+| --- | --- | --- | --- |
+| Absolute meaning floor (bge-small) | 0.55 | **0.50** (0.60 was tried in round 1 and removed a correct hit) | `DEFAULT_FLOOR` in `src/search/fusion.ts` |
+| Relative meaning margin (bge-small) | none | 0.08: keep a hit only if score >= max(0.50, top meaning score - 0.08) | `DEFAULT_MARGIN`, `HybridEngine.searchMeaning`, the eval runner (`EVAL_MARGIN`) |
+| Meaning-only badge set | all hits above the floor | follows the filtered meaning set | `searchMeaning` |
+| Fuzzy-only keyword hits | normal RRF | rank after every exact/prefix keyword hit and every meaning hit when the item is not also in the filtered meaning set; still shown | `KeywordEngine.search` (`fuzzyOnly`), `searchMeaning` |
+| Keyword typo tolerance | fuzzy 0.2 from 4 letters (1 edit at 4 letters), prefix on every term | none under 5 letters; at most 1 edit for 5 to 7 letters; at most 2 edits for 8+ letters (length of the stemmed query term) | `fuzzyEdits` in `src/search/engine.ts` |
+| Keyword prefix matching | every term, from 1 letter | last query term only, and only from 3 letters | `prefixAllowed` in `src/search/engine.ts` |
+
+Why "knots" matched unrelated words: the query term is the stem "knot" (4 letters), and the old fuzzy setting gave one
+edit at that length, so it matched the index terms "not" (delete k) and "know" (substitute t for w; "know" is the
+stemmed index form of "knows" and "knowing"). Prefix and fuzzy are computed separately by MiniSearch, not combined, and
+"known" itself is two edits away, so it is not matched (checked directly). With the new rule "knot" is exact-only.
+
+A keyword hit is fuzzy-only when no matched document term equals a query term or starts with one. A fuzzy-only hit that
+is also in the filtered meaning set keeps normal RRF. Everything else in `## Decision` is unchanged (bge-small, no
+re-ranker, one shared space, AND, wKeyword 1, wMeaning 1, ceiling 3000 ms).
+
+Same 40-item synthetic library, 44 positive and 6 negative queries, q8 in Node (numbers only; synthetic, indicative):
+
+| Row | top-3 | top-10 | MRR | False-positive rate |
+| --- | --- | --- | --- | --- |
+| before round 1: floor 0.55, no margin, no demotion | 100.0% | 100.0% | 0.966 | 50.0% |
+| round 1: floor 0.60, margin 0.08, fuzzy-only demotion | 97.7% | 97.7% | 0.943 | 50.0% |
+| round 2 (shipped): floor 0.50, margin 0.08, fuzzy-only demotion, tighter typo tolerance | 100.0% | 100.0% | 0.966 | 100.0% |
+
+The synthetic library has no noisy real-data tail and the keyword leg finds nothing under AND on these queries, so
+these numbers cannot show the benefit; the decision rests on the user's real-library checks, not on this table. 0.50 and
+0.08 were not grid-tuned: they are the user's values. Round 2 brings the false-positive rate on the 6 negative
+queries back to 100.0% (every negative still returns something above a 0.50 floor); the margin only trims a tail
+below a strong top hit and cannot empty a list whose top hit is itself weak. Parity (WebGPU vs WASM q8) was measured at floor 0.30 and has not
+been re-run at 0.50 with the margin.

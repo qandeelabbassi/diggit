@@ -56,7 +56,8 @@ function storedEmbeddings(page: Page): Promise<number> {
   );
 }
 
-// The demo item "Zone 2 training: the boring secret to running faster" never uses these words.
+// The demo item "Zone 2 training: the boring secret to running faster" never uses these words. bge-small scores
+// this paraphrase 0.578 against it (top hit 0.591), so it needs the 0.50 floor: a deliberately weak half-memory.
 const PARAPHRASE = 'relaxed jogging effort to build stamina';
 const TARGET_TITLE = 'Zone 2 training';
 

@@ -55,11 +55,12 @@ describe('KeywordEngine matching', () => {
     expect(price).toContain('x:priced');
   });
 
-  it('returns the item at every prefix step of a word typed one letter at a time', () => {
+  it('returns the item at every prefix step from three letters on (prefix needs 3+ letters)', () => {
     const engine = engineWith(make({ id: 'x:p', text: 'pricing' }));
-    for (const step of ['p', 'pr', 'pri', 'pric', 'prici', 'pricin', 'pricing']) {
+    for (const step of ['pri', 'pric', 'prici', 'pricin', 'pricing']) {
       expect(engine.search(step).ids, step).toContain('x:p');
     }
+    for (const step of ['p', 'pr']) expect(engine.search(step).ids, step).toEqual([]);
   });
 
   it('folds accents: zoe finds Zoë and jose finds José', () => {
@@ -122,8 +123,8 @@ describe('KeywordEngine matching', () => {
 
   it('returns empty arrays for an empty or whitespace-only query', () => {
     const engine = engineWith(make({ text: 'anything' }));
-    expect(engine.search('')).toEqual({ ids: [], terms: [] });
-    expect(engine.search('   \n\t ')).toEqual({ ids: [], terms: [] });
+    expect(engine.search('')).toEqual({ ids: [], terms: [], fuzzyOnly: new Set() });
+    expect(engine.search('   \n\t ')).toEqual({ ids: [], terms: [], fuzzyOnly: new Set() });
   });
 });
 

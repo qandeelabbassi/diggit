@@ -1,7 +1,10 @@
 // The semantic-index status line (SRCH-05, D-14, D-15) end to end: embed Worker progress -> offscreen -> embed.status
 // -> hook -> status line. Runs the real bundled model on the e2e build (no network, no mocks).
 import type { Page, Worker } from '@playwright/test';
+import { MODELS, SHIPPED_MODEL } from '../src/embed/config';
 import { expect, loadLibrary, openApp, test } from './fixtures';
+
+const LABEL = MODELS[SHIPPED_MODEL].label;
 
 interface EmbedDebugResult {
   backend: string | null;
@@ -49,7 +52,7 @@ test('ready: the segment is gone and an info button names the model', async ({ s
   await expect(info).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('p[role="status"]')).not.toContainText('Semantic index');
   await expect(page.locator('p[role="status"]')).toHaveText('40 saved items, newest first');
-  await expect(info).toHaveAccessibleName(/^Meaning search: LEAF, on-device \((WebGPU|WASM)\), 40 items indexed$/);
+  await expect(info).toHaveAccessibleName(new RegExp(`^Meaning search: ${LABEL}, on-device \\((WebGPU|WASM)\\), 40 items indexed$`));
 });
 
 const UNAVAILABLE_LOAD = "Meaning search unavailable: the on-device model didn't load. Keyword search still works.";
@@ -118,7 +121,7 @@ test('wasm fallback: the tooltip explains the slower indexing and Esc keeps the 
   await info.focus();
   const tooltip = page.getByText("WebGPU isn't available here, so indexing is slower.");
   await expect(tooltip).toBeVisible();
-  await expect(page.getByText('Meaning search is on, running on-device (WASM) with LEAF.')).toBeVisible();
+  await expect(page.getByText(`Meaning search is on, running on-device (WASM) with ${LABEL}.`)).toBeVisible();
   await expect(page.getByText('40 items searchable by meaning.')).toBeVisible();
   await expect(page.getByText('No item text leaves this device.')).toBeVisible();
 
