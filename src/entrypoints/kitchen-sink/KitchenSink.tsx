@@ -33,6 +33,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { SemanticView } from '@/lib/semantic-copy';
 import type { Item, SyncStateRow } from '@/db/db';
 import { generateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
@@ -255,6 +256,21 @@ function Rows({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div role="listbox" aria-label={label} className="flex flex-col">
       {children}
+    </div>
+  );
+}
+
+/**
+ * One sticky search block as the app builds it (24 + 48 + 36 + 8 = 116px): a stand-in for the field (a real
+ * field per sample would repeat its id) above the real status row, inside a container so the narrow rules apply.
+ */
+function StatusBlock({ name, text, semantic }: { name: string; text: string; semantic?: SemanticView }) {
+  return (
+    <div className="@container" data-testid={`p3-status-${name}`}>
+      <div className="bg-background pt-6 pb-2">
+        <div className="h-12 rounded-md border border-input" aria-hidden="true" />
+        <StatusLine text={text} semantic={semantic} onRetry={noop} />
+      </div>
     </div>
   );
 }
@@ -597,6 +613,72 @@ export default function KitchenSink() {
           </div>
           <StatusLine text="40 saved items, newest first · Still importing from Reddit" />
           <StatusLine text="3 results for “pricing” · Still importing from Reddit" />
+        </Group>
+
+        <Group id="sink-p3-rows" title="Meaning-only result rows">
+          <div data-testid="p3-meaning-rows">
+            <Rows label="Meaning-only rows">
+              <ResultRow item={WITH_TITLE} meaningOnly now={NOW} />
+              <ResultRow item={WITH_TITLE} meaningOnly selected now={NOW} />
+              <ResultRow item={LONG_HANDLE} meaningOnly now={NOW} />
+              <ResultRow item={REDDIT_COMMENT} meaningOnly now={NOW} />
+              <ResultRow item={VIDEO} meaningOnly now={NOW} />
+            </Rows>
+          </div>
+        </Group>
+
+        <Group id="sink-p3-status" title="Meaning search status line">
+          <StatusBlock name="browse-loading" text="40 saved items, newest first" semantic={{ kind: 'loading' }} />
+          <StatusBlock
+            name="building-webgpu"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'building', n: 340, m: 1200, backend: 'webgpu' }}
+          />
+          <StatusBlock
+            name="building-wasm"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'building', n: 340, m: 1200, backend: 'wasm' }}
+          />
+          <StatusBlock
+            name="building-importing"
+            text="1,200 saved items, newest first · Still importing from Reddit"
+            semantic={{ kind: 'building', n: 340, m: 1200, backend: 'webgpu' }}
+          />
+          <StatusBlock
+            name="searching-building"
+            text="12 results for “pricing”"
+            semantic={{ kind: 'building', n: 340, m: 1200, backend: 'webgpu' }}
+          />
+          <StatusBlock name="nomatch-building" text="" semantic={{ kind: 'building', n: 340, m: 1200, backend: 'webgpu' }} />
+          <StatusBlock name="unavailable" text="1,200 saved items, newest first" semantic={{ kind: 'unavailable', reason: 'load' }} />
+          <StatusBlock
+            name="ready"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'ready', m: 1200, k: 0, backend: 'webgpu' }}
+          />
+          <StatusBlock
+            name="ready-webgpu-k"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'ready', m: 1196, k: 4, backend: 'webgpu' }}
+          />
+          <StatusBlock
+            name="ready-wasm"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'ready', m: 1200, k: 0, backend: 'wasm' }}
+          />
+          <StatusBlock
+            name="ready-wasm-k"
+            text="1,200 saved items, newest first"
+            semantic={{ kind: 'ready', m: 1196, k: 4, backend: 'wasm' }}
+          />
+          <div className="flex items-center gap-2" data-testid="p3-buttons">
+            <Button size="xs" variant="outline">
+              Retry
+            </Button>
+            <Button size="icon-xs" variant="ghost" aria-label="Icon button, extra small">
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </div>
         </Group>
 
         <Group id="sink-card-long" title="Sample item card with long text">

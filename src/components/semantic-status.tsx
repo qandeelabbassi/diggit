@@ -93,7 +93,8 @@ function InfoTooltip({ view }: { view: Extract<SemanticView, { kind: 'ready' }> 
       >
         <Info className="size-4" aria-hidden="true" />
       </TooltipTrigger>
-      <TooltipContent className="motion-reduce:animate-none">
+      {/* Below the icon: the default (above) would cover the search field and its focus ring. */}
+      <TooltipContent side="bottom" className="motion-reduce:animate-none">
         <div className="flex flex-col gap-1">
           {lines.map((line) => (
             <p key={line}>{line}</p>

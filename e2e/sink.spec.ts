@@ -303,4 +303,122 @@ for (const scheme of ['light', 'dark'] as const) {
       }
     }
   });
+
+  test(`sink: ${scheme} meaning search states keep the 116px block, stay inside the row and move nothing`, async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await context.newPage();
+    for (const width of [1280, 640, 520]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openSink(page, extensionId, scheme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `no sideways scroll at ${width}`).toBeLessThanOrEqual(width);
+      // Every state: reduced motion starts no animation (building, unavailable, ready).
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+      for (const name of SEMANTIC_STATES) {
+        const block = page.getByTestId(`p3-status-${name}`);
+        await block.scrollIntoViewIfNeeded();
+        const box = (await block.boundingBox())!;
+        expect(box.height, `${name} block height at ${width}`).toBeCloseTo(116, 0);
+        // The status row is the block's second child; everything in it stays inside its box.
+        const row = block.locator('> div > div').nth(1);
+        const rowBox = (await row.boundingBox())!;
+        for (const part of await row.locator('p, button, [role="status"] > *').all()) {
+          const rect = await part.boundingBox();
+          if (!rect) continue;
+          expect(rect.x + rect.width, `${name} right edge at ${width}`).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+          expect(rect.x, `${name} left edge at ${width}`).toBeGreaterThanOrEqual(rowBox.x - 0.5);
+        }
+        // The count segment is the one that truncates: the semantic segment is never clipped by its own box
+        // (the unavailable sentence on a narrow page is the documented exception).
+        const clipped = await block.evaluate((el) => {
+          const segment = el.querySelector('p[role="status"]')?.lastElementChild as HTMLElement | null;
+          return segment ? segment.scrollWidth > segment.clientWidth + 1 : false;
+        });
+        if (!(name === 'unavailable' && width === 520)) expect(clipped, `${name} segment clipped at ${width}`).toBe(false);
+        if (width === 520 && ['building-webgpu', 'unavailable', 'ready-wasm-k'].includes(name)) {
+          await expect(block).toHaveScreenshot(`status-520-${name}-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+        }
+      }
+      if (width === 520) {
+        // The two-Badge meta line with a long author stays inside the row.
+        const rows = page.getByTestId('p3-meaning-rows');
+        await rows.scrollIntoViewIfNeeded();
+        await expect(rows).toHaveScreenshot(`meaning-rows-520-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+      }
+    }
+  });
+
+  test(`sink: ${scheme} meaning search rows, status lines and tooltips: baselines, axe`, async ({ context, extensionId }) => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await openSink(page, extensionId, scheme);
+    await expectTheme(page, scheme);
+
+    // Meaning-only rows: rest, selected, long author/context, Reddit text-only, with media.
+    const rows = page.getByTestId('p3-meaning-rows');
+    await expect(rows.getByText('Similar in meaning')).toHaveCount(5);
+    await expect(rows.locator('mark')).toHaveCount(0);
+    await expect(rows).toHaveScreenshot(`meaning-rows-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+    // A hovered row (the pointer is parked on the first row, then everything settles).
+    await rows.getByTestId('item-row').first().hover();
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(rows.getByTestId('item-row').first()).toHaveScreenshot(`meaning-row-hover-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+    await page.mouse.move(2, 2);
+
+    // Every status state next to the (stand-in) field.
+    for (const name of SEMANTIC_STATES) {
+      await expect(page.getByTestId(`p3-status-${name}`)).toHaveScreenshot(`status-${name}-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
+    }
+
+    // Open tooltips: WebGPU is 3 lines, WASM 4; with and without the "no text to match" count. Inside the field's
+    // focus ring area the popup must never cover the search field (it opens below the icon, the field is above).
+    for (const name of ['ready', 'ready-webgpu-k', 'ready-wasm', 'ready-wasm-k']) {
+      const block = page.getByTestId(`p3-status-${name}`);
+      const info = block.getByRole('button', { name: /^Meaning search:/ });
+      await info.hover();
+      await page.keyboard.press('Shift');
+      await info.focus();
+      const popup = page.locator('[data-slot="tooltip-content"]');
+      await expect(popup).toBeVisible();
+      expect(await page.evaluate(() => document.getAnimations().length), `${name} tooltip animates`).toBe(0);
+      const popupBox = (await popup.boundingBox())!;
+      const blockBox = (await block.boundingBox())!;
+      const fieldBottom = blockBox.y + 24 + 48;
+      expect(popupBox.y, `${name} tooltip clears the field`).toBeGreaterThanOrEqual(fieldBottom - 0.5);
+      expect(popupBox.x + popupBox.width, `${name} tooltip inside the viewport`).toBeLessThanOrEqual(1280);
+      const x = Math.max(0, Math.min(blockBox.x, popupBox.x) - 8);
+      const y = Math.max(0, blockBox.y - 8);
+      const bottom = Math.max(blockBox.y + blockBox.height, popupBox.y + popupBox.height) + 8;
+      const right = Math.max(blockBox.x + blockBox.width, popupBox.x + popupBox.width) + 8;
+      await expect(page).toHaveScreenshot(`tooltip-${name}-${scheme}.png`, {
+        clip: { x, y, width: Math.min(1280, right) - x, height: bottom - y },
+        maxDiffPixelRatio: 0.001,
+      });
+      await page.keyboard.press('Escape');
+      await expect(popup).toHaveCount(0);
+      await page.mouse.move(2, 2);
+    }
+
+    // Retry and the info icon are keyboard reachable buttons with names; axe finds nothing in this scheme.
+    await expect(page.getByTestId('p3-status-unavailable').getByRole('button', { name: 'Retry meaning search' })).toBeVisible();
+    await expect(page.getByTestId('p3-buttons').getByRole('button', { name: 'Retry' })).toBeVisible();
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(' ')).slice(0, 4) }))).toEqual([]);
+  });
 }
+
+const SEMANTIC_STATES = [
+  'browse-loading',
+  'building-webgpu',
+  'building-wasm',
+  'building-importing',
+  'searching-building',
+  'nomatch-building',
+  'unavailable',
+  'ready',
+  'ready-webgpu-k',
+  'ready-wasm',
+  'ready-wasm-k',
+];
