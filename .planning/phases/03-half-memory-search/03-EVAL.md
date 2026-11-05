@@ -211,3 +211,23 @@ at floor 0.30, not at the tuned floor 0.55; (3) the follow-up plan 03-10 must ch
 
 Raw measurement logs stay local (gitignored): `eval/local/latency-candidates.json`, `eval/local/latency-rerank-10k.json`,
 `eval/local/browser-*.json`.
+
+## Decision
+
+Recorded from the user's own replies at the 03-09 Task 3 checkpoint ("use the recommendations"). Each value below is user-approved and appears in the tables above. These are decisions on a 40-item synthetic corpus with Claude-authored queries (see READ FIRST); a re-run on the user's real library is still a follow-up.
+
+| Item | Decision | User-approved | Where the number is in this file |
+| --- | --- | --- | --- |
+| Model key | `bge-small` (the D-06 rule winner on the AND baseline; no override) | yes | Candidates table: top-3 100.0%, WASM 26.9 / 28.1 ms, 128.4 MB |
+| Granite size waiver | not needed (the user said Granite's size would have been acceptable, and chose bge-small after comparing) | yes | Candidates table: 179.1 MB |
+| Re-ranker | do not ship | yes | `rerankVerdict` = `no-ship`; best gain +2.3 points, below 5 |
+| Embedder-space policy | one shared space across WebGPU fp16 and WASM q8 | yes | `parity-overlap-bge-small webgpu: 0.932`, `parity-overlap-bge-small wasm: 0.938` (both >= 0.900, PASS) |
+| Keyword mode | AND (current) | yes | AND vs OR-fallback table |
+| wKeyword | 1 | yes | Grid table (AND), bge-small best wKeyword 1 |
+| wMeaning | 1 | yes | Grid (wMeaning fixed at 1) |
+| Floor | 0.55 | yes | Grid table (AND), bge-small best floor 0.55: train 0.750, held-out 0.750, top-3 100.0%, false-positive 50.0% |
+| Meaning ceiling | 3000 ms | yes | Ceiling section: merged p95 60 ms |
+
+Caveat: the bge-small parity PASS was measured at floor 0.30, not at the chosen floor 0.55. The shared-space policy rests on that measurement. Parity at floor 0.55 was not run.
+
+Implementation of these values (`SHIPPED_MODEL`, shared embedder id, floor, weights) is plan 03-10; `src/embed/config.ts` is unchanged by 03-09.
