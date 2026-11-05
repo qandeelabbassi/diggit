@@ -1,6 +1,7 @@
 import { liveQuery } from 'dexie';
 import { db } from '@/db/db';
-import { KeywordEngine } from './engine';
+import { MODELS, SHIPPED_MODEL } from '@/embed/config';
+import { HybridEngine } from './engine';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -9,12 +10,40 @@ interface WorkerScope {
 }
 const scope = self as unknown as WorkerScope;
 
-const engine = new KeywordEngine();
+/** Vector size of the shipped model; every incoming buffer is checked against it (T-03-11). */
+const DIM = MODELS[SHIPPED_MODEL].dim;
+/** Rows read from Dexie per page when the vector index is (re)loaded. */
+const VECTOR_PAGE = 2000;
+/** Meaning leg is skipped below this many characters (D-11): 1-2 characters stay keyword-only. */
+const MIN_MEANING_CHARS = 3;
+
+// Fusion uses DEFAULT_FUSE until 03-10 applies the tuned weights. The floor is the same 0.30 placeholder the
+// Node eval runs with (03-04): a floor of 0 would return the 50 nearest items for ANY query, so a nonsense
+// word could never show "Nothing matches". 03-10 replaces it with the approved per-model floor.
+const INTERIM_FLOOR = 0.3;
+const engine = new HybridEngine(DIM, { floor: INTERIM_FLOOR });
 // id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
 const indexed = new Map<string, number>();
 let indexedSeq = 0;
 let ready = false;
 let failed = false; // the most recent reconcile failed (cleared by the next success)
+
+// Ids that hold a vector, so a vector whose item left the library can be found and removed.
+const vectorIds = new Set<string>();
+// The embedder space the vector index currently holds; null until the embed Worker announces one.
+let activeEmbedderId: string | null = null;
+// Bumped on every space change so a slow reload for an old space stops by itself.
+let vectorGeneration = 0;
+
+// The last keyword result, reused by the meaning stage for the same query (cleared whenever the index changes).
+let lastKeyword: { query: string; ids: string[]; idSet: Set<string>; terms: string[] } | null = null;
+
+function keywordFor(query: string) {
+  if (lastKeyword?.query === query) return lastKeyword;
+  const leg = engine.searchKeyword(query);
+  lastKeyword = { query, ids: leg.ids, idSet: leg.idSet, terms: leg.terms };
+  return lastKeyword;
+}
 
 // reconcile() calls are serialized on one chain: overlapping runs would compute the same
 // "fresh" ids and double-add them (the engine's has() guard is the second line of defence).
@@ -33,8 +62,11 @@ function reconcile(): Promise<void> {
     // connector re-sync), leave the index first; changed ids then come back through `fresh`.
     const stale = [...indexed].filter(([id, date]) => current.get(id) !== date).map(([id]) => id);
     if (stale.length) {
-      engine.remove(stale);
-      for (const id of stale) indexed.delete(id);
+      engine.remove(stale); // keyword and vector entries together
+      for (const id of stale) {
+        indexed.delete(id);
+        vectorIds.delete(id);
+      }
     }
     const fresh = keys.filter((k) => !indexed.has(k));
     for (let i = 0; i < fresh.length; i += 2000) {
@@ -42,11 +74,29 @@ function reconcile(): Promise<void> {
       engine.add(docs);
       for (const doc of docs) indexed.set(doc.id, doc.sortDate);
     }
+    await sweepVectors(current);
+    lastKeyword = null;
     indexedSeq = seq;
   });
   // A failed run must not poison the chain: later runs still execute once the fault clears.
   chain = run.catch(() => undefined);
   return run; // callers still see the failure
+}
+
+/**
+ * Removes vectors whose item is no longer in the library (a deleted platform or demo set). A vector can arrive
+ * ahead of the keyword index for a brand-new item, so an id missing from this run's snapshot is only removed
+ * after a second look in the database.
+ */
+async function sweepVectors(current: Map<string, number>): Promise<void> {
+  const candidates = [...vectorIds].filter((id) => !current.has(id));
+  if (candidates.length === 0) return;
+  const found = await db.items.bulkGet(candidates);
+  candidates.forEach((id, i) => {
+    if (found[i] !== undefined) return;
+    engine.vectors.remove(id);
+    vectorIds.delete(id);
+  });
 }
 
 function reportFailure(error: unknown): void {
@@ -75,21 +125,122 @@ function requestReconcile(): void {
   else reconcileAndReport();
 }
 
+// ---------------------------------------------------------------------------------------------
+// Vectors (SRCH-02): only rows of the active embedder space are ever held.
+// ---------------------------------------------------------------------------------------------
+
+function upsertVector(id: string, vector: ArrayLike<number>): void {
+  try {
+    engine.upsertVector(id, vector);
+    vectorIds.add(id);
+  } catch {
+    // A malformed row (wrong length, non-finite) is skipped; the item simply has no meaning match.
+  }
+}
+
+/** Makes `embedderId` the held space: the index is cleared and reloaded from the stored rows of that space. */
+function setActiveSpace(embedderId: string): void {
+  // Another model's space (the debug seam can load candidates) is never held: its vectors differ in size.
+  if (!embedderId.startsWith(`${SHIPPED_MODEL}:`) || embedderId === activeEmbedderId) return;
+  activeEmbedderId = embedderId;
+  vectorGeneration += 1;
+  const generation = vectorGeneration;
+  engine.vectors.clear();
+  vectorIds.clear();
+  lastKeyword = null;
+  void loadVectors(embedderId, generation).catch(reportFailure);
+}
+
+async function loadVectors(embedderId: string, generation: number): Promise<void> {
+  const keys = (await db.embeddings.where('embedderId').equals(embedderId).primaryKeys()) as string[];
+  for (let i = 0; i < keys.length; i += VECTOR_PAGE) {
+    if (generation !== vectorGeneration) return;
+    const rows = await db.embeddings.bulkGet(keys.slice(i, i + VECTOR_PAGE));
+    // The space may have changed while the page was read.
+    if (generation !== vectorGeneration) return;
+    for (const row of rows) if (row && row.embedderId === embedderId) upsertVector(row.id, row.vec);
+  }
+}
+
+interface VectorsMessage {
+  embedderId?: unknown;
+  ids?: unknown;
+  buffer?: unknown;
+}
+
+/** Streamed vectors from the embed Worker. Anything of another space, or malformed, is dropped (T-03-11). */
+function applyVectors(msg: VectorsMessage): void {
+  if (typeof msg.embedderId !== 'string' || msg.embedderId !== activeEmbedderId) return;
+  if (!Array.isArray(msg.ids) || !(msg.buffer instanceof ArrayBuffer)) return;
+  const ids = msg.ids as unknown[];
+  if (ids.some((id) => typeof id !== 'string')) return;
+  if (msg.buffer.byteLength !== ids.length * DIM * 4) return;
+  const flat = new Float32Array(msg.buffer);
+  ids.forEach((id, i) => upsertVector(id as string, flat.subarray(i * DIM, (i + 1) * DIM)));
+}
+
+function dropVectors(msg: VectorsMessage): void {
+  if (typeof msg.embedderId !== 'string' || msg.embedderId !== activeEmbedderId || !Array.isArray(msg.ids)) return;
+  for (const id of msg.ids as unknown[]) {
+    if (typeof id !== 'string') continue;
+    engine.vectors.remove(id);
+    vectorIds.delete(id);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
 interface Request {
-  kind: 'query' | 'status' | 'hold';
+  kind: 'query' | 'semantic' | 'status' | 'hold' | 'space' | 'vectors' | 'drop';
   rid: number;
   queryId?: number;
   query?: string;
   hold?: boolean;
+  vector?: unknown;
+  embedderId?: unknown;
+  mode?: 'hybrid' | 'keyword' | 'meaning';
+}
+
+/** 'pending' when a meaning stage can follow this keyword reply, 'off' when it never will (D-11). */
+function semanticState(query: string): 'pending' | 'off' {
+  return [...query.trim()].length >= MIN_MEANING_CHARS && engine.vectors.size() > 0 ? 'pending' : 'off';
 }
 
 scope.onmessage = (event) => {
   const msg = event.data as Request;
   if (msg.kind === 'query') {
-    const { ids, terms } = engine.search(msg.query ?? '');
-    scope.postMessage({ rid: msg.rid, queryId: msg.queryId, seq: indexedSeq, total: ids.length, ids, terms });
+    const query = msg.query ?? '';
+    // A blank query is browse mode on the page and never reaches the engine.
+    const leg = query.trim() === '' ? { ids: [], terms: [] } : keywordFor(query);
+    scope.postMessage({
+      rid: msg.rid,
+      queryId: msg.queryId,
+      seq: indexedSeq,
+      total: leg.ids.length,
+      ids: leg.ids,
+      terms: leg.terms,
+      semantic: semanticState(query),
+    });
+  } else if (msg.kind === 'semantic') {
+    const query = msg.query ?? '';
+    const keyword = keywordFor(query);
+    // A query vector from another embedder space (or of the wrong size) is ignored: keyword results stand.
+    const vector =
+      msg.vector instanceof Float32Array && msg.vector.length === DIM && msg.embedderId === activeEmbedderId
+        ? msg.vector
+        : null;
+    const { ids, meaningOnly } = engine.searchMeaning(vector, { ...keyword, browse: false }, { mode: msg.mode });
+    scope.postMessage({
+      rid: msg.rid,
+      queryId: msg.queryId,
+      seq: indexedSeq,
+      total: ids.length,
+      ids,
+      terms: keyword.terms,
+      meaningOnly,
+    });
   } else if (msg.kind === 'status') {
-    scope.postMessage({ rid: msg.rid, ready, failed, indexed: engine.size(), seq: indexedSeq });
+    scope.postMessage({ rid: msg.rid, ready, failed, indexed: engine.keyword.size(), seq: indexedSeq, vectors: engine.vectors.size() });
   } else if (msg.kind === 'hold') {
     held = msg.hold === true;
     if (!held && queued) {
@@ -97,6 +248,12 @@ scope.onmessage = (event) => {
       reconcileAndReport();
     }
     scope.postMessage({ rid: msg.rid, held });
+  } else if (msg.kind === 'space') {
+    if (typeof msg.embedderId === 'string') setActiveSpace(msg.embedderId);
+  } else if (msg.kind === 'vectors') {
+    applyVectors(msg);
+  } else if (msg.kind === 'drop') {
+    dropVectors(msg);
   }
 };
 

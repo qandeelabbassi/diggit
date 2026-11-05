@@ -51,12 +51,12 @@ test('versionchange: upgrade from another connection does not block', async ({ s
   await search.fill('pricing');
   await expect(page.getByText(/results? for “pricing”/)).toBeVisible();
 
-  // Dexie stores its schema version x 10, so 20 is an upgrade of the open database.
+  // Dexie stores its schema version x 10 (schema version 3 is 30), so 40 is an upgrade of the open database.
   const outcome = await page.evaluate(
     () =>
       new Promise<string>((resolve) => {
         const timer = setTimeout(() => resolve('timeout'), 5_000);
-        const open = indexedDB.open('diggit', 20);
+        const open = indexedDB.open('diggit', 40);
         open.onupgradeneeded = () => undefined;
         open.onblocked = () => {
           clearTimeout(timer);

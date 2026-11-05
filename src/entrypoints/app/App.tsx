@@ -125,6 +125,8 @@ function Library() {
   const ids = (searching ? search.response?.ids : browseIds) ?? NO_IDS;
   const matched = searching ? search.response?.terms : undefined;
   const terms = useMemo(() => new Set(matched ?? []), [matched]);
+  const meaningIds = searching ? search.response?.meaningOnly : undefined;
+  const meaningOnly = useMemo(() => new Set(meaningIds ?? []), [meaningIds]);
   const followed = selectedId === undefined ? -1 : ids.indexOf(selectedId);
   const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, ids.length - 1));
 
@@ -299,7 +301,14 @@ function Library() {
         {view === 'no-match' && <StateMessage kind="no-match" query={query.trim()} onClear={clearAndFocus} />}
         {view === 'error' && <StateMessage kind="error" />}
         {view === 'list' && (
-          <ResultList ref={listRef} ids={ids} terms={terms} selectedIndex={selected} listId={LIST_ID} />
+          <ResultList
+            ref={listRef}
+            ids={ids}
+            terms={terms}
+            meaningOnly={meaningOnly}
+            selectedIndex={selected}
+            listId={LIST_ID}
+          />
         )}
       </main>
     </div>

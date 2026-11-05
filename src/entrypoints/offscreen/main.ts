@@ -80,6 +80,11 @@ const searchWorker = new Worker(new URL('../../search/search.worker.ts', import.
 
 const CALL_TIMEOUT_MS = 10_000;
 
+/** Fire-and-forget message to the search Worker (vectors and space changes carry no reply). */
+function toSearch(message: object, transfer: Transferable[] = []): void {
+  searchWorker.postMessage(message, transfer);
+}
+
 // `booted` resolves when the index is built. A failed boot rejects the current waiters and is
 // re-armed (a later successful reconcile still flips it to ready); a crashed worker is terminal.
 let booted: Promise<void>;
@@ -134,6 +139,9 @@ function announceSpace(id: string): void {
 
 let currentEmbedWorker: Worker;
 
+/** Spike S5: embed time of recent queries and whether a backfill was running (non-production builds only). */
+const queryTimings: { ms: number; backfilling: boolean }[] = [];
+
 function startEmbedWorker(): Bridge {
   const worker = new Worker(new URL('../../embed/embed.worker.ts', import.meta.url), { type: 'module' });
   currentEmbedWorker = worker;
@@ -142,15 +150,48 @@ function startEmbedWorker(): Bridge {
     timeoutMs: EMBED_QUERY_TIMEOUT_MS,
     onEvent(msg) {
       if (worker !== currentEmbedWorker) return; // a replaced Worker may still deliver a late message
-      if (msg.kind === 'space' && typeof msg.embedderId === 'string') announceSpace(msg.embedderId);
+      if (msg.kind === 'space' && typeof msg.embedderId === 'string') {
+        announceSpace(msg.embedderId);
+        toSearch({ kind: 'space', embedderId: msg.embedderId });
+      } else if (msg.kind === 'ready' && typeof msg.embedderId === 'string') {
+        // The search Worker holds vectors of exactly one embedder space: the one the model is running in.
+        toSearch({ kind: 'space', embedderId: msg.embedderId });
+      } else if (msg.kind === 'vectors' && msg.buffer instanceof ArrayBuffer) {
+        toSearch({ kind: 'vectors', embedderId: msg.embedderId, ids: msg.ids, buffer: msg.buffer }, [msg.buffer]);
+      } else if (msg.kind === 'drop') {
+        toSearch({ kind: 'drop', embedderId: msg.embedderId, ids: msg.ids });
+      } else if (msg.kind === 'restart') {
+        // The backfill hit a GPU failure: the Worker cannot recover, so replace it (spike S4).
+        void restartEmbedOnWasm();
+      }
     },
     onCrash() {
-      // Nothing is waiting on the model in this plan beyond pending calls, which the bridge already rejected.
+      // Nothing is waiting on the model beyond pending calls, which the bridge already rejected.
     },
   });
 }
 
 let embed = startEmbedWorker();
+
+// One replacement at a time: a query and the backfill can both discover the same lost device.
+let restarting: Promise<Reply> | undefined;
+
+/** Replaces the embed Worker with a fresh one on WASM q8 and announces the new embedder space. */
+function restartEmbedOnWasm(): Promise<Reply> {
+  restarting ??= (async () => {
+    currentEmbedWorker.terminate();
+    embed = startEmbedWorker();
+    const init = await embed.call({ kind: 'init', device: 'wasm' }, EMBED_INIT_TIMEOUT_MS);
+    if (typeof init.embedderId === 'string') {
+      announceSpace(init.embedderId);
+      toSearch({ kind: 'space', embedderId: init.embedderId });
+    }
+    return init;
+  })().finally(() => {
+    restarting = undefined;
+  });
+  return restarting;
+}
 
 /**
  * One call to the embed Worker. When a run that started on WebGPU fails (a lost device leaves the Worker's ORT
@@ -160,13 +201,17 @@ let embed = startEmbedWorker();
 async function embedCall(message: object, timeoutMs: number): Promise<Reply> {
   const reply = await embed.call(message, timeoutMs);
   if (reply.restart !== true) return reply;
-  currentEmbedWorker.terminate();
-  embed = startEmbedWorker();
-  const init = await embed.call({ kind: 'init', device: 'wasm' }, EMBED_INIT_TIMEOUT_MS);
+  const init = await restartEmbedOnWasm();
   if (typeof init.failure === 'string') return init;
-  if (typeof init.embedderId === 'string') announceSpace(init.embedderId);
   return embed.call(message, timeoutMs);
 }
+
+// Production start: load the model in the background so meaning search and the backfill are ready as soon as
+// they can be. A failure is not retried here (the unavailable state and Retry belong to a later plan); keyword
+// search never depends on it. Test builds can open the document with `?embed=off` (specs of the keyword path
+// and its performance would otherwise share the machine with a model load and a backfill).
+const embeddingOff = import.meta.env.MODE !== 'production' && new URLSearchParams(location.search).get('embed') === 'off';
+if (!embeddingOff) void embed.call({ kind: 'init' }, EMBED_INIT_TIMEOUT_MS).catch(() => undefined);
 
 const MAX_QUERY = 500;
 const MAX_DEBUG_TEXTS = 32;
@@ -186,6 +231,37 @@ searchMsg.onMessage('search.query', async ({ data, sender }) => {
   return reply as unknown as SearchResponse;
 });
 
+// Second stage (D-11): embed the query on-device, then fuse the meaning leg with the keyword leg.
+searchMsg.onMessage('search.semantic', async ({ data, sender }) => {
+  assertOwn(sender);
+  if (!data || !Number.isFinite(data.queryId) || typeof data.query !== 'string') {
+    throw new Error('Rejected: malformed search.semantic');
+  }
+  const query = data.query.slice(0, MAX_QUERY);
+  // Evaluation and parity runs may pick a leg; a production build always runs the hybrid.
+  const mode =
+    import.meta.env.MODE !== 'production' && (data.mode === 'hybrid' || data.mode === 'keyword' || data.mode === 'meaning')
+      ? data.mode
+      : undefined;
+  await booted;
+  // Tell the backfill the user is typing so its next batches are small (D-10).
+  currentEmbedWorker.postMessage({ kind: 'activity' });
+  let vector: Float32Array | null = null;
+  let embedderId: string | undefined;
+  if (mode !== 'keyword') {
+    const reply = await embedCall({ kind: 'embedQuery', text: query.trim() }, EMBED_QUERY_TIMEOUT_MS);
+    if (typeof reply.failure === 'string') throw new Error('Meaning search unavailable');
+    vector = reply.vector as Float32Array;
+    embedderId = reply.embedderId as string;
+    if (import.meta.env.MODE !== 'production' && reply.timing) {
+      queryTimings.push(reply.timing as { ms: number; backfilling: boolean });
+      if (queryTimings.length > 200) queryTimings.shift();
+    }
+  }
+  const result = await search.call({ kind: 'semantic', queryId: data.queryId, query, vector, embedderId, mode });
+  return result as unknown as SearchResponse & { meaningOnly: string[] };
+});
+
 searchMsg.onMessage('search.status', async ({ sender }) => {
   assertOwn(sender);
   const reply = await search.call({ kind: 'status' });
@@ -194,6 +270,7 @@ searchMsg.onMessage('search.status', async ({ sender }) => {
     indexed: reply.indexed as number,
     seq: reply.seq as number,
     failed: reply.failed as boolean,
+    vectors: reply.vectors as number,
   };
 });
 
@@ -236,6 +313,7 @@ if (import.meta.env.MODE !== 'production') {
       ms: 0,
       failure,
       spaceChanges: [...spaceChanges],
+      queryTimings: [...queryTimings],
     });
     try {
       const key = `${data.device ?? ''}|${model ?? ''}`;
@@ -262,6 +340,7 @@ if (import.meta.env.MODE !== 'production') {
         vectors: rows.map((row) => Array.from(row)),
         ms,
         spaceChanges: [...spaceChanges],
+        queryTimings: [...queryTimings],
         ...(deviceDestroyed === undefined ? {} : { deviceDestroyed }),
       };
     } catch (error) {

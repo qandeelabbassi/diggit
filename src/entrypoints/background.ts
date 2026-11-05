@@ -18,6 +18,9 @@ import {
 } from '@/sync/runtime';
 import { probeReddit } from '@/sync/spike-probe';
 
+/** Test builds only: when true the offscreen document starts without the on-device model. */
+const E2E_EMBED_OFF_KEY = 'e2e.embeddingOff';
+
 export default defineBackground(() => {
   // Wake-ups that continue an interrupted import. Registered first and synchronously, before any
   // await, so a restarted service worker still hears the event that woke it.
@@ -39,9 +42,12 @@ export default defineBackground(() => {
   async function ensureOffscreen(): Promise<boolean> {
     const existing = await browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
     if (existing.length > 0) return false;
+    // Test builds only: a flag set by the e2e fixtures opens the document without the on-device model.
+    const embeddingOff =
+      import.meta.env.MODE !== 'production' && (await browser.storage.local.get(E2E_EMBED_OFF_KEY))[E2E_EMBED_OFF_KEY] === true;
     creating ??= browser.offscreen
       .createDocument({
-        url: 'offscreen.html',
+        url: embeddingOff ? 'offscreen.html?embed=off' : 'offscreen.html',
         reasons: ['WORKERS'],
         justification: 'Run the local search index and on-device embedding model in Workers',
       })
@@ -102,6 +108,18 @@ export default defineBackground(() => {
       await ensureOffscreen();
       return searchMsg.sendMessage('embed.debug', data);
     };
+    // Index status (including how many vectors the search Worker holds) and the keyword leg alone, for the
+    // meaning-search e2e specs (SRCH-02/03/07).
+    const searchStatus = async () => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('search.status');
+    };
+    const searchKeyword = async (query: string) => {
+      await ensureOffscreen();
+      return searchMsg.sendMessage('search.query', { queryId: 1, query });
+    };
+    // Opens later offscreen documents without the model (true) or with it (false); see `?embed=off`.
+    const setEmbeddingOff = (off: boolean) => browser.storage.local.set({ [E2E_EMBED_OFF_KEY]: off });
     const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
     const setTransport = (kind: 'sw-fetch' | 'tab-fetch') => browser.storage.local.set({ [E2E_TRANSPORT_KEY]: kind });
     const setPacing = (ms: number | null) =>
@@ -116,6 +134,9 @@ export default defineBackground(() => {
       ensureOffscreen,
       holdIndex,
       embedDebug,
+      searchStatus,
+      searchKeyword,
+      setEmbeddingOff,
       setRedditOrigin,
       setTransport,
       probeReddit,

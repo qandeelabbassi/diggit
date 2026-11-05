@@ -16,11 +16,15 @@ export interface ResultListProps {
   ids: string[];
   /** Matched terms for highlighting; an empty set in browse mode. */
   terms: Set<string>;
+  /** Ids shown with the "Similar in meaning" Badge (in the meaning results, not the keyword results). */
+  meaningOnly?: ReadonlySet<string>;
   selectedIndex: number;
   /** The listbox id; row ids are derived from it (`{listId}-option-{index}`). */
   listId: string;
   ref?: Ref<ResultListHandle>;
 }
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export function optionId(listId: string, index: number): string {
   return `${listId}-option-${index}`;
@@ -30,7 +34,7 @@ export function optionId(listId: string, index: number): string {
  * The virtualized listbox: only the visible rows (plus overscan) are in the DOM, and their data is
  * bulkGet from Dexie in blocks as they scroll into view (D-08, D-12).
  */
-export function ResultList({ ids, terms, selectedIndex, listId, ref }: ResultListProps) {
+export function ResultList({ ids, terms, meaningOnly = NO_IDS, selectedIndex, listId, ref }: ResultListProps) {
   const rows = useRows(ids);
   const [now] = useState(() => Date.now());
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -104,6 +108,7 @@ export function ResultList({ ids, terms, selectedIndex, listId, ref }: ResultLis
               loading={item === undefined}
               withMedia={virtualRow.index % 2 === 1}
               terms={terms}
+              meaningOnly={meaningOnly.has(id)}
               selected={virtualRow.index === selectedIndex}
               id={optionId(listId, virtualRow.index)}
               posInSet={virtualRow.index + 1}

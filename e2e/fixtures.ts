@@ -35,11 +35,23 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extension
 
 export { expect } from '@playwright/test';
 
-/** Triggers the service worker's open-or-focus and returns the app.html page. */
-export async function openApp(sw: Worker, context: BrowserContext): Promise<Page> {
-  await sw.evaluate(() =>
-    (globalThis as unknown as { diggitTestHooks: { openApp(): Promise<void> } }).diggitTestHooks.openApp(),
-  );
+/**
+ * Triggers the service worker's open-or-focus and returns the app.html page. The offscreen document starts
+ * WITHOUT the on-device model by default, so specs of the keyword path (and their performance budgets) are not
+ * disturbed by a model load and a backfill; pass `{ meaning: true }` to search with meaning like a user does.
+ */
+export async function openApp(
+  sw: Worker,
+  context: BrowserContext,
+  { meaning = false }: { meaning?: boolean } = {},
+): Promise<Page> {
+  await sw.evaluate(async (off) => {
+    const hooks = (
+      globalThis as unknown as { diggitTestHooks: { setEmbeddingOff(off: boolean): Promise<void>; openApp(): Promise<void> } }
+    ).diggitTestHooks;
+    await hooks.setEmbeddingOff(off);
+    await hooks.openApp();
+  }, !meaning);
   const isApp = (p: Page) => p.url().endsWith('/app.html');
   const found = context.pages().find(isApp);
   const page = found ?? (await context.waitForEvent('page', isApp));
