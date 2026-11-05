@@ -114,7 +114,7 @@ Plans:
   4. Meaning-based search runs entirely on-device with the bundled model: the DevTools network tab shows no item text leaving the browser and no model download
   5. Running the half-memory test set (40-100 real queries, data never committed) reports top-3 hit rate, top-10 hit rate and MRR. Those numbers back each of these choices: the shipped embedding model (picked from 2-3 candidates), the merge weights, the similarity cut-off, and whether the on-device re-ranker ships
 
-**Plans**: 8/10 plans executed
+**Plans**: 9/10 plans executed
 
 Plans:
 **Wave 1**
@@ -136,7 +136,7 @@ Plans:
 - [x] 03-08-PLAN.md — Swap rules, kitchen-sink/geometry/motion lock, offline EMB-01 proof at the embed Worker, 10k perf with S5 remedy
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 03-09-PLAN.md — User writes the real test set; measure candidates, parity, weights/floor, re-ranker; user decides with the numbers
+- [x] 03-09-PLAN.md — User writes the real test set; measure candidates, parity, weights/floor, re-ranker; user decides with the numbers
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 03-10-PLAN.md — Apply the approved model/tuning/re-ranker/embedder space, final RESULTS row, production UAT
@@ -227,7 +227,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
-| 3. Half-Memory Search | 8/10 | In Progress | - |
+| 3. Half-Memory Search | 9/10 | In Progress | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |
 | 6. Full View and Settings | 0/TBD | Not started | - |
