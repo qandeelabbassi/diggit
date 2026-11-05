@@ -10,9 +10,9 @@
   "scripts": {
     "postinstall": "wxt prepare",
     "dev": "wxt",
-    "build": "wxt build",
-    "build:e2e": "NODE_ENV=production wxt build --mode e2e",
-    "verify:build": "wxt build && node scripts/assert-build.mjs",
+    "build": "node scripts/verify-assets.mjs && wxt build",
+    "build:e2e": "node scripts/verify-assets.mjs && NODE_ENV=production wxt build --mode e2e",
+    "verify:build": "node scripts/verify-assets.mjs && wxt build && node scripts/assert-build.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
+import { ORT_FILES, shippedModel } from './verify-assets.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.output/chrome-mv3');
+const EXPECTED_CSP = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'";
+const MAX_PACKAGE_BYTES = 150 * 1000 * 1000;
 
 function fail(message) {
   console.error(`assert-build FAILED: ${message}`);
@@ -44,7 +47,9 @@ for (const required of ['app.html', 'offscreen.html', 'theme-init.js', 'icon/128
 }
 const workers = names.filter((n) => /^assets\/search\.worker-.*\.js$/.test(n));
 if (workers.length !== 1) fail(`expected exactly one assets/search.worker-*.js, found ${workers.length}`);
-pass('app.html, offscreen.html, theme-init.js, icon/128.png and the search worker are present');
+const embedWorkers = names.filter((n) => /^assets\/embed\.worker-.*\.js$/.test(n));
+if (embedWorkers.length !== 1) fail(`expected exactly one assets/embed.worker-*.js, found ${embedWorkers.length}`);
+pass('app.html, offscreen.html, theme-init.js, icon/128.png, the search worker and the embed worker are present');
 
 // 3. Manifest: least privilege (T-02-05). Reddit is requested only as an optional host permission;
 // nothing reaches a page, and no broad grant or cookies permission exists. `scripting` is allowed
@@ -67,11 +72,41 @@ for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'l
 }
 pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com only as an optional host; no host_permissions, cookies or <all_urls>');
 
+// 3b. CSP: wasm compilation allowed, no remote script source (T-03-06). Exact string, so a loosened policy fails.
+const csp = JSON.stringify(manifest.content_security_policy ?? null);
+if (csp !== JSON.stringify({ extension_pages: EXPECTED_CSP })) fail(`content_security_policy is ${csp}, expected extension_pages "${EXPECTED_CSP}"`);
+pass(`content security policy is exactly ${EXPECTED_CSP}`);
+
+// 3c. The on-device runtime and model are bundled, once (EMB-01). ORT's asyncify pair is the only runtime copy:
+// a second .wasm means the bundler duplicated it (research Pitfall 3) and the package silently grew by 27 MB.
+for (const name of ORT_FILES) {
+  if (!names.includes(`ort/${name}`)) fail(`ort/${name} is missing from the build`);
+}
+const wasmFiles = names.filter((n) => n.endsWith('.wasm'));
+if (wasmFiles.length !== 1) fail(`expected exactly one .wasm file, found ${wasmFiles.length}: ${wasmFiles.join(', ')}`);
+pass(`ORT asyncify pair present; exactly one .wasm (${wasmFiles[0]})`);
+
+const shipped = shippedModel();
+const modelFiles = names.filter((n) => n.startsWith('models/'));
+const allowed = new Set(shipped.files.map((f) => `models/${shipped.id}/${f.path}`));
+for (const name of modelFiles) {
+  if (!allowed.has(name)) fail(`${name} is in models/ but is not an allow-listed file of the shipped model ${shipped.id}`);
+}
+for (const name of allowed) {
+  if (!modelFiles.includes(name)) fail(`${name} (shipped model file) is missing from the build`);
+}
+pass(`models/ holds only the shipped model ${shipped.id} (${allowed.size} allow-listed files)`);
+
+const totalBytes = files.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+const totalMb = (totalBytes / 1e6).toFixed(1);
+if (totalBytes > MAX_PACKAGE_BYTES) fail(`output is ${totalMb} MB, over the ${MAX_PACKAGE_BYTES / 1e6} MB budget`);
+pass(`total output ${totalMb} MB (budget ${MAX_PACKAGE_BYTES / 1e6} MB)`);
+
 // 4. No test hooks in any built JS.
 const jsFiles = files.filter((f) => f.endsWith('.js'));
 const background = read(path.join(OUT, 'background.js'));
 if (background.includes('diggitTestHooks')) fail('background.js contains diggitTestHooks');
-const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure'];
+const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice'];
 for (const file of jsFiles) {
   const text = read(file);
   for (const needle of HOOK_STRINGS) {
@@ -84,6 +119,15 @@ for (const file of offscreenChunks) {
   if (read(file).includes('search.debug')) fail(`${rel(file)} registers the search.debug message`);
 }
 pass('no test hooks, no ?e2e= flag and no debug message in any built script');
+
+// 4b. The embed worker is exempt from the network-call scan below (transformers.js legitimately contains
+// fetch(, XMLHttpRequest and its default huggingface.co / jsDelivr URLs), so it gets a positive check instead:
+// the origin guard from src/embed/env.ts must be in the chunk. Runtime enforcement is that guard plus the
+// allowRemoteModels / wasmPaths settings, unit-tested, and the offline e2e.
+for (const worker of embedWorkers) {
+  if (!read(path.join(OUT, worker)).includes('Blocked non-local fetch')) fail(`${worker} does not contain the "Blocked non-local fetch" origin guard`);
+}
+pass('embed worker contains the non-local fetch guard');
 
 // 5. No network calls in the search worker or the offscreen document. MiniSearch has its own
 // `SearchableMap.fetch` method: a call `.fetch(` and its definition `fetch(a,b){` do not count,

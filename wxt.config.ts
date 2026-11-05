@@ -4,7 +4,14 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
-  vite: () => ({ plugins: [tailwindcss()] }),
+  vite: () => ({
+    plugins: [tailwindcss()],
+    // onnxruntime-web's default build inlines the ORT glue and emits a second 27 MB copy of the .wasm into
+    // assets/. This condition selects its external-wasm build: the runtime loads public/ort/*.asyncify.{mjs,wasm}
+    // through the wasmPaths set in src/embed/env.ts, so the package carries exactly one copy. The first three are
+    // Vite's own defaults (defaultClientConditions), which a custom list replaces.
+    resolve: { conditions: ['module', 'browser', 'development|production', 'onnxruntime-web-use-extern-wasm'] },
+  }),
   // Function form: the manifest depends on the build mode (CONTEXT Reddit Connection).
   manifest: ({ mode }) => ({
     name: 'Diggit',
@@ -27,6 +34,9 @@ export default defineConfig({
     ...(mode === 'e2e' ? { host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'] } : {}),
     // The spike build holds Reddit up front (the probe cannot click the native prompt either).
     ...(mode === 'spike' ? { host_permissions: ['https://www.reddit.com/*'] } : {}),
+    // ORT compiles WebAssembly, which the default extension CSP blocks. `wasm-unsafe-eval` allows WASM
+    // compilation only (no eval of strings); there is no remote script source, so ORT's CDN default fails closed.
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     action: { default_title: 'Diggit' }, // no default_popup: action.onClicked fires
   }),
   hooks: {
