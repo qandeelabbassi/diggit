@@ -22,6 +22,7 @@ beforeEach(async () => {
   await db.items.clear();
   await db.meta.clear();
   await db.syncState.clear();
+  await db.embeddings.clear();
 });
 
 describe('seedDemo', () => {
@@ -97,6 +98,37 @@ describe('Dexie v1 to v2 upgrade', () => {
   });
 });
 
+describe('Dexie v2 to v3 upgrade', () => {
+  it('keeps items and syncState and adds an empty embeddings table', async () => {
+    db.close();
+    await Dexie.delete('diggit');
+
+    const v2 = new Dexie('diggit');
+    v2.version(2).stores({
+      items: 'id, sortDate, platform, isDemo, [platform+isDemo]',
+      meta: 'key',
+      syncState: 'platform',
+    });
+    const demo = buildStandardLibrary(NOW);
+    await v2.table('items').bulkPut(demo);
+    await v2.table('meta').put({ key: 'seq', value: 4 });
+    await v2.table('syncState').put({ platform: 'reddit', connected: true, firstImportDone: true, skipped: 0 });
+    v2.close();
+
+    await db.open();
+    expect(await db.items.count()).toBe(demo.length);
+    expect(await getSeq()).toBe(4);
+    expect((await db.syncState.get('reddit'))?.connected).toBe(true);
+    expect(await db.embeddings.count()).toBe(0);
+
+    // The new table stores typed arrays natively and is indexed by embedder space.
+    await db.embeddings.put({ id: demo[0]!.id, embedderId: 'leaf-ir:q8:t1', vec: new Float32Array([0.5, 0.25]), srcDate: NOW });
+    const row = await db.embeddings.where('embedderId').equals('leaf-ir:q8:t1').first();
+    expect(row?.id).toBe(demo[0]!.id);
+    expect(Array.from(row!.vec)).toEqual([0.5, 0.25]);
+  });
+});
+
 describe('real and demo rows', () => {
   const realReddit: Item = { ...realItem, id: 'reddit:t3_abc', platform: 'reddit' };
 
@@ -127,7 +159,8 @@ describe('schema upgrades', () => {
     await db.open();
     let blocked = false;
     const upgraded = await new Promise<boolean>((resolve, reject) => {
-      const req = indexedDB.open('diggit', 20);
+      // Dexie multiplies its declared version by 10, so schema version 3 is IndexedDB version 30.
+      const req = indexedDB.open('diggit', 100);
       req.onblocked = () => {
         blocked = true;
       };

@@ -65,10 +65,24 @@ export interface SyncStateRow {
   skipped: number;
 }
 
+/**
+ * Derived on-device data: one L2-normalised embedding per item, tagged with the embedder space it was
+ * computed in (model + dtype family + text version). Rows of another space are never scanned together.
+ */
+export interface EmbeddingRow {
+  /** The item's id: one row per item. */
+  id: string;
+  embedderId: string;
+  vec: Float32Array;
+  /** The item's `sortDate` when it was embedded: a different value marks the row stale. */
+  srcDate: number;
+}
+
 export const db = new Dexie('diggit') as Dexie & {
   items: EntityTable<Item, 'id'>;
   meta: EntityTable<MetaRow, 'key'>;
   syncState: EntityTable<SyncStateRow, 'platform'>;
+  embeddings: EntityTable<EmbeddingRow, 'id'>;
 };
 
 db.version(1).stores({ items: 'id, sortDate, platform, isDemo', meta: 'key' });
@@ -79,6 +93,15 @@ db.version(2).stores({
   items: 'id, sortDate, platform, isDemo, [platform+isDemo]',
   meta: 'key',
   syncState: 'platform',
+});
+
+// Version 3 adds the derived embeddings table (per-item rows, indexed by embedder space). No upgrade
+// function: it starts empty and the on-device backfill fills it.
+db.version(3).stores({
+  items: 'id, sortDate, platform, isDemo, [platform+isDemo]',
+  meta: 'key',
+  syncState: 'platform',
+  embeddings: 'id, embedderId',
 });
 
 // Deliberately no versionchange handler: a subscriber that returns false would
