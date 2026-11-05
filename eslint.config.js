@@ -53,6 +53,11 @@ export default defineConfig(
       'node_modules/**',
       'playwright-report/**',
       'test-results/**',
+      // Fetched, gitignored third-party runtime and model files (scripts/copy-ort.mjs, fetch-models.mjs).
+      'public/ort/**',
+      'public/models/**',
+      'eval/models/**',
+      'eval/local/**',
       // Planning artifacts, agent tooling and sketch sources are not product code.
       '.planning/**',
       '.claude/**',

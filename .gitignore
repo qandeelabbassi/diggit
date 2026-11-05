@@ -7,3 +7,11 @@ playwright-report
 
 # Raw live Reddit recordings (personal data): never committed. Sanitise with scripts/sanitize-reddit-fixture.mjs.
 spike/raw/
+
+# Phase 3: model weights, ORT runtime and personal eval data are never committed.
+# Fetched by scripts/fetch-models.mjs and scripts/copy-ort.mjs (after approval); eval/local holds the user's real library and queries.
+public/models/
+public/ort/
+eval/models/
+eval/local/
+spikes/
