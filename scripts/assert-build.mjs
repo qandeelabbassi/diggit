@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
 import { MANIFEST } from './fetch-models.mjs';
-import { ORT_FILES, shippedModel } from './verify-assets.mjs';
+import { ORT_FILES, hashProblems, shippedModel } from './verify-assets.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.output/chrome-mv3');
 const EXPECTED_CSP = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'";
@@ -102,6 +102,12 @@ for (const name of allowed) {
   if (!modelFiles.includes(name)) fail(`${name} (shipped model file) is missing from the build`);
 }
 pass(`models/ holds only the shipped model ${shipped.id} (${allowed.size} allow-listed files)`);
+
+// 3c-bis. Byte-level integrity (WR-05): the ORT asyncify .mjs/.wasm and every shipped model file in the BUILD must
+// match the pinned sha256 / git blob ids. A size-only match would let a stale or tampered copy of the same length ship.
+const hashFailures = hashProblems(OUT);
+if (hashFailures.length > 0) fail(`shipped runtime/model files differ from the pinned hashes: ${hashFailures.join('; ')}`);
+pass('ORT asyncify pair and shipped model files match their pinned hashes');
 
 // 3d. No re-ranker ships (QUAL-04, D-12): the user decided against it (03-EVAL.md `## Decision`), so neither its model
 // files nor its code may be in the package. The slot itself (a no-op) is plain engine code and stays.
