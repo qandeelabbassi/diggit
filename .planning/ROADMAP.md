@@ -114,7 +114,7 @@ Plans:
   4. Meaning-based search runs entirely on-device with the bundled model: the DevTools network tab shows no item text leaving the browser and no model download
   5. Running the half-memory test set (40-100 real queries, data never committed) reports top-3 hit rate, top-10 hit rate and MRR. Those numbers back each of these choices: the shipped embedding model (picked from 2-3 candidates), the merge weights, the similarity cut-off, and whether the on-device re-ranker ships
 
-**Plans**: 4/10 plans executed
+**Plans**: 6/10 plans executed
 
 Plans:
 **Wave 1**
@@ -126,8 +126,8 @@ Plans:
 - [x] 03-04-PLAN.md — pnpm eval runner: candidates, tuning, OR-fallback, re-ranker trial, parity, numbers-only RESULTS, self-retrieval check
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 03-05-PLAN.md — Meaning search in the full page: Dexie v3 embeddings, resumable backfill per embedder space, two-stage search.semantic, badge
-- [ ] 03-06-PLAN.md — Dev-only eval helper (list/copy id/export) and personal-data guards
+- [x] 03-05-PLAN.md — Meaning search in the full page: Dexie v3 embeddings, resumable backfill per embedder space, two-stage search.semantic, badge
+- [x] 03-06-PLAN.md — Dev-only eval helper (list/copy id/export) and personal-data guards
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 03-07-PLAN.md — Semantic status line: progress, ready tooltip, unavailable + Retry, milestones
@@ -227,7 +227,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
-| 3. Half-Memory Search | 4/10 | In Progress | - |
+| 3. Half-Memory Search | 6/10 | In Progress | - |
 | 4. Quick Search Palette | 0/TBD | Not started | - |
 | 5. YouTube, X and LinkedIn | 0/TBD | Not started | - |
 | 6. Full View and Settings | 0/TBD | Not started | - |
