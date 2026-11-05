@@ -231,3 +231,34 @@ Recorded from the user's own replies at the 03-09 Task 3 checkpoint ("use the re
 Caveat: the bge-small parity PASS was measured at floor 0.30, not at the chosen floor 0.55. The shared-space policy rests on that measurement. Parity at floor 0.55 was not run.
 
 Implementation of these values (`SHIPPED_MODEL`, shared embedder id, floor, weights) is plan 03-10; `src/embed/config.ts` is unchanged by 03-09.
+
+## Decision revision (user-approved)
+
+Made by the user after checking the shipped build on their real Reddit library (03-10 Task 3), which the synthetic-data
+tuning above could not predict. On a real half-memory query the first result was right, but a typo-style keyword hit
+(a fuzzy match on a short word, no relevant content) ranked second because RRF gave the top keyword hit about the same
+score as the top meaning hit, and the tail was meaning hits that cleared the 0.55 floor but were unrelated: bge-small
+scores unrelated short or title-only posts 0.55 to 0.65 on real data. The user chose conservative fixes for both:
+
+| Item | Was | Now | Where it applies |
+| --- | --- | --- | --- |
+| Absolute meaning floor (bge-small) | 0.55 | 0.60 | `DEFAULT_FLOOR` in `src/search/fusion.ts` |
+| Relative meaning margin (bge-small) | none | 0.08: keep a hit only if score >= max(0.60, top meaning score - 0.08) | `DEFAULT_MARGIN`, `HybridEngine.searchMeaning`, the eval runner (`EVAL_MARGIN`) |
+| Meaning-only badge set | all hits above the floor | follows the filtered meaning set | `searchMeaning` |
+| Fuzzy-only keyword hits | normal RRF | rank after every exact/prefix keyword hit and every meaning hit when the item is not also in the filtered meaning set; still shown | `KeywordEngine.search` (`fuzzyOnly`), `searchMeaning` |
+
+A keyword hit is fuzzy-only when no matched document term equals a query term or starts with one. A fuzzy-only hit that
+is also in the filtered meaning set keeps normal RRF. Everything else in `## Decision` is unchanged (bge-small, no
+re-ranker, one shared space, AND, wKeyword 1, wMeaning 1, ceiling 3000 ms).
+
+Same 40-item synthetic library, 44 positive and 6 negative queries, shipped settings, q8 in Node (numbers only):
+
+| Row | top-3 | top-10 | MRR | False-positive rate |
+| --- | --- | --- | --- | --- |
+| before: floor 0.55, no margin, no demotion | 100.0% | 100.0% | 0.966 | 50.0% |
+| after: floor 0.60, margin 0.08, fuzzy-only demotion | 97.7% | 97.7% | 0.943 | 50.0% |
+
+The synthetic library has no noisy real-data tail and no keyword matches under AND, so these numbers cannot show the
+benefit; they only show the cost on clean data is one query (2.3 points). The decision rests on the user's real-library
+check, not on this table. 0.60 and 0.08 were not grid-tuned: they are the user's conservative values. Parity (WebGPU
+vs WASM q8) was measured at floor 0.30 and has not been re-run at 0.60 with the margin.

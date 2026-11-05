@@ -13,11 +13,24 @@ export interface FuseOptions {
 export const DEFAULT_FUSE: FuseOptions = { k: 60, wKeyword: 1, wMeaning: 1, keywordDepth: 100, meaningDepth: 50 };
 
 /**
- * Minimum cosine for a meaning hit, per model (D-11). bge-small 0.55 is the user-approved shipped value
- * (03-EVAL.md `## Decision`; synthetic-corpus tuning, a real-library re-run is a follow-up). The other two are
- * the AND-grid plateau centres recorded in 03-EVAL.md for the models that do not ship.
+ * Absolute floor on the cosine of a meaning hit, per model (D-11). bge-small: 0.60, raised from the 0.55 tuned on
+ * the synthetic demo library after the user's real-library check (03-EVAL.md `## Decision revision`): bge-small
+ * gives unrelated short posts 0.55 to 0.65 there. The other two are the AND-grid plateau centres recorded in
+ * 03-EVAL.md for the models that do not ship.
  */
-export const DEFAULT_FLOOR: Record<ModelKey, number> = { 'leaf-ir': 0.3, 'bge-small': 0.55, granite: 0.4 };
+export const DEFAULT_FLOOR: Record<ModelKey, number> = { 'leaf-ir': 0.3, 'bge-small': 0.6, granite: 0.4 };
+
+/**
+ * Relative cut-off on the meaning leg: a hit is kept only if score >= max(floor, topMeaningScore - margin), so a
+ * strong top match drops the weak tail that merely clears the absolute floor. 0.08 for bge-small is the
+ * user-approved value; leaf-ir and granite do not ship and reuse it untuned.
+ */
+export const DEFAULT_MARGIN: Record<ModelKey, number> = { 'leaf-ir': 0.08, 'bge-small': 0.08, granite: 0.08 };
+
+/** The cosine a meaning hit needs given the top score; pure so the engine and the eval runner agree. */
+export function meaningCutoff(topScore: number, floor: number, margin: number): number {
+  return Math.max(floor, topScore - margin);
+}
 
 /** Keyword matching mode (user-approved: AND). 'or-fallback' stays available in the engine but is not the default. */
 export const DEFAULT_KEYWORD_MODE = 'and' as const;

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item } from '@/db/db';
 import { MODELS, SHIPPED_MODEL, embedderIdFor } from '@/embed/config';
 import { HybridEngine } from '@/search/engine';
-import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE } from '@/search/fusion';
+import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE, DEFAULT_MARGIN } from '@/search/fusion';
 import { MEANING_CEILING_MS } from '@/hooks/use-search';
 
 describe('approved shipped configuration', () => {
@@ -20,8 +20,10 @@ describe('approved shipped configuration', () => {
     expect(DEFAULT_FUSE.wMeaning).toBe(1);
   });
 
-  it('uses the approved floor 0.55 for the shipped model', () => {
-    expect(DEFAULT_FLOOR[SHIPPED_MODEL]).toBe(0.55);
+  it('uses the revised absolute floor 0.60 and relative margin 0.08 for the shipped model', () => {
+    // 03-EVAL.md `## Decision revision`: raised from 0.55 after the user's real-library check.
+    expect(DEFAULT_FLOOR[SHIPPED_MODEL]).toBe(0.6);
+    expect(DEFAULT_MARGIN[SHIPPED_MODEL]).toBe(0.08);
   });
 
   it('matches keywords with AND and waits at most 3000 ms for the meaning leg', () => {
@@ -41,10 +43,10 @@ describe('approved shipped configuration', () => {
       isDemo: 1,
       text,
     });
-    const engine = new HybridEngine(2, { fuse: DEFAULT_FUSE, floor: DEFAULT_FLOOR[SHIPPED_MODEL], keywordMode: DEFAULT_KEYWORD_MODE });
+    const engine = new HybridEngine(2, { fuse: DEFAULT_FUSE, floor: DEFAULT_FLOOR[SHIPPED_MODEL], margin: DEFAULT_MARGIN[SHIPPED_MODEL], keywordMode: DEFAULT_KEYWORD_MODE });
     engine.add([item('x:near', 'alpha'), item('x:far', 'beta')]);
-    // Query vector (1, 0): cosine 0.6 for "near" (kept), 0.5 for "far" (below 0.55, dropped).
-    engine.upsertVector('x:near', [0.6, 0.8]);
+    // Query vector (1, 0): cosine 0.7 for "near" (kept), 0.5 for "far" (below 0.60, dropped).
+    engine.upsertVector('x:near', [0.7, Math.sqrt(0.51)]);
     engine.upsertVector('x:far', [0.5, Math.sqrt(0.75)]);
     const kw = engine.searchKeyword('zzzz unmatched');
     const out = engine.searchMeaning([1, 0], kw, { mode: 'meaning' });

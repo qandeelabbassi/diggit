@@ -56,8 +56,10 @@ function storedEmbeddings(page: Page): Promise<number> {
   );
 }
 
-// The demo item "Zone 2 training: the boring secret to running faster" never uses these words.
-const PARAPHRASE = 'relaxed jogging effort to build stamina';
+// The demo item "Zone 2 training: the boring secret to running faster" never uses these words. The previous
+// paraphrase ("relaxed jogging effort to build stamina") scored 0.578 with bge-small, under the 0.60 floor the user
+// set after the real-library check, so it can no longer surface; this one scores about 0.74 (next item 0.71).
+const PARAPHRASE = 'how to run longer by going slower';
 const TARGET_TITLE = 'Zone 2 training';
 
 test.describe.configure({ mode: 'serial' });

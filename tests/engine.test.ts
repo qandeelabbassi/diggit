@@ -122,8 +122,8 @@ describe('KeywordEngine matching', () => {
 
   it('returns empty arrays for an empty or whitespace-only query', () => {
     const engine = engineWith(make({ text: 'anything' }));
-    expect(engine.search('')).toEqual({ ids: [], terms: [] });
-    expect(engine.search('   \n\t ')).toEqual({ ids: [], terms: [] });
+    expect(engine.search('')).toEqual({ ids: [], terms: [], fuzzyOnly: new Set() });
+    expect(engine.search('   \n\t ')).toEqual({ ids: [], terms: [], fuzzyOnly: new Set() });
   });
 });
 

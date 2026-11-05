@@ -2,7 +2,7 @@ import { liveQuery } from 'dexie';
 import { db } from '@/db/db';
 import { MODELS, SHIPPED_MODEL } from '@/embed/config';
 import { HybridEngine } from './engine';
-import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE } from './fusion';
+import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE, DEFAULT_MARGIN } from './fusion';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -18,10 +18,15 @@ const VECTOR_PAGE = 2000;
 /** Meaning leg is skipped below this many characters (D-11): 1-2 characters stay keyword-only. */
 const MIN_MEANING_CHARS = 3;
 
-// The user-approved tuning (03-EVAL.md `## Decision`): fusion weights, the per-model meaning floor and AND
-// keyword matching. A floor of 0 would return the 50 nearest items for ANY query, so a nonsense word could
+// The user-approved tuning (03-EVAL.md `## Decision` and `## Decision revision`): fusion weights, the per-model
+// absolute meaning floor plus the relative margin, and AND keyword matching. A floor of 0 would return the 50 nearest items for ANY query, so a nonsense word could
 // never show "Nothing matches".
-const engine = new HybridEngine(DIM, { fuse: DEFAULT_FUSE, floor: DEFAULT_FLOOR[SHIPPED_MODEL], keywordMode: DEFAULT_KEYWORD_MODE });
+const engine = new HybridEngine(DIM, {
+  fuse: DEFAULT_FUSE,
+  floor: DEFAULT_FLOOR[SHIPPED_MODEL],
+  margin: DEFAULT_MARGIN[SHIPPED_MODEL],
+  keywordMode: DEFAULT_KEYWORD_MODE,
+});
 // id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
 const indexed = new Map<string, number>();
 let indexedSeq = 0;
@@ -36,12 +41,12 @@ let activeEmbedderId: string | null = null;
 let vectorGeneration = 0;
 
 // The last keyword result, reused by the meaning stage for the same query (cleared whenever the index changes).
-let lastKeyword: { query: string; ids: string[]; idSet: Set<string>; terms: string[] } | null = null;
+let lastKeyword: { query: string; ids: string[]; idSet: Set<string>; terms: string[]; fuzzyOnly: Set<string> } | null = null;
 
 function keywordFor(query: string) {
   if (lastKeyword?.query === query) return lastKeyword;
   const leg = engine.searchKeyword(query);
-  lastKeyword = { query, ids: leg.ids, idSet: leg.idSet, terms: leg.terms };
+  lastKeyword = { query, ids: leg.ids, idSet: leg.idSet, terms: leg.terms, fuzzyOnly: leg.fuzzyOnly };
   return lastKeyword;
 }
 

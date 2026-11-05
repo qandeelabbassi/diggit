@@ -30,6 +30,8 @@ export interface Params {
   wKeyword: number;
   wMeaning: number;
   floor: number;
+  /** Relative meaning cut-off (DEFAULT_MARGIN in src/search/fusion.ts). Omitted or Infinity: off. */
+  margin?: number;
 }
 
 /** Placeholder floor until 03-06 tunes it per model; every report prints the floor it used. */
@@ -198,6 +200,7 @@ export async function prepareModel(o: PrepareOptions): Promise<PreparedModel> {
 
 function applyParams(p: PreparedModel, params: Params): void {
   p.engine.floor = params.floor;
+  p.engine.margin = params.margin ?? Infinity;
   p.engine.fuse = { ...p.engine.fuse, wKeyword: params.wKeyword, wMeaning: params.wMeaning };
 }
 
@@ -424,7 +427,7 @@ export function formatReports(reports: ModelReport[]): string {
   const lines: string[] = [];
   for (const r of reports) {
     lines.push(
-      `${r.modelKey} (${r.dtype}) positives=${r.positives} negatives=${r.negatives} floor=${r.params.floor.toFixed(2)} wKeyword=${r.params.wKeyword} keywordMode=${r.keywordMode} queryMs=${r.queryMsP50.toFixed(0)}`,
+      `${r.modelKey} (${r.dtype}) positives=${r.positives} negatives=${r.negatives} floor=${r.params.floor.toFixed(2)} margin=${r.params.margin === undefined || !Number.isFinite(r.params.margin) ? 'off' : r.params.margin.toFixed(2)} wKeyword=${r.params.wKeyword} keywordMode=${r.keywordMode} queryMs=${r.queryMsP50.toFixed(0)}`,
     );
     for (const [leg, s] of Object.entries(r.scores) as [Leg, RunScore][]) {
       lines.push(
