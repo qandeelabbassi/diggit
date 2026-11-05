@@ -6,11 +6,11 @@ import path from 'node:path';
 const EXT = path.resolve(import.meta.dirname, '..', '.output', 'chrome-mv3-e2e');
 
 /** Launches the e2e extension build in a persistent profile (the same call the `context` fixture uses). */
-export function launchExtension(userDataDir: string): Promise<BrowserContext> {
+export function launchExtension(userDataDir: string, extraArgs: string[] = []): Promise<BrowserContext> {
   return chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: true,
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, ...extraArgs],
   });
 }
 

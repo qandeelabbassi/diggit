@@ -300,9 +300,11 @@ test('swap: the merged list replaces the keyword list silently and the selection
 
   await holdSemantic(page, false);
   await expect(page.getByText('Similar in meaning').first()).toBeVisible({ timeout: 30_000 });
-  expect(await rows.count()).toBeGreaterThan(keywordCount);
+  await expect.poll(() => rows.count()).toBeGreaterThan(keywordCount);
   expect(await selectedId()).toBe(chosen);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  // No animation runs on the swap.
-  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  // The swap itself starts no CSS animation (a colour transition on a row the pointer rests on is not one).
+  const swapAnimations = () =>
+    page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation).map((a) => (a as CSSAnimation).animationName));
+  expect(await swapAnimations()).toEqual([]);
 });

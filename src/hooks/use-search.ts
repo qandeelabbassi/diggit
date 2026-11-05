@@ -191,6 +191,8 @@ export function useSearch(query: string): UseSearch {
         runSemantic(next.queryId, trimmed).then(
           (merged) => {
             if (mine !== latest.current) return;
+            // Perf runs (test builds only) read when the merged reply reached the page.
+            if (import.meta.env.MODE !== 'production') performance.mark('diggit:merged', { detail: trimmed });
             clearTimeout(ceilingTimer.current);
             setMeaningPending(false);
             setResponse((prev) => (decideApply(prev, merged, nextQueryId) === 'apply' ? merged : prev));

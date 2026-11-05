@@ -76,8 +76,10 @@ export interface SearchProtocol {
     hold?: boolean;
     holdSemantic?: boolean;
     seedVectors?: number;
+    /** The embed Worker calls the global `fetch` on a remote URL (EMB-01 control) and reports what happened. */
+    canary?: boolean;
     failEmbed?: FailureKind | null;
-  }): { held: boolean; seeded?: number };
+  }): { held: boolean; seeded?: number; canary?: { outcome: 'rejected' | 'resolved'; message?: string } };
   /**
    * Non-production builds only: embed text in the embed Worker and report what ran. `device` forces a
    * backend (an unavailable WebGPU falls back to WASM), `loseDevice` destroys the WebGPU device first

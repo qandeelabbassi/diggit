@@ -388,6 +388,7 @@ if (import.meta.env.MODE !== 'production') {
       !data ||
       (data.hold !== undefined && typeof data.hold !== 'boolean') ||
       (data.holdSemantic !== undefined && typeof data.holdSemantic !== 'boolean') ||
+      (data.canary !== undefined && typeof data.canary !== 'boolean') ||
       (data.seedVectors !== undefined && !(Number.isFinite(data.seedVectors) && data.seedVectors >= 0)) ||
       (data.failEmbed !== undefined && data.failEmbed !== null && !FAILURE_KINDS.has(data.failEmbed))
     ) {
@@ -408,6 +409,11 @@ if (import.meta.env.MODE !== 'production') {
         releaseSemanticGate = null;
       }
     }
+    let canary: { outcome: 'rejected' | 'resolved'; message?: string } | undefined;
+    if (data.canary) {
+      const reply = await embed.call({ kind: 'debug.canary' }, 30_000);
+      canary = { outcome: reply.canary === 'rejected' ? 'rejected' : 'resolved', message: reply.message as string | undefined };
+    }
     let seeded: number | undefined;
     if (data.seedVectors !== undefined) {
       await booted;
@@ -420,7 +426,7 @@ if (import.meta.env.MODE !== 'production') {
       // A kind makes the model fail now (so the unavailable state can be shown); null only clears it for the next init.
       if (injectedFailure !== null) retryEmbed();
     }
-    return { held, ...(seeded !== undefined ? { seeded } : {}) };
+    return { held, ...(seeded !== undefined ? { seeded } : {}), ...(canary ? { canary } : {}) };
   });
 
   // The (device, model) the embed Worker was last initialised with by embed.debug; `keep` skips a repeat init.

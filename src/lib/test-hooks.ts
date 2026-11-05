@@ -105,6 +105,11 @@ if (enabled) {
       await bgMsg.sendMessage('offscreen.ensure');
       return (await searchMsg.sendMessage('search.debug', { seedVectors: count })).seeded ?? 0;
     },
+    /** EMB-01 control: the embed Worker's own global fetch to a remote URL. */
+    canary: async () => {
+      await bgMsg.sendMessage('offscreen.ensure');
+      return (await searchMsg.sendMessage('search.debug', { canary: true })).canary;
+    },
     releaseFirstRead: () => {
       firstReadReleased = true;
       for (const listener of listeners) listener();
