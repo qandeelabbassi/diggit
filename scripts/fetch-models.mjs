@@ -135,9 +135,12 @@ function ship(key, withReranker) {
   const keep = new Set(wanted.map((k) => MANIFEST[k].id));
   // Remove every other model directory so only the winner (and optionally the re-ranker) ships.
   if (fs.existsSync(SHIP_DIR)) {
-    for (const org of fs.readdirSync(SHIP_DIR)) {
-      for (const name of fs.readdirSync(path.join(SHIP_DIR, org))) {
-        if (!keep.has(`${org}/${name}`)) fs.rmSync(path.join(SHIP_DIR, org, name), { recursive: true, force: true });
+    // Only directories are model orgs/names: a stray file (.DS_Store) must not abort the ship step.
+    for (const org of fs.readdirSync(SHIP_DIR, { withFileTypes: true })) {
+      if (!org.isDirectory()) continue;
+      for (const name of fs.readdirSync(path.join(SHIP_DIR, org.name), { withFileTypes: true })) {
+        if (!name.isDirectory()) continue;
+        if (!keep.has(`${org.name}/${name.name}`)) fs.rmSync(path.join(SHIP_DIR, org.name, name.name), { recursive: true, force: true });
       }
     }
   }
