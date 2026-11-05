@@ -198,7 +198,8 @@ function startEmbedWorker(): Bridge {
         toSearch({ kind: 'drop', embedderId: msg.embedderId, ids: msg.ids });
       } else if (msg.kind === 'restart') {
         // The backfill hit a GPU failure: the Worker cannot recover, so replace it (spike S4).
-        void restartEmbedOnWasm();
+        // A failed replacement already marked the model unavailable; nothing else awaits this promise.
+        restartEmbedOnWasm().catch(() => undefined);
       }
     },
     onCrash() {
@@ -218,7 +219,15 @@ function restartEmbedOnWasm(): Promise<Reply> {
   restarting ??= (async () => {
     currentEmbedWorker.terminate();
     embed = startEmbedWorker();
-    const init = await embed.call({ kind: 'init', device: 'wasm' }, EMBED_INIT_TIMEOUT_MS);
+    let init: Reply;
+    try {
+      init = await embed.call({ kind: 'init', device: 'wasm' }, EMBED_INIT_TIMEOUT_MS);
+    } catch (error) {
+      // A timeout or crash of the replacement reports nothing through `progress`: without this the page would
+      // show "building" forever. Callers still see the rejection.
+      markUnavailable('other');
+      throw error;
+    }
     if (typeof init.embedderId === 'string') {
       announceSpace(init.embedderId);
       toSearch({ kind: 'space', embedderId: init.embedderId });
