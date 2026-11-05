@@ -415,11 +415,15 @@ export async function disconnectPlatform(
   platform: Platform,
   options: { deleteData: boolean },
 ): Promise<{ deleted: number }> {
-  return db.transaction('rw', db.items, db.syncState, db.meta, async () => {
+  return db.transaction('rw', db.items, db.syncState, db.meta, db.embeddings, async () => {
     const existing = await db.syncState.get(platform);
     let deleted = 0;
     if (options.deleteData) {
-      deleted = await db.items.where('[platform+isDemo]').equals([platform, 0]).delete();
+      // The vectors derived from the items go in the same transaction: deleting data deletes its embeddings.
+      const ids = (await db.items.where('[platform+isDemo]').equals([platform, 0]).primaryKeys()) as string[];
+      await db.items.bulkDelete(ids);
+      await db.embeddings.bulkDelete(ids);
+      deleted = ids.length;
       await bumpSeq();
     }
     await db.syncState.put({
