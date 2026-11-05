@@ -13,7 +13,7 @@ import { MANIFEST } from './fetch-models.mjs';
 const ROOT = process.cwd();
 export const ORT_FILES = ['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm'];
 
-/** The model key src/embed/config.ts ships (03-09 changes that one line; this reads it, so nothing drifts). */
+/** The model key src/embed/config.ts ships (bge-small, user-approved in 03-10; this reads it, so nothing drifts). */
 export function shippedModel() {
   const config = fs.readFileSync(path.join(ROOT, 'src', 'embed', 'config.ts'), 'utf8');
   const match = /export const SHIPPED_MODEL: ModelKey = '([^']+)'/.exec(config);

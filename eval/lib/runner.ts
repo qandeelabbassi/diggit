@@ -145,7 +145,9 @@ export async function prepareModel(o: PrepareOptions): Promise<PreparedModel> {
   const dim = MODELS[modelKey].dim;
   await embedder.init();
   const dtype = embedder.dtypeFamily;
-  const embedderId = embedderIdFor(modelKey, dtype, TEXT_VERSION);
+  // The shipped id has no dtype (one shared space); the Node runner only runs q8, and its vector cache is the
+  // q8 reference the parity check compares against, so the cache key keeps the dtype.
+  const embedderId = `${embedderIdFor(modelKey, TEXT_VERSION)}:${dtype}`;
 
   const engine = new HybridEngine(dim, { keywordMode: o.keywordMode ?? 'and' });
   engine.add(o.items);

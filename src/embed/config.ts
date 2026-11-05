@@ -120,8 +120,8 @@ export const RERANKER: RerankerConfig = {
   ],
 };
 
-/** STACK.md default; 03-09 selects the real default by D-06 and changes only this line. */
-export const SHIPPED_MODEL: ModelKey = 'leaf-ir';
+/** The model the package ships: bge-small, the D-06 rule winner, user-approved in 03-EVAL.md `## Decision`. */
+export const SHIPPED_MODEL: ModelKey = 'bge-small';
 
 /** Token cap applied to every model so comparisons are fair and per-batch time is bounded. */
 export const MAX_TOKENS = 256;
@@ -133,10 +133,11 @@ export function dtypeFamilyOf(backend: Backend): DtypeFamily {
 }
 
 /**
- * The tag stored with every vector. Model + dtype family + text version: fp16 (WebGPU) and q8 (WASM)
- * are different spaces by default and are never mixed in one scan (D-08). Sharing one space across
- * dtypes is allowed only after a recorded parity PASS (03-10 may relax this function then).
+ * The tag stored with every vector: model + text version. WebGPU fp16 and WASM q8 share ONE space (D-08):
+ * the user approved this in 03-EVAL.md `## Decision` after bge-small passed parity (93.2% WebGPU, 93.8% WASM
+ * top-10 overlap against the Node q8 lists, threshold 90%). Parity was measured at floor 0.30, not 0.55.
+ * Bumping the text version or changing the model still starts a new space (stale rows are re-embedded).
  */
-export function embedderIdFor(modelKey: ModelKey, dtypeFamily: DtypeFamily, textVersion: number): string {
-  return `${modelKey}:${dtypeFamily}:t${textVersion}`;
+export function embedderIdFor(modelKey: ModelKey, textVersion: number): string {
+  return `${modelKey}:t${textVersion}`;
 }

@@ -90,7 +90,7 @@ test.describe('embed spike', () => {
     expect(result.failure).toBeUndefined();
     expect(result.backend).toBe('wasm');
     expect(result.dims).toBe(DIM);
-    expect(result.embedderId.endsWith(':q8:t1')).toBe(true);
+    expect(result.embedderId).toBe(`${SHIPPED_MODEL}:t1`);
     for (const vector of result.vectors) expect(dot(vector, vector)).toBeCloseTo(1, 3);
     expect(dot(result.vectors[0]!, result.vectors[1]!)).toBeGreaterThan(dot(result.vectors[0]!, result.vectors[2]!));
     expect(remote).toEqual([]);
@@ -137,17 +137,17 @@ test.describe('embed spike', () => {
     if (gpu !== 'adapter with shader-f16') {
       // Init order is webgpu first and then wasm: with no usable adapter the fallback must succeed.
       expect(result.backend).toBe('wasm');
-      expect(result.embedderId.endsWith(':q8:t1')).toBe(true);
+      expect(result.embedderId).toBe(`${SHIPPED_MODEL}:t1`);
       test.skip(true, `WebGPU fp16 not measurable here: ${gpu}. Rerun with E2E_HEADED=1.`);
     }
     // S1: an adapter exists on the page. If the Worker could not use it, that is a placement decision, not a fallback.
     expect(result.backend).toBe('webgpu');
-    expect(result.embedderId).toContain(':fp16:');
+    expect(result.embedderId).toBe(`${SHIPPED_MODEL}:t1`);
     expect(result.dims).toBe(DIM);
     expect(dot(result.vectors[0]!, result.vectors[1]!)).toBeGreaterThan(dot(result.vectors[0]!, result.vectors[2]!));
   });
 
-  test('a lost WebGPU device falls back to wasm q8 and announces the new embedder space', async ({ sw }) => {
+  test('a lost WebGPU device falls back to wasm q8 and stays in the one shared embedder space', async ({ sw }) => {
     const result = await embed(sw, { texts: SENTENCES, device: 'webgpu', loseDevice: true });
     console.log(
       `loseDevice: failure=${result.failure} backend=${result.backend} embedderId=${result.embedderId} destroyed=${result.deviceDestroyed} spaces=${result.spaceChanges.join(',')}`,
@@ -155,8 +155,8 @@ test.describe('embed spike', () => {
     if (!result.deviceDestroyed) test.skip(true, 'No live WebGPU device to destroy here. Rerun with E2E_HEADED=1.');
     expect(result.failure).toBeUndefined();
     expect(result.backend).toBe('wasm');
-    expect(result.embedderId.endsWith(':q8:t1')).toBe(true);
-    expect(result.spaceChanges.some((id) => id.endsWith(':q8:t1'))).toBe(true);
+    expect(result.embedderId).toBe(`${SHIPPED_MODEL}:t1`);
+    expect(result.spaceChanges.every((id) => id === `${SHIPPED_MODEL}:t1`)).toBe(true);
     expect(result.dims).toBe(DIM);
   });
 
@@ -173,7 +173,8 @@ test.describe('embed spike', () => {
   test('a model that is not bundled fails with the closed kind "load" inside the watchdog, with no request out', async ({ sw, context }) => {
     const remote = trackRemote(context);
     const start = Date.now();
-    const result = await embed(sw, { texts: SENTENCES, model: 'bge-small' });
+    // leaf-ir is a candidate that is no longer packaged (the package ships SHIPPED_MODEL only).
+    const result = await embed(sw, { texts: SENTENCES, model: 'leaf-ir' });
     console.log(`missing model: failure=${result.failure} after ${Date.now() - start} ms`);
     expect(result.failure).toBe('load');
     expect(result.backend).toBeNull();

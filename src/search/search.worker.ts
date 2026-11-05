@@ -2,6 +2,7 @@ import { liveQuery } from 'dexie';
 import { db } from '@/db/db';
 import { MODELS, SHIPPED_MODEL } from '@/embed/config';
 import { HybridEngine } from './engine';
+import { DEFAULT_FLOOR, DEFAULT_FUSE, DEFAULT_KEYWORD_MODE } from './fusion';
 
 // WXT's tsconfig has no WebWorker lib, so type `self` through a minimal local interface.
 interface WorkerScope {
@@ -17,11 +18,10 @@ const VECTOR_PAGE = 2000;
 /** Meaning leg is skipped below this many characters (D-11): 1-2 characters stay keyword-only. */
 const MIN_MEANING_CHARS = 3;
 
-// Fusion uses DEFAULT_FUSE until 03-10 applies the tuned weights. The floor is the same 0.30 placeholder the
-// Node eval runs with (03-04): a floor of 0 would return the 50 nearest items for ANY query, so a nonsense
-// word could never show "Nothing matches". 03-10 replaces it with the approved per-model floor.
-const INTERIM_FLOOR = 0.3;
-const engine = new HybridEngine(DIM, { floor: INTERIM_FLOOR });
+// The user-approved tuning (03-EVAL.md `## Decision`): fusion weights, the per-model meaning floor and AND
+// keyword matching. A floor of 0 would return the 50 nearest items for ANY query, so a nonsense word could
+// never show "Nothing matches".
+const engine = new HybridEngine(DIM, { fuse: DEFAULT_FUSE, floor: DEFAULT_FLOOR[SHIPPED_MODEL], keywordMode: DEFAULT_KEYWORD_MODE });
 // id -> the sortDate it was indexed with: an id whose stored sortDate differs is re-indexed.
 const indexed = new Map<string, number>();
 let indexedSeq = 0;
