@@ -1,6 +1,9 @@
 import MiniSearch from 'minisearch';
 import type { Item } from '@/db/db';
 import { SPLIT, indexTerms, queryTerm } from './tokenize';
+import { VectorIndex } from './vector-index';
+import { DEFAULT_FUSE, computeMeaningOnly, rrf, type FuseOptions } from './fusion';
+import { noopReranker, type Reranker } from './rerank';
 
 export interface SearchEngine {
   add(items: Item[]): void;
@@ -53,9 +56,9 @@ export class KeywordEngine implements SearchEngine {
     this.sorted = null;
   }
 
-  search(q: string): { ids: string[]; terms: string[] } {
+  search(q: string, combineWith?: 'AND' | 'OR'): { ids: string[]; terms: string[] } {
     if (q.trim() === '') return { ids: [], terms: [] };
-    const results = this.ms.search(q);
+    const results = combineWith ? this.ms.search(q, { combineWith }) : this.ms.search(q);
     results.sort((a, b) => b.score - a.score || (b.sortDate as number) - (a.sortDate as number));
     const terms = new Set<string>();
     for (const r of results) for (const t of r.terms) terms.add(t);
@@ -74,7 +77,107 @@ export class KeywordEngine implements SearchEngine {
     return this.ms.has(id);
   }
 
+  sortDateOf(id: string): number {
+    return this.dates.get(id) ?? 0;
+  }
+
   size(): number {
     return this.ms.documentCount;
+  }
+}
+
+export interface HybridOptions {
+  fuse?: FuseOptions;
+  /** Minimum cosine for a meaning hit; tuned per model in plan 03-06. */
+  floor?: number;
+  reranker?: Reranker;
+  /** 'or-fallback' re-runs the keyword leg with OR only when AND finds nothing. Default stays 'and' until decided. */
+  keywordMode?: 'and' | 'or-fallback';
+}
+
+export interface KeywordLeg {
+  ids: string[];
+  terms: string[];
+  idSet: Set<string>;
+  /** True for an empty or whitespace query: ids is the browse list and the meaning leg never runs. */
+  browse: boolean;
+}
+
+/**
+ * Keyword leg (MiniSearch) plus meaning leg (flat vector scan) fused by RRF, with a re-rank slot.
+ * Stage 1 (searchKeyword) is synchronous; stage 2 (searchMeaning) needs the query vector.
+ * Pure: no browser.*, Dexie or Worker globals.
+ */
+export class HybridEngine {
+  readonly keyword = new KeywordEngine();
+  readonly vectors: VectorIndex;
+  fuse: FuseOptions;
+  floor: number;
+  reranker: Reranker;
+  keywordMode: 'and' | 'or-fallback';
+
+  constructor(dim: number, o: HybridOptions = {}) {
+    this.vectors = new VectorIndex(dim);
+    this.fuse = o.fuse ?? DEFAULT_FUSE;
+    this.floor = o.floor ?? 0;
+    this.reranker = o.reranker ?? noopReranker;
+    this.keywordMode = o.keywordMode ?? 'and';
+  }
+
+  add(items: Item[]): void {
+    this.keyword.add(items);
+  }
+
+  remove(ids: string[]): void {
+    this.keyword.remove(ids);
+    for (const id of ids) this.vectors.remove(id);
+  }
+
+  upsertVector(id: string, v: ArrayLike<number>): void {
+    this.vectors.upsert(id, v);
+  }
+
+  browse(): string[] {
+    return this.keyword.browse();
+  }
+
+  searchKeyword(q: string): KeywordLeg {
+    if (q.trim() === '') return { ids: this.keyword.browse(), terms: [], idSet: new Set(), browse: true };
+    let r = this.keyword.search(q);
+    if (r.ids.length === 0 && this.keywordMode === 'or-fallback') r = this.keyword.search(q, 'OR');
+    return { ids: r.ids, terms: r.terms, idSet: new Set(r.ids), browse: false };
+  }
+
+  searchMeaning(
+    queryVector: ArrayLike<number> | null,
+    keyword: { ids: string[]; idSet: ReadonlySet<string>; browse?: boolean },
+    opts: { mode?: 'hybrid' | 'keyword' | 'meaning' } = {},
+  ): { ids: string[]; meaningOnly: string[] } {
+    const mode = opts.mode ?? 'hybrid';
+    if (keyword.browse || queryVector === null || mode === 'keyword') return { ids: keyword.ids, meaningOnly: [] };
+    const meaning = this.vectors.search(queryVector, this.fuse.meaningDepth, this.floor);
+    const meaningOnly = computeMeaningOnly(meaning, keyword.idSet);
+    if (mode === 'meaning') return { ids: meaning.map((m) => m.id), meaningOnly };
+    if (meaning.length === 0) return { ids: keyword.ids, meaningOnly: [] };
+    const fused = rrf(keyword.ids, meaning, (id) => this.keyword.sortDateOf(id), this.fuse);
+    // Keyword hits beyond the fusion depth keep their order after the fused head.
+    const seen = new Set(fused);
+    for (const id of keyword.ids.slice(this.fuse.keywordDepth)) if (!seen.has(id)) fused.push(id);
+    return { ids: fused, meaningOnly };
+  }
+
+  /** Re-ranks the first n ids with the configured reranker and splices the result back in front of the tail. */
+  async rerankTop(query: string, ids: string[], textOf: (id: string) => string, n = 20): Promise<string[]> {
+    const head = ids.slice(0, n);
+    if (head.length === 0) return ids;
+    const out = await this.reranker.rerank(
+      query,
+      head.map((id) => ({ id, text: textOf(id) })),
+    );
+    const inHead = new Set(head);
+    const reordered = [...new Set(out.filter((id) => inHead.has(id)))];
+    const got = new Set(reordered);
+    for (const id of head) if (!got.has(id)) reordered.push(id);
+    return [...reordered, ...ids.slice(n)];
   }
 }
