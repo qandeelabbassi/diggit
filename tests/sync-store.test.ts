@@ -6,6 +6,7 @@ import {
   acquireLease,
   commitPage,
   disconnectPlatform,
+  endCaptureWalk,
   getSyncState,
   markDisconnected,
   markUnlisted,
@@ -448,5 +449,114 @@ describe('markDisconnected (site access revoked outside Diggit)', () => {
     await db.syncState.clear();
     expect(await markDisconnected('reddit')).toBe(false);
     expect(await getSyncState('reddit')).toBeUndefined();
+  });
+});
+
+function videoItem(id: string, lists: string[] | undefined, extra: Partial<NormalizedItem> = {}): NormalizedItem {
+  return {
+    id: `youtube:${id}`,
+    platform: 'youtube',
+    kind: 'post',
+    title: `Video ${id}`,
+    text: `description ${id}`,
+    author: 'channel',
+    url: `https://www.youtube.com/watch?v=${id}`,
+    dateKind: 'saved',
+    sortDate: 1_700_000_000_000,
+    nsfw: false,
+    ...(lists ? { lists } : {}),
+    ...extra,
+  };
+}
+
+const videoPage = (items: NormalizedItem[]): Page => ({ items, next: null, childCount: items.length, skipped: 0 });
+
+describe('lists and media persistence (two-list platforms)', () => {
+  beforeEach(async () => {
+    await upsertSyncState('youtube', { connected: true });
+  });
+
+  it('a video saved in both lists is stored once with both lists, and the row records which lists synced', async () => {
+    await commitPage('youtube', videoPage([videoItem('abc', ['watch_later'])]), job);
+    await commitPage('youtube', videoPage([videoItem('abc', ['liked'])]), { ...job, id: 'job-2' });
+    expect(await db.items.where('platform').equals('youtube').count()).toBe(1);
+    expect((await db.items.get('youtube:abc'))?.lists).toEqual(['watch_later', 'liked']);
+    expect((await getSyncState('youtube'))?.lists).toEqual(['watch_later', 'liked']);
+  });
+
+  it('the union keeps a stable order and never repeats a list', async () => {
+    await commitPage('youtube', videoPage([videoItem('abc', ['watch_later', 'liked'])]), job);
+    await commitPage('youtube', videoPage([videoItem('abc', ['liked'])]), job);
+    expect((await db.items.get('youtube:abc'))?.lists).toEqual(['watch_later', 'liked']);
+    expect((await getSyncState('youtube'))?.lists).toEqual(['watch_later', 'liked']);
+  });
+
+  it('a reddit page without list tags leaves the row lists undefined', async () => {
+    await commitPage('reddit', makePage(), job);
+    expect((await getSyncState('reddit'))?.lists).toBeUndefined();
+    expect((await db.items.get('reddit:t3_1'))?.lists).toBeUndefined();
+  });
+
+  it('carries media to the stored row, and keeps it when a later page has none', async () => {
+    const media = { kind: 'video' as const, thumbnail: 'https://i.ytimg.com/vi/abc/hqdefault.jpg', duration: '4:12' };
+    await commitPage('youtube', videoPage([videoItem('abc', ['liked'], { media })]), job);
+    expect((await db.items.get('youtube:abc'))?.media).toEqual(media);
+    await commitPage('youtube', videoPage([videoItem('abc', ['liked'])]), job);
+    expect((await db.items.get('youtube:abc'))?.media).toEqual(media);
+  });
+});
+
+describe('endCaptureWalk', () => {
+  const session = { tabId: 7, epoch: 1, startedAt: 1, mode: 'visible-window' as const };
+
+  it('clears the job and session and sets lastSyncedAt, touching nothing else and recording no error', async () => {
+    await upsertSyncState('reddit', {
+      job: { ...job },
+      session,
+      firstImportDone: true,
+      lastFullImport: { at: 5, outcome: 'reachedEnd' },
+      partialImport: { at: 6, lists: ['liked'] },
+      consecutiveFailures: 1,
+      error: { kind: 'unknown', at: 3 },
+    });
+    await endCaptureWalk('reddit', 9_999);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.session).toBeUndefined();
+    expect(row.lastSyncedAt).toBe(9_999);
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastFullImport).toEqual({ at: 5, outcome: 'reachedEnd' });
+    expect(row.partialImport).toEqual({ at: 6, lists: ['liked'] });
+    expect(row.consecutiveFailures).toBe(1);
+    expect(row.error).toEqual({ kind: 'unknown', at: 3 });
+  });
+
+  it('writes nothing on a row with no job, or on a platform that is not connected', async () => {
+    const idle = await getSyncState('reddit');
+    await endCaptureWalk('reddit', 9_999);
+    expect(await getSyncState('reddit')).toEqual(idle);
+
+    await upsertSyncState('reddit', { connected: false, job: { ...job } });
+    const off = await getSyncState('reddit');
+    await endCaptureWalk('reddit', 9_999);
+    expect(await getSyncState('reddit')).toEqual(off);
+    await endCaptureWalk('x', 9_999);
+    expect(await getSyncState('x')).toBeUndefined();
+  });
+});
+
+describe('a drained finish (lastSyncedAt only)', () => {
+  it('in a backfill job it clears the job and records only lastSyncedAt: firstImportDone stays false', async () => {
+    await commitPage('reddit', makePage(), job, undefined, undefined, {
+      at: 777,
+      outcome: 'reachedEnd',
+      markUnlisted: false,
+      drained: true,
+    });
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.lastSyncedAt).toBe(777);
+    expect(row.firstImportDone).toBe(false);
+    expect(row.lastFullImport).toBeUndefined();
   });
 });
