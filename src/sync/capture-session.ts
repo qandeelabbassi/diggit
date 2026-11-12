@@ -44,6 +44,12 @@ export interface CaptureSpec {
   /** Self-contained function run once in the page (ISOLATED world) to read the account name or handle. */
   accountExtractor?: () => string | null;
   /**
+   * Self-contained, read-only function run in the page (ISOLATED world) instead of a response hook: no
+   * script is registered and nothing is patched. Its plain-JSON result is the response text; a response
+   * is returned when the card set grew or the end or empty-state marker newly appeared (LinkedIn dom source).
+   */
+  domExtractor?: () => unknown;
+  /**
    * Aborts the running slice when the session tab or window is lost. The runtime wires this to its
    * slice controller, which is what makes the engine end the slice quietly instead of recording an error.
    */
@@ -62,6 +68,8 @@ const LOAD_POLL_MS = 100;
 const ACCOUNT_WAIT_CAP_MS = 4_000;
 /** The buffer key the hook files use. */
 const BUFFER_KEY = 'diggit.capture';
+/** A dom-source read scrolls one more viewport this often while the list has not grown. */
+const DOM_RESCROLL_MS = 2_500;
 const WINDOW_SIZE = { width: 480, height: 720 };
 
 /** Runs in the page (MAIN world): self-contained, returns plain JSON. */
@@ -138,6 +146,8 @@ interface Live {
   disposed: boolean;
   /** Aborted when the session is lost or retired, so a waiting next() wakes at once. */
   wake: AbortController;
+  /** What the dom extractor last returned, so growth and newly appeared markers can be told apart. */
+  dom?: { count: number; end: boolean; empty: boolean };
 }
 
 const live = new Map<Platform, Live>();
@@ -432,6 +442,29 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
     return { total: result.total, entries };
   }
 
+  /** Runs the dom extractor and reduces its JSON to what growth detection needs; null when the page gave nothing. */
+  async function readDom(
+    l: Live,
+    extractor: () => unknown,
+  ): Promise<{ cards: number; end: boolean; empty: boolean; text: string } | null> {
+    let value: unknown;
+    try {
+      const injected = await browser.scripting.executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: extractor });
+      value = injected[0]?.result;
+    } catch {
+      await tabOrLost(l);
+      return null;
+    }
+    if (typeof value !== 'object' || value === null) return null;
+    const v = value as { cards?: unknown; endMarker?: unknown; emptyState?: unknown };
+    return {
+      cards: Array.isArray(v.cards) ? v.cards.length : 0,
+      end: v.endMarker === true,
+      empty: v.emptyState === true,
+      text: JSON.stringify(value),
+    };
+  }
+
   async function noteCaptured(l: Live, total: number): Promise<void> {
     if (total <= l.captured) return;
     l.captured = total;
@@ -446,6 +479,7 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
   }
 
   async function ensureScript(): Promise<void> {
+    if (spec.domExtractor) return;
     const present = await browser.scripting.getRegisteredContentScripts({ ids: [spec.scriptId] }).catch(() => []);
     if (present.length > 0) return;
     await browser.scripting.registerContentScripts([
@@ -526,17 +560,19 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
         await persistSession(spec.platform, undefined);
       }
 
-      await browser.scripting.unregisterContentScripts({ ids: [spec.scriptId] }).catch(() => undefined);
-      await browser.scripting.registerContentScripts([
-        {
-          id: spec.scriptId,
-          js: [spec.hookFile],
-          matches: spec.matches,
-          world: 'MAIN',
-          runAt: 'document_start',
-          persistAcrossSessions: false,
-        },
-      ]);
+      if (!spec.domExtractor) {
+        await browser.scripting.unregisterContentScripts({ ids: [spec.scriptId] }).catch(() => undefined);
+        await browser.scripting.registerContentScripts([
+          {
+            id: spec.scriptId,
+            js: [spec.hookFile],
+            matches: spec.matches,
+            world: 'MAIN',
+            runAt: 'document_start',
+            persistAcrossSessions: false,
+          },
+        ]);
+      }
 
       let page: { tabId: number; windowId?: number };
       try {
@@ -579,6 +615,7 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
       const l = current();
       let scrolledAt: number | null = null;
       let notLoadedSince: number | null = null;
+      let lastDomScrollAt: number | null = null;
       for (;;) {
         guard(l, signal);
         const tab = await tabOrLost(l);
@@ -591,6 +628,33 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
           continue;
         }
         notLoadedSince = null;
+
+        if (spec.domExtractor) {
+          if (afterSeq === 0) delete l.dom;
+          const read = await readDom(l, spec.domExtractor);
+          if (read) {
+            const prev = l.dom ?? { count: 0, end: false, empty: false };
+            const grew = read.cards > prev.count || (read.end && !prev.end) || (read.empty && !prev.empty);
+            if (grew) {
+              l.dom = { count: read.cards, end: read.end, empty: read.empty };
+              await noteCaptured(l, l.captured + 1);
+              return { response: { seq: afterSeq + 1, url: tab.url ?? spec.listUrl, status: 200, text: read.text } };
+            }
+          }
+          // One polite scroll step per call once something was read; a stall is no growth within stallMs.
+          // A page that lazy-loads near its bottom may need more than one step: scroll again every few seconds.
+          if (l.captured > 0 && (lastDomScrollAt === null || Date.now() - lastDomScrollAt >= DOM_RESCROLL_MS)) {
+            await browser.scripting
+              .executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: scrollStepInPage })
+              .catch(() => undefined);
+            lastDomScrollAt = Date.now();
+            scrolledAt ??= lastDomScrollAt;
+          }
+          const sinceDom = scrolledAt ?? l.loadedAt;
+          if (Date.now() - sinceDom >= spec.stallMs) return { stalled: true, captured: l.captured };
+          await wait(pollMs, signal, l.wake.signal);
+          continue;
+        }
 
         const { total, entries } = await drain(l, afterSeq);
         await noteCaptured(l, total);
