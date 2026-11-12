@@ -20,8 +20,8 @@ class FakeXhr {
   headers: Record<string, string> = {};
   listeners: Array<() => void> = [];
   opened: unknown[] = [];
-  open(method: string, url: string): string {
-    this.opened = Array.from(arguments);
+  open(method: string, url: string, ...rest: unknown[]): string {
+    this.opened = [method, url, ...rest];
     this.responseURL = url;
     return `opened:${method}:${url}`;
   }
@@ -37,9 +37,11 @@ class FakeXhr {
   }
 }
 
+type FetchFn = (input: unknown, init?: unknown) => Promise<ReturnType<typeof fakeResponse>>;
+
 interface FakeWindow {
   XMLHttpRequest: typeof FakeXhr;
-  fetch: ReturnType<typeof vi.fn>;
+  fetch: FetchFn;
   [KEY]?: Array<{ seq: number; url: string; status: number; text: string; rateReset?: number }>;
 }
 
@@ -54,7 +56,7 @@ function fakeResponse(url: string, body: string, status = 200, reset?: string) {
 
 let win: FakeWindow;
 let originalOpen: typeof FakeXhr.prototype.open;
-let originalFetch: ReturnType<typeof vi.fn>;
+let originalFetch: ReturnType<typeof vi.fn<FetchFn>>;
 
 function install(): void {
   new Function('window', SOURCE)(win);
@@ -63,7 +65,7 @@ function install(): void {
 beforeEach(() => {
   class Xhr extends FakeXhr {}
   originalOpen = Xhr.prototype.open;
-  originalFetch = vi.fn(async (input: unknown) => fakeResponse(String(input), '{"data":{}}'));
+  originalFetch = vi.fn<FetchFn>(async (input: unknown) => fakeResponse(String(input), '{"data":{}}'));
   win = { XMLHttpRequest: Xhr, fetch: originalFetch };
   install();
 });
@@ -92,7 +94,7 @@ describe('x capture hook', () => {
   it('calls the original open with identical arguments and returns its result', () => {
     expect(win.XMLHttpRequest.prototype.open).not.toBe(originalOpen);
     const xhr = new win.XMLHttpRequest();
-    const result = xhr.open('GET', BOOKMARKS, true as never);
+    const result = xhr.open('GET', BOOKMARKS, true);
     expect(result).toBe(`opened:GET:${BOOKMARKS}`);
     expect(xhr.opened).toEqual(['GET', BOOKMARKS, true]);
   });

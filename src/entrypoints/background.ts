@@ -1,7 +1,7 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
-import { createCaptureSession, type CaptureSessionHandle } from '@/sync/capture-session';
+import { createCaptureSession, handleCaptureTabRemoved, type CaptureSessionHandle } from '@/sync/capture-session';
 import { getSyncState, upsertSyncState } from '@/sync/store';
 import {
   E2E_FAILPOINT_KEY,
@@ -33,6 +33,9 @@ export default defineBackground(() => {
   // Site access revoked in chrome://extensions (or given back by our own disconnect): mark the
   // platform disconnected and keep its items. Idempotent.
   browser.permissions.onRemoved.addListener((removed) => void handleAccessRemoved(removed).catch(() => undefined));
+  // A Diggit capture tab or window closed by the user (or the browser) ends only that platform's walk,
+  // quietly. Registered synchronously so a restarted service worker still hears the event that woke it.
+  browser.tabs.onRemoved.addListener((tabId) => void handleCaptureTabRemoved(tabId).catch(() => undefined));
   browser.runtime.onStartup.addListener(wake);
   browser.runtime.onInstalled.addListener(wake);
   wake();
@@ -148,8 +151,10 @@ export default defineBackground(() => {
     // It lives here, not in src/lib/test-hooks.ts, because that file is page-side and imports React.
     let captureProbe: CaptureSessionHandle | null = null;
     let captureAbort = new AbortController();
+    let captureLost = false;
     const captureOpen = async (opts: { origin: string; mode: CaptureMode; stallMs?: number; pollMs?: number; seedJob?: boolean }) => {
       captureAbort = new AbortController();
+      captureLost = false;
       const host = new URL(opts.origin);
       if (opts.seedJob) {
         await upsertSyncState('x', {
@@ -165,8 +170,14 @@ export default defineBackground(() => {
         scriptId: 'diggit-capture-x',
         matches: [`${host.protocol}//${host.hostname}/i/bookmarks*`],
         mode: opts.mode,
+        loginPatterns: [/\/i\/flow\/login/, /\/login/],
+        blockedPatterns: [/\/account\/access/],
         stallMs: opts.stallMs ?? 4000,
         pollMs: opts.pollMs ?? 100,
+        abortSlice: () => {
+          captureLost = true;
+          captureAbort.abort();
+        },
       });
       return captureProbe.open(captureAbort.signal);
     };
@@ -176,6 +187,23 @@ export default defineBackground(() => {
       } catch (error) {
         return { error: { name: (error as Error).name, kind: (error as { kind?: string }).kind ?? null, message: (error as Error).message } };
       }
+    };
+    const captureDispose = async (status: 'done' | 'more' | 'error' | 'aborted') => {
+      await captureProbe?.dispose(status);
+    };
+    // What a spec asserts on: the row's walk markers, whether the session was lost, and the registered hooks.
+    const captureState = async () => {
+      const row = await getSyncState('x');
+      const scripts = await browser.scripting.getRegisteredContentScripts().catch(() => []);
+      return {
+        lost: captureLost,
+        session: row?.session ?? null,
+        job: row?.job ?? null,
+        error: row?.error ?? null,
+        lastSyncedAt: row?.lastSyncedAt ?? null,
+        consecutiveFailures: row?.consecutiveFailures ?? 0,
+        scriptIds: scripts.map((script) => script.id),
+      };
     };
     const captureTab = async () => {
       const session = (await getSyncState('x'))?.session;
@@ -210,6 +238,8 @@ export default defineBackground(() => {
       captureOpen,
       captureNext,
       captureTab,
+      captureDispose,
+      captureState,
       demoCount: () => db.items.where('isDemo').equals(1).count(),
     };
   }

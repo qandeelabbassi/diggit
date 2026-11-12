@@ -65,4 +65,79 @@ test.describe('capture session (S4)', () => {
     fakeX.assertReadOnly();
     expect(fakeX.requests().filter((r) => r.path.endsWith('/Bookmarks'))).toHaveLength(1);
   });
+
+  test('a visible-window read scrolls the list through two more responses and records its mode', async ({ context, sw, fakeX }) => {
+    await setCookie(context, fakeX);
+    await context.newPage();
+    await call(sw, 'captureOpen', { origin: fakeX.origin, mode: 'visible-window', seedJob: true });
+
+    const tab = await call<{ session: { mode: string; windowId?: number } }>(sw, 'captureTab');
+    expect(tab.session.mode).toBe('visible-window');
+    expect(tab.session.windowId).toBeDefined();
+
+    const first = await call<Drained>(sw, 'captureNext', 0);
+    expect(first.response?.seq).toBe(1);
+    // Nothing more is buffered, so this call performs one scroll step and waits for the page's own request.
+    const second = await call<Drained>(sw, 'captureNext', 1);
+    expect(second.response?.seq).toBe(2);
+    const third = await call<Drained>(sw, 'captureNext', 2);
+    expect(third.response?.seq).toBe(3);
+    expect(second.response?.text).toContain('cursor-bottom-2');
+
+    fakeX.assertReadOnly();
+    await call(sw, 'captureDispose', 'done');
+  });
+
+  test('without the platform cookie the read is auth_required, not a stall', async ({ context, sw, fakeX }) => {
+    await context.newPage();
+    await call(sw, 'captureOpen', { origin: fakeX.origin, mode: 'first-response', seedJob: true });
+    const result = await call<Drained>(sw, 'captureNext', 0);
+    expect(result.error?.kind).toBe('auth_required');
+    expect(result.stalled).toBeUndefined();
+    await call(sw, 'captureDispose', 'error');
+  });
+
+  test('a page that loads but never makes a Bookmarks request is a stall with captured 0, never drained', async ({ context, sw, fakeX }) => {
+    await setCookie(context, fakeX);
+    fakeX.noBookmarksRequest(true);
+    await context.newPage();
+    await call(sw, 'captureOpen', { origin: fakeX.origin, mode: 'first-response', seedJob: true, stallMs: 1500 });
+    const result = await call<Drained>(sw, 'captureNext', 0);
+    expect(result).toEqual({ stalled: true, captured: 0 });
+    expect(result.drained).toBeUndefined();
+    await call(sw, 'captureDispose', 'error');
+  });
+
+  test('closing the capture window mid-walk ends the walk quietly: no error, no strike', async ({ context, sw, fakeX }) => {
+    await setCookie(context, fakeX);
+    await context.newPage();
+    await call(sw, 'captureOpen', { origin: fakeX.origin, mode: 'visible-window', seedJob: true });
+    const first = await call<Drained>(sw, 'captureNext', 0);
+    expect(first.response?.seq).toBe(1);
+
+    const capturePage = context.pages().find((page) => page.url().includes('/i/bookmarks'));
+    expect(capturePage).toBeDefined();
+    await capturePage!.close();
+
+    await expect.poll(async () => (await call<{ lost: boolean }>(sw, 'captureState')).lost, { timeout: 10_000 }).toBe(true);
+    // The running slice sees an aborted session; the runtime's cleanup then ends the walk.
+    const after = await call<Drained>(sw, 'captureNext', 1);
+    expect(after.error?.name).toBe('AbortError');
+    await call(sw, 'captureDispose', 'aborted');
+
+    const state = await call<{
+      session: unknown;
+      job: unknown;
+      error: unknown;
+      lastSyncedAt: number | null;
+      consecutiveFailures: number;
+      scriptIds: string[];
+    }>(sw, 'captureState');
+    expect(state.session).toBeNull();
+    expect(state.job).toBeNull();
+    expect(state.error).toBeNull();
+    expect(state.consecutiveFailures).toBe(0);
+    expect(state.lastSyncedAt).not.toBeNull();
+    expect(state.scriptIds).not.toContain('diggit-capture-x');
+  });
 });
