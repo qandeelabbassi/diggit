@@ -119,19 +119,84 @@ export interface BrowseTabResult {
  */
 export const YOUTUBE_CONTINUATION: 'post' | 'off' = 'post';
 
-/** SKELETON (RED): replaced in the next commit. */
-export async function sapisidAuthorization(_input: { ts: number; sid: string; origin: string }): Promise<string> {
-  return '';
+/** Hex SHA-1 of a string. */
+async function sha1Hex(text: string): Promise<string> {
+  const hashed = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
+  return [...new Uint8Array(hashed)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** SKELETON (RED): replaced in the next commit. */
-export function assertAllowedRequest(_origin: string, url: string): URL {
-  return new URL(url);
+/**
+ * The `Authorization` header YouTube's own web client sends with its requests: the scheme, the timestamp and
+ * the SHA-1 of "timestamp SAPISID origin". The injected function below carries its own copy of this recipe
+ * (it cannot import); a test pins both to the same answer for a fixed timestamp.
+ */
+export async function sapisidAuthorization(input: { ts: number; sid: string; origin: string }): Promise<string> {
+  return `SAPISIDHASH ${input.ts}_${await sha1Hex(`${input.ts} ${input.sid} ${input.origin}`)}`;
 }
 
-/** SKELETON (RED): replaced in the next commit. */
-export async function browseInPage(_args: { continuation: string; ctx: YouTubeBrowseContext }): Promise<BrowseTabResult> {
-  return { status: 0, json: null };
+/**
+ * The allow-list: a request is built only for the transport's own origin and one of YOUTUBE_PATHS. Checked
+ * before any tab work, so a path that is not on the list never reaches a page.
+ */
+export function assertAllowedRequest(origin: string, url: string): URL {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    throw new Error('Transport: blocked request');
+  }
+  if (target.origin !== origin || !YOUTUBE_PATHS.some((path) => path.test(target.pathname))) {
+    throw new Error('Transport: blocked request');
+  }
+  return target;
+}
+
+/**
+ * Runs inside the youtube.com tab (ISOLATED world), so it must be self-contained: no imports, no closure
+ * variables. This is the one POST the extension makes, and it is read-only in effect: YouTube's own
+ * continuation endpoint, which returns the next page of a list. The body holds only `context` and
+ * `continuation`. The session cookie is read here, hashed here and never leaves the page: the function returns
+ * the status and the parsed JSON, nothing else. With no readable session cookie it makes no request at all.
+ */
+export async function browseInPage(args: { continuation: string; ctx: YouTubeBrowseContext }): Promise<BrowseTabResult> {
+  const { continuation, ctx } = args;
+  const cookies = document.cookie.split(/;\s*/);
+  const read = (name: string) => cookies.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+  const sid = read('SAPISID') ?? read('__Secure-3PAPISID');
+  if (!sid) return { status: 0, json: null, blocked: 'no-session-cookie' };
+
+  const origin = location.origin;
+  const ts = Math.floor(Date.now() / 1000);
+  const hashed = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${ts} ${sid} ${origin}`));
+  const hash = [...new Uint8Array(hashed)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+  const context = ctx.INNERTUBE_CONTEXT ?? { client: { hl: 'en', clientName: 'WEB' } };
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    Authorization: `SAPISIDHASH ${ts}_${hash}`,
+    'X-Origin': origin,
+    'X-Goog-AuthUser': String(ctx.SESSION_INDEX ?? 0),
+    'X-Youtube-Client-Name': String(ctx.INNERTUBE_CONTEXT_CLIENT_NAME ?? 1),
+  };
+  if (ctx.INNERTUBE_CONTEXT_CLIENT_VERSION) headers['X-Youtube-Client-Version'] = String(ctx.INNERTUBE_CONTEXT_CLIENT_VERSION);
+  if (ctx.DELEGATED_SESSION_ID) headers['X-Goog-PageId'] = String(ctx.DELEGATED_SESSION_ID);
+
+  const res = await fetch(`${origin}/youtubei/v1/browse?prettyPrint=false`, {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    redirect: 'manual',
+    headers,
+    body: JSON.stringify({ context, continuation }),
+  });
+  if (res.type === 'opaqueredirect' || res.redirected) return { status: 0, json: null, redirected: true };
+  const json: unknown = await res.json().catch(() => null);
+  const retry = Number(res.headers.get('retry-after'));
+  return {
+    status: res.status,
+    json,
+    ...(res.headers.get('retry-after') !== null && Number.isFinite(retry) ? { retryAfterSec: retry } : {}),
+  };
 }
 
 export interface YouTubeTabTransportOptions {
@@ -148,6 +213,8 @@ export interface YouTubeTabTransport extends YouTubeTransport {
   dispose(): Promise<void>;
 }
 
+/** Continuation tokens are a few hundred characters; anything far past that is not a token. */
+const MAX_TOKEN_CHARS = 16_000;
 const LOAD_TIMEOUT_MS = 30_000;
 const LOAD_POLL_MS = 100;
 
@@ -168,13 +235,7 @@ export function createYouTubeTabTransport(options: YouTubeTabTransportOptions): 
   const { origin } = options;
   let tabId: number | undefined;
 
-  function guard(url: string): URL {
-    const target = new URL(url);
-    if (target.origin !== origin || !YOUTUBE_PATHS.some((path) => path.test(target.pathname))) {
-      throw new Error('Transport: blocked request');
-    }
-    return target;
-  }
+  const continuation = options.continuation ?? YOUTUBE_CONTINUATION;
 
   async function tabAlive(id: number) {
     return browser.tabs.get(id).then(
@@ -240,7 +301,7 @@ export function createYouTubeTabTransport(options: YouTubeTabTransportOptions): 
 
   return {
     async firstPage(list: YouTubeListCode, signal: AbortSignal): Promise<YouTubeFirstPageResult> {
-      const target = guard(`${origin}/playlist?list=${list}&hl=en`);
+      const target = assertAllowedRequest(origin, `${origin}/playlist?list=${list}&hl=en`);
       const id = await ensureTab(signal);
       const result = await inPage(id, firstPageInPage, [target.href]);
       signal.throwIfAborted();
@@ -254,9 +315,23 @@ export function createYouTubeTabTransport(options: YouTubeTabTransportOptions): 
       };
     },
 
-    // The continuation request arrives in the next step of this plan; until then no request is made.
-    browse(): Promise<YouTubeBrowseResult> {
-      return Promise.resolve({ status: 0, json: null, blocked: 'disabled' });
+    async browse(token: string, ctx: YouTubeBrowseContext, signal: AbortSignal): Promise<YouTubeBrowseResult> {
+      // Observe-only fallback: no tab work and no request at all.
+      if (continuation === 'off') return { status: 0, json: null, blocked: 'disabled' };
+      assertAllowedRequest(origin, `${origin}/youtubei/v1/browse`);
+      if (typeof token !== 'string' || token === '' || token.length > MAX_TOKEN_CHARS) {
+        throw new ConnectorError('schema_changed', 'YouTube continuation token is not usable');
+      }
+      const id = await ensureTab(signal);
+      const result = await inPage(id, browseInPage, [{ continuation: token, ctx }]);
+      signal.throwIfAborted();
+      return {
+        status: result.status,
+        json: result.json,
+        ...(result.redirected ? { redirected: true } : {}),
+        ...(result.blocked ? { blocked: result.blocked } : {}),
+        ...(result.retryAfterSec !== undefined ? { retryAfterSec: result.retryAfterSec } : {}),
+      };
     },
 
     async dispose() {
