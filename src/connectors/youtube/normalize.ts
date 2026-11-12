@@ -1,5 +1,6 @@
 import type { NormalizedItem } from '@/connectors/types';
-import { PlaylistVideoRenderer, textOf, type EntryKey } from './schema';
+import { z } from 'zod';
+import { findKeys, LockupViewModel, MetadataPart, PlaylistVideoRenderer, textOf, type EntryKey } from './schema';
 
 /**
  * Stored item urls always use this fixed web origin, never the injected test origin, so a
@@ -22,6 +23,8 @@ export type NormalizeResult =
   | { ok: true; item: NormalizedItem }
   | { ok: false; reason: 'placeholder' | 'no_id' | 'unknown_kind' | 'invalid' };
 
+const LOCKUP_VIDEO = 'LOCKUP_CONTENT_TYPE_VIDEO';
+const Sources = z.array(z.object({ url: z.string(), width: z.number().optional().catch(undefined) }));
 const PLACEHOLDER_TITLES = new Set(['[private video]', '[deleted video]']);
 
 function clean(raw: string, max: number): string {
@@ -53,6 +56,58 @@ function legacyDuration(lengthText: string, lengthSeconds: string | number | und
   return undefined;
 }
 
+
+/** A lockup's thumbnail sources: the first `sources` array found under the image. */
+function lockupSources(contentImage: unknown): { url: string; width?: number }[] {
+  for (const { value } of findKeys(contentImage, ['sources'])) {
+    const parsed = Sources.safeParse(value);
+    if (parsed.success) return parsed.data.map((s) => (s.width === undefined ? { url: s.url } : s));
+  }
+  return [];
+}
+
+/** The duration badge: the first thumbnailBadgeViewModel text that reads like a length. */
+function lockupDuration(contentImage: unknown): string | undefined {
+  for (const { value } of findKeys(contentImage, ['thumbnailBadgeViewModel'])) {
+    const text = (value as { text?: unknown } | null)?.text;
+    const content = typeof text === 'string' ? text : (text as { content?: unknown } | null)?.content;
+    if (typeof content === 'string' && DURATION.test(content.trim())) return content.trim();
+  }
+  return undefined;
+}
+
+const NOT_A_CHANNEL = /\b(views?|watching|subscribers?)\b|\bago$/i;
+
+/**
+ * The channel and every other metadata text of a lockup. The channel is the part that links to a
+ * channel page; when none does, the first part of the first row, unless it reads like a count or age.
+ */
+function lockupMetadata(metadata: unknown): { channel: string; texts: string[] } {
+  const rows = findKeys(metadata, ['metadataRows'])[0]?.value;
+  const texts: string[] = [];
+  let linked = '';
+  let firstPart = '';
+  if (Array.isArray(rows)) {
+    for (const [rowIndex, row] of rows.entries()) {
+      const parts = (row as { metadataParts?: unknown } | null)?.metadataParts;
+      if (!Array.isArray(parts)) continue;
+      for (const [partIndex, part] of parts.entries()) {
+        const parsed = MetadataPart.safeParse(part);
+        if (!parsed.success) continue;
+        const content = clean(parsed.data.text.content, 500);
+        if (content === '') continue;
+        texts.push(content);
+        if (rowIndex === 0 && partIndex === 0) firstPart = content;
+        if (linked === '' && findKeys(part, ['browseEndpoint']).some((m) => typeof (m.value as { browseId?: unknown } | null)?.browseId === 'string')) {
+          linked = content;
+        }
+      }
+    }
+  }
+  const channel = linked !== '' ? linked : NOT_A_CHANNEL.test(firstPart) ? '' : firstPart;
+  return { channel, texts };
+}
+
 /**
  * Normalise one list entry. Never throws: a placeholder, an entry with no video id, an unknown
  * renderer or one that fails its schema is reported so the caller can count it (SYNC-05).
@@ -79,6 +134,34 @@ export function normalizeEntry(shape: EntryKey, raw: unknown, list: ListTag, now
         channel,
         duration,
         thumbnail: pickThumbnail(d.thumbnail?.thumbnails ?? [], d.videoId),
+        list,
+        now,
+      }),
+    };
+  }
+
+  if (shape === 'lockupViewModel') {
+    const idRaw = (raw as { contentId?: unknown }).contentId;
+    if (idRaw === undefined || idRaw === null || idRaw === '') return { ok: false, reason: 'no_id' };
+    const type = (raw as { contentType?: unknown }).contentType;
+    // A playlist, channel or shelf lockup is not a video: skipped, never a format problem.
+    if (typeof type === 'string' && type !== LOCKUP_VIDEO) return { ok: false, reason: 'unknown_kind' };
+    const parsed = LockupViewModel.safeParse(raw);
+    if (!parsed.success || !VIDEO_ID.test(parsed.data.contentId)) return { ok: false, reason: 'invalid' };
+    const d = parsed.data;
+    const meta = d.metadata.lockupMetadataViewModel;
+    const title = clean(meta.title.content, MAX_TEXT_CHARS);
+    if (PLACEHOLDER_TITLES.has(title.toLowerCase())) return { ok: false, reason: 'placeholder' };
+    const { channel } = lockupMetadata(meta.metadata);
+    return {
+      ok: true,
+      item: buildItem({
+        videoId: d.contentId,
+        title,
+        description: meta.description?.content ?? '',
+        channel,
+        duration: lockupDuration(d.contentImage),
+        thumbnail: pickThumbnail(lockupSources(d.contentImage), d.contentId),
         list,
         now,
       }),

@@ -41,8 +41,32 @@ export const PlaylistVideoRenderer = z.object({
 });
 export type PlaylistVideoRendererType = z.infer<typeof PlaylistVideoRenderer>;
 
+const ContentText = z.object({ content: z.string() });
+
+/**
+ * The newer list row (a view model). `contentId` is checked on the raw entry first, like `videoId`.
+ * The thumbnail, badges and metadata rows stay loose here and are read defensively in normalize,
+ * because their nesting moves more often than the title does.
+ */
+export const LockupViewModel = z.object({
+  contentId: z.string(),
+  contentType: optional(z.string()),
+  contentImage: z.unknown().optional(),
+  metadata: z.object({
+    lockupMetadataViewModel: z.object({
+      title: ContentText,
+      description: optional(ContentText),
+      metadata: z.unknown().optional(),
+    }),
+  }),
+});
+export type LockupViewModelType = z.infer<typeof LockupViewModel>;
+
+/** One metadata part: `{text: {content, commandRuns?}}`. Parts without text (avatars) fail and are skipped. */
+export const MetadataPart = z.object({ text: ContentText });
+
 /** The keys the connector reads. Unknown keys are stripped by zod. */
-export const ENTRY_KEYS = ['playlistVideoRenderer'] as const;
+export const ENTRY_KEYS = ['playlistVideoRenderer', 'lockupViewModel'] as const;
 export type EntryKey = (typeof ENTRY_KEYS)[number];
 
 const MAX_DEPTH = 64;
@@ -136,3 +160,68 @@ export function findContinuationToken(root: unknown): string | null {
   }
   return null;
 }
+
+/** A first page needs the page data object with its header or contents; anything else is a format change. */
+export function isFirstPageEnvelope(initialData: unknown): boolean {
+  return isRecord(initialData) && (isRecord(initialData.contents) || isRecord(initialData.header));
+}
+
+/** A browse answer carries its items under one of two top-level keys. */
+export function isBrowseEnvelope(json: unknown): boolean {
+  return isRecord(json) && (Array.isArray(json.onResponseReceivedActions) || isRecord(json.continuationContents));
+}
+
+/**
+ * The slice of ytcfg a continuation request needs. It rides inside the cursor, so it is an explicit
+ * whitelist with small caps: no user agent, no experiment flags, nothing that identifies the user
+ * beyond what the request itself must send.
+ */
+export const BrowseContext = z.object({
+  INNERTUBE_CONTEXT: z.unknown().optional(),
+  INNERTUBE_CONTEXT_CLIENT_NAME: optional(z.union([z.string().max(32), z.number()])),
+  INNERTUBE_CONTEXT_CLIENT_VERSION: optional(z.string().max(64)),
+  SESSION_INDEX: optional(z.union([z.string().max(8), z.number()])),
+  DELEGATED_SESSION_ID: optional(z.string().max(128)),
+});
+export type YouTubeBrowseContext = z.infer<typeof BrowseContext>;
+
+const ClientContext = z.object({
+  clientName: optional(z.string().max(32)),
+  clientVersion: optional(z.string().max(64)),
+  gl: optional(z.string().max(8)),
+  visitorData: optional(z.string().max(512)),
+});
+
+/** Whitelist the browse context out of ytcfg. `hl` is forced to English so relative dates parse. */
+export function buildBrowseContext(ytcfg: unknown): YouTubeBrowseContext {
+  const config = BrowseContext.safeParse(ytcfg);
+  const picked: YouTubeBrowseContext = config.success ? { ...config.data } : {};
+  const raw = isRecord(ytcfg) ? ytcfg.INNERTUBE_CONTEXT : undefined;
+  delete picked.INNERTUBE_CONTEXT;
+  if (isRecord(raw)) {
+    const client = ClientContext.safeParse(raw.client);
+    const lockedSafetyMode = isRecord(raw.user) ? raw.user.lockedSafetyMode : undefined;
+    const trimmed: Record<string, unknown> = {
+      client: { hl: 'en', ...(client.success ? stripUndefined(client.data) : {}) },
+    };
+    if (typeof lockedSafetyMode === 'boolean') trimmed.user = { lockedSafetyMode };
+    picked.INNERTUBE_CONTEXT = trimmed;
+  }
+  return stripUndefined(picked);
+}
+
+function stripUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
+/**
+ * The cursor this connector writes: per list null (not started), a continuation token, 'done' or
+ * 'blocked' (the continuation was refused this run), plus the browse context. A cursor that does not
+ * parse is treated as no cursor, so a corrupt one restarts from the top instead of failing.
+ */
+export const Cursor = z.object({
+  wl: z.string().nullable(),
+  ll: z.string().nullable(),
+  ctx: optional(BrowseContext),
+});
+export type CursorType = z.infer<typeof Cursor>;

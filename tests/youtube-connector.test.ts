@@ -56,7 +56,7 @@ function stubTransport(handlers: { first?: FirstHandler; browse?: BrowseHandler 
 
 function connect(handlers?: { first?: FirstHandler; browse?: BrowseHandler }) {
   const { transport, calls, browseContexts } = stubTransport(handlers);
-  const connector = createYouTubeConnector({ origin: ORIGIN, transport, now: () => NOW });
+  const connector = createYouTubeConnector({ origin: ORIGIN, transport, now: () => NOW, pauseMs: 0 });
   return { connector, calls, browseContexts };
 }
 
@@ -302,7 +302,11 @@ describe('continuation', () => {
     const { connector, calls } = connect();
     const page = await connector.getPage(cursorFor('WL_TOKEN_PAGE_2', 'LL_TOKEN_PAGE_2'), signal);
     expect(calls).toEqual(['browse:WL_TOKEN_PAGE_2', 'browse:LL_TOKEN_PAGE_2']);
-    expect(page.items).toHaveLength(2 + 2);
+    // The stub answers both lists with the same two videos, so they merge into two items.
+    expect(page.items.map((item) => item.lists)).toEqual([
+      ['watch_later', 'liked'],
+      ['watch_later', 'liked'],
+    ]);
     expect(parseCursor(page.next)).toMatchObject({ wl: 'WL_TOKEN_PAGE_3', ll: 'WL_TOKEN_PAGE_3' });
   });
 
