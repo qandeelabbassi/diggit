@@ -56,6 +56,8 @@ export default defineConfig(
       // Fetched, gitignored third-party runtime and model files (scripts/copy-ort.mjs, fetch-models.mjs).
       'public/ort/**',
       'public/models/**',
+      // Local, gitignored spike scripts (see .gitignore); not product code.
+      'spikes/**',
       'eval/models/**',
       'eval/local/**',
       // Planning artifacts, agent tooling and sketch sources are not product code.
