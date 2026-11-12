@@ -5,10 +5,11 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { dateLabel, fullDate } from '@/lib/dates';
+import { aboutDate, dateLabel, fullDate } from '@/lib/dates';
 import { highlight } from '@/lib/highlight';
 import { safeHref } from '@/lib/safe-href';
 import { snippet } from '@/lib/snippet';
+import { LIST_LABELS } from '@/sync/status';
 
 const PLATFORM_LABEL: Record<Platform, string> = {
   x: 'X',
@@ -40,6 +41,23 @@ const NO_TERMS = new Set<string>();
 /** Reddit stores bare names; the row shows `u/` and `r/`. Demo items already carry the prefix. */
 function redditName(value: string, prefix: 'u/' | 'r/'): string {
   return value.startsWith(prefix) ? value : `${prefix}${value}`;
+}
+
+/**
+ * A real YouTube row's context: the lists the video sits in, then its duration (`Watch Later · Liked
+ * · 12:34`). Derived at render from `lists` and `media.duration`, so nothing is indexed or stored for it.
+ */
+function youtubeContext(item: Item): string | undefined {
+  const parts = (item.lists ?? []).map((key) => LIST_LABELS[key] ?? key);
+  if (item.media?.duration) parts.push(item.media.duration);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+/** The context part of the meta line: Reddit's `r/` name, a real YouTube row's lists and duration, else what the item stores. */
+function rowContext(item: Item): string | undefined {
+  if (item.platform === 'youtube' && item.isDemo === 0) return youtubeContext(item);
+  if (item.platform === 'reddit' && item.context !== undefined && item.context !== '') return redditName(item.context, 'r/');
+  return item.context;
 }
 
 /** Shared by the real thumbnail, its failure fallback and the skeleton, so none of them moves the layout. */
@@ -117,11 +135,18 @@ export function ResultRow({
   const highlightTerms = meaningOnly ? NO_TERMS : terms;
 
   const isReddit = item.platform === 'reddit';
-  const author = isReddit ? redditName(item.author, 'u/') : item.author;
-  const context = item.context !== undefined && isReddit && item.context !== '' ? redditName(item.context, 'r/') : item.context;
+  // An X or LinkedIn row can have no author: nothing renders for it, never a stray prefix.
+  const author = item.author === '' ? '' : isReddit ? redditName(item.author, 'u/') : item.author;
+  const context = rowContext(item);
   const showContext = context !== undefined && context !== '' && context !== author;
-  // Real Reddit rows are text only: never a media slot, so never a remote image (UI-SPEC Reddit result rows).
-  const media = isReddit && item.isDemo === 0 ? undefined : item.media;
+  // Real items of every platform are text only: never a media slot, so never a remote image (no
+  // i.ytimg.com or other thumbnail request until the img-src decision in Phase 5). Demo items keep
+  // their local thumbnails.
+  const media = item.isDemo === 0 ? undefined : item.media;
+  // A YouTube date is read from "N units ago", so it is approximate: the tooltip and the accessible
+  // description say so instead of showing a false exact time.
+  const approximate = item.platform === 'youtube' && item.dateKind === 'posted';
+  const dateTip = approximate ? `About ${aboutDate(item.sortDate)}` : fullDate(item.sortDate);
 
   return (
     <a
@@ -155,12 +180,16 @@ export function ResultRow({
             Similar in meaning
           </Badge>
         )}
-        <span className="min-w-0 truncate">{highlight(author, highlightTerms)}</span>
+        {author !== '' && <span className="min-w-0 truncate">{highlight(author, highlightTerms)}</span>}
         {showContext && <span className="min-w-0 truncate">{highlight(context, highlightTerms)}</span>}
         <Tooltip>
           {/* A span, not the default button: the whole row is one link, so nothing inside it is interactive. */}
-          <TooltipTrigger render={<span className="ml-auto shrink-0" />}>{dateLabel(item, now)}</TooltipTrigger>
-          <TooltipContent>{fullDate(item.sortDate)}</TooltipContent>
+          <TooltipTrigger
+            render={<span className="ml-auto shrink-0" {...(approximate ? { 'aria-description': dateTip } : {})} />}
+          >
+            {dateLabel(item, now)}
+          </TooltipTrigger>
+          <TooltipContent>{dateTip}</TooltipContent>
         </Tooltip>
       </div>
       <div className="mt-2 flex items-start gap-4">

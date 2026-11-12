@@ -40,6 +40,13 @@ export function dateLabel(item: Pick<Item, 'dateKind' | 'sortDate'>, now: number
   return `${item.dateKind === 'posted' ? 'Posted' : 'Saved'} ${rel(item.sortDate, now)}`;
 }
 
+const dayOnly = new Intl.DateTimeFormat('en', { dateStyle: 'long' });
+
+/** Long date without a time, e.g. `March 4, 2026`: the tooltip of an approximate (YouTube) date. */
+export function aboutDate(sortDate: number): string {
+  return dayOnly.format(sortDate);
+}
+
 /** Full local date and time for the date tooltip, e.g. `March 4, 2026 at 2:15 PM`. */
 export function fullDate(sortDate: number): string {
   // Recent ICU versions put a narrow no-break space before AM/PM: normalise it to a plain space.
