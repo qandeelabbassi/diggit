@@ -8,7 +8,7 @@ import {
 } from '@/connectors/types';
 import { classifyCaptured } from './classify';
 import { normalizeCandidate, type Candidate } from './normalize';
-import { DomCard, LinkedInPage, type LinkedInPageType } from './schema';
+import { DomCard, JsonElement, LinkedInPage, type JsonPageType, type LinkedInPageType } from './schema';
 
 /**
  * Where saved posts are read from: 'dom' reads the rendered saved-post cards (no patching of the
@@ -63,7 +63,28 @@ interface Reduced {
   exhausted: boolean;
 }
 
+function reduceJson(page: JsonPageType): Reduced {
+  const entries = page.elements.map((raw): Candidate | null => {
+    const element = JsonElement.safeParse(raw);
+    if (!element.success) return null;
+    const { author } = element.data;
+    return {
+      urn: element.data.urn ?? element.data.entityUrn,
+      kind: element.data.type ?? element.data.kind,
+      author: typeof author === 'string' ? author : author?.name,
+      text: element.data.text,
+    };
+  });
+  const { paging } = page;
+  const reachedTotal =
+    paging?.total !== undefined && (paging.start ?? 0) + (paging.count ?? entries.length) >= paging.total;
+  // A response with no elements is the end of what the page has to give (and, for a user with
+  // nothing saved, a successful empty sync); a missing marker never turns it into a failure.
+  return { entries, exhausted: page.endMarker === true || entries.length === 0 || reachedTotal };
+}
+
 function reduce(page: LinkedInPageType): Reduced {
+  if (page.source === 'json') return reduceJson(page);
   const entries = page.cards.map((raw): Candidate | null => {
     const card = DomCard.safeParse(raw);
     return card.success ? card.data : null;

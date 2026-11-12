@@ -24,9 +24,38 @@ export const DomPage = z.object({
   emptyState: z.boolean().optional(),
 });
 
+/**
+ * One element of the page's own JSON. The URN may sit under `urn` or `entityUrn` and the author
+ * is a name or an object carrying one; nothing else is read.
+ */
+export const JsonElement = z.object({
+  urn: z.string().nullish(),
+  entityUrn: z.string().nullish(),
+  type: z.string().nullish(),
+  kind: z.string().nullish(),
+  author: z.union([z.string(), z.object({ name: z.string().nullish() })]).nullish(),
+  text: z.string().nullish(),
+});
+
+/** The page's own JSON, wrapped by the reader as {source: 'json'}. */
+export const JsonPage = z.object({
+  source: z.literal('json'),
+  elements: z.array(z.unknown()),
+  paging: z
+    .object({
+      start: z.number().optional(),
+      count: z.number().optional(),
+      total: z.number().optional(),
+    })
+    .optional(),
+  endMarker: z.boolean().optional(),
+});
+
 export type DomCardType = z.infer<typeof DomCard>;
 export type DomPageType = z.infer<typeof DomPage>;
+export type JsonElementType = z.infer<typeof JsonElement>;
+export type JsonPageType = z.infer<typeof JsonPage>;
 
 /** What the connector accepts from a capture session's response text. */
-export const LinkedInPage = z.discriminatedUnion('source', [DomPage]);
+export const LinkedInPage = z.discriminatedUnion('source', [DomPage, JsonPage]);
 export type LinkedInPageType = z.infer<typeof LinkedInPage>;
