@@ -1,0 +1,176 @@
+{
+  "initialData": {
+    "header": {
+      "pageHeaderRenderer": {
+        "pageTitle": "Watch later",
+        "ownerText": { "simpleText": "Synthetic Viewer" }
+      }
+    },
+    "contents": {
+      "twoColumnBrowseResultsRenderer": {
+        "tabs": [
+          {
+            "tabRenderer": {
+              "content": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "itemSectionRenderer": {
+                        "contents": [
+                          {
+                            "lockupViewModel": {
+                              "contentId": "SynWL000001",
+                              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                              "contentImage": {
+                                "thumbnailViewModel": {
+                                  "image": {
+                                    "sources": [
+                                      { "url": "https://i.ytimg.com/vi/SynWL000001/default.jpg", "width": 120, "height": 90 },
+                                      { "url": "https://i.ytimg.com/vi/SynWL000001/hqdefault.jpg?sqp=synthetic", "width": 336, "height": 188 }
+                                    ]
+                                  },
+                                  "overlays": [
+                                    {
+                                      "thumbnailBottomOverlayViewModel": {
+                                        "badges": [{ "thumbnailBadgeViewModel": { "text": "12:34", "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" } }]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "metadata": {
+                                "lockupMetadataViewModel": {
+                                  "title": { "content": "How to price agency retainers" },
+                                  "metadata": {
+                                    "contentMetadataViewModel": {
+                                      "metadataRows": [
+                                        {
+                                          "metadataParts": [
+                                            {
+                                              "text": {
+                                                "content": "Synthetic Studio",
+                                                "commandRuns": [
+                                                  { "onTap": { "innertubeCommand": { "browseEndpoint": { "browseId": "UCsyn0000000000000000001" } } } }
+                                                ]
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        { "metadataParts": [{ "text": { "content": "12K views" } }, { "text": { "content": "3 weeks ago" } }] }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "lockupViewModel": {
+                              "contentId": "SynSh000003",
+                              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                              "contentImage": {
+                                "thumbnailViewModel": {
+                                  "image": {
+                                    "sources": [{ "url": "https://i.ytimg.com/vi/SynSh000003/hqdefault.jpg", "width": 336, "height": 188 }]
+                                  },
+                                  "overlays": [
+                                    {
+                                      "thumbnailBottomOverlayViewModel": {
+                                        "badges": [{ "thumbnailBadgeViewModel": { "text": "22:05" } }]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "metadata": {
+                                "lockupMetadataViewModel": {
+                                  "title": { "content": "Sourdough starter basics" },
+                                  "metadata": {
+                                    "contentMetadataViewModel": {
+                                      "metadataRows": [
+                                        { "metadataParts": [{ "text": { "content": "Kitchen Synthetic" } }] },
+                                        { "metadataParts": [{ "text": { "content": "480K views" } }, { "text": { "content": "5 months ago" } }] }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "lockupViewModel": {
+                              "contentId": "SynWL000002",
+                              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                              "contentImage": {
+                                "thumbnailViewModel": {
+                                  "image": {
+                                    "sources": [{ "url": "https://i.ytimg.com/vi/SynWL000002/hqdefault.jpg", "width": 336, "height": 188 }]
+                                  },
+                                  "overlays": [
+                                    {
+                                      "thumbnailBottomOverlayViewModel": {
+                                        "badges": [{ "thumbnailBadgeViewModel": { "text": "1:02:05" } }]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "metadata": {
+                                "lockupMetadataViewModel": {
+                                  "title": { "content": "Rust ownership explained" },
+                                  "metadata": {
+                                    "contentMetadataViewModel": {
+                                      "metadataRows": [
+                                        { "metadataParts": [{ "text": { "content": "Code Synthetic" } }] },
+                                        { "metadataParts": [{ "text": { "content": "9.1K views" } }, { "text": { "content": "1 year ago" } }] }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "lockupViewModel": {
+                              "contentId": "PLsyn000000000000000000000000001",
+                              "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                              "metadata": { "lockupMetadataViewModel": { "title": { "content": "A playlist suggestion, not a video" } } }
+                            }
+                          },
+                          {
+                            "continuationItemRenderer": {
+                              "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+                              "continuationEndpoint": {
+                                "clickTrackingParams": "synthetic",
+                                "continuationCommand": { "token": "WL_TOKEN_LOCKUP", "request": "CONTINUATION_REQUEST_TYPE_BROWSE" }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "ytcfg": {
+    "LOGGED_IN": true,
+    "SESSION_INDEX": 0,
+    "INNERTUBE_CONTEXT_CLIENT_NAME": 1,
+    "INNERTUBE_CONTEXT_CLIENT_VERSION": "2.20260101.00.00",
+    "INNERTUBE_CONTEXT": {
+      "client": {
+        "hl": "en",
+        "gl": "US",
+        "clientName": "WEB",
+        "clientVersion": "2.20260101.00.00",
+        "visitorData": "SYNTHETIC_VISITOR_DATA"
+      }
+    }
+  }
+}
