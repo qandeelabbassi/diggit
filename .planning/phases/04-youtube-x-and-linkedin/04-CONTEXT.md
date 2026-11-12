@@ -1,0 +1,89 @@
+# Phase 4: YouTube, X and LinkedIn - Context
+
+**Gathered:** 2026-11-12
+**Status:** Ready for planning
+
+<domain>
+## Phase Boundary
+
+User's YouTube Watch Later and Liked videos, X bookmarks and (opt-in) LinkedIn saved posts sync through the shared Phase 2 sync engine and are searchable alongside Reddit (keyword + semantic from Phase 3). Connectors are added least to most fragile: YouTube, then X, then LinkedIn. Each is a self-contained connector under `src/connectors/<platform>/`; one platform's failure never affects the others, and repeated failures pause only the failing platform. Adding the three connectors changes no file in `src/connectors/reddit/` and Reddit's tests pass unchanged. Requirements: CONN-02, CONN-04, CONN-05, SYNC-04, SYNC-08.
+
+Out of scope here: loading remote thumbnails (Phase 5 Full View decides `img-src`), settings page (Phase 5), overlay (Phase 6), deep content (transcripts, linked articles).
+
+</domain>
+
+<decisions>
+## Implementation Decisions
+
+### How Each Platform Is Read
+- YouTube: same-origin fetch from a youtube.com tab (content script / `scripting.executeScript`), reading the logged-in page data (`ytInitialData`) plus `youtubei` continuation requests with the site's own client context. Confirm in a research/live spike first, as Reddit did in Phase 2.
+- X: passive capture. A Diggit-opened x.com bookmarks tab; a MAIN-world script observes the site's own GraphQL Bookmarks responses while Diggit paginates (scrolls) slowly. Never forge or replay `x-client-transaction-id`; never hard-code GraphQL `queryId`s.
+- LinkedIn: passive capture in a tab, same pattern as X, only while a sync runs. Declare no `web_accessible_resources` matching linkedin.com; inject no persistent DOM nodes, classes or content scripts beyond what sync needs.
+- If a live spike cannot read a platform: do not stop the phase. Build the connector, UI and tests against recorded fixtures and a local fake server, and record the live transport as an open issue (same rule as Reddit in Phase 2).
+- All transports stay read-only: GET-only / observe-only, path allow-lists per platform, zod-validated payloads mapped to the shared error taxonomy (`auth_required`, `rate_limited`, `schema_changed`, `network`, `platform_blocked`, `unknown`).
+
+### What Gets Indexed
+- YouTube: title, description snippet as shown in the list, channel as author/context, duration, thumbnail URL. One item per video (`youtube:<videoId>`): a video in both Watch Later and Liked is a single item with a `lists` tag recording which list(s) it is in.
+- YouTube thumbnails: store the URL now; do not load remote images until Phase 5 decides `img-src`/privacy (consistent with the Phase 2 decision).
+- X: tweet text (full long-tweet / `note_tweet` text when present), author name + `@handle`, quoted tweet text appended; dedupe on tweet ID (`x:<tweetId>`). Image/link-only tweets are kept with whatever text exists.
+- Placeholders: "[Private video]" / "[Deleted video]" and deleted/unavailable tweets are dropped as unusable and counted as skipped. Date: `posted` unless the platform exposes save time (then `saved`). LinkedIn dedupe on activity URN (`linkedin:<urn>`).
+
+### Failure Isolation and Sync Pace
+- Isolation: every platform runs with its own lease and sync-state row inside its own try/catch; the 30-min alarm iterates connectors independently, so one throw never skips the others. Proven by an e2e test with X logged out while YouTube and Reddit keep syncing and every item stays searchable.
+- Repeated failures: extend the existing per-platform counters. After 3 consecutive failed automatic runs (any kind except rate-limit, which keeps its back-off), that platform pauses auto-sync and shows "Paused after repeated errors" with a Try again action; "Sync now" resumes it.
+- Tab-based sync uses an inactive background tab opened by Diggit, closed when the slice ends; never steals focus.
+- Pace: YouTube and X auto-sync every 30 min like Reddit; X uses slower page pauses (5–10 s jittered). LinkedIn has no background sync: it syncs only on Connect and on "Sync now".
+
+### LinkedIn Consent and Platforms Sheet
+- LinkedIn row in the Platforms sheet shows "Off" with "Turn on…". Clicking opens an AlertDialog with the risk notice; only "I understand, turn on" requests linkedin.com host access (user gesture) and connects.
+- Notice copy, plain language: LinkedIn's terms don't allow automated access; LinkedIn may restrict accounts it believes are automated; Diggit only reads your saved posts, slowly, when you ask; you can turn it off any time.
+- Consent stored once with a timestamp; turning LinkedIn off (disconnect) clears it, so turning it on again re-shows the notice.
+- X and YouTube rows become live with the same Connect / Sync now / Disconnect controls as Reddit; each row shows the account name; YouTube shows which lists synced.
+
+### Claude's Discretion
+- Refactoring the Reddit-specific parts of `src/sync/registry.ts`, `src/sync/runtime.ts`, `src/sync/status.ts`, the Platforms UI and `wxt.config.ts` into a per-platform descriptor (origin, permission, path allow-list, transport kind, cadence) — allowed, since SC5 only forbids changing `src/connectors/reddit/`.
+- Dexie schema additions (e.g. YouTube `lists`, pause state, LinkedIn consent), message names, content-script file layout, fake-server structure for the three platforms.
+
+</decisions>
+
+<code_context>
+## Existing Code Insights
+
+### Reusable Assets
+- `src/connectors/types.ts`: `Connector` (`account`, `getPage`), `Transport` (GET-only), `NormalizedItem` (platform already includes x/youtube/linkedin), `ConnectorError` + `toErrorKind`.
+- `src/connectors/reddit/` (classify, schema, normalize, index): template for each new connector.
+- `src/sync/engine.ts`, `store.ts`, `backoff.ts`: resumable slices, leases, Retry-After/back-off, consecutive-failure counters (`consecutive403`, `consecutiveUnknown`, `UNKNOWN_STOP_AT`).
+- `src/sync/transport-tab.ts`, `transport-fallback.ts`: existing in-tab fetch transport to generalise for YouTube.
+- `src/components/platforms-sheet.tsx`, `platform-row.tsx`, `disconnect-dialog.tsx`, `sync-indicator.tsx`: platform UI; `PLATFORMS` list already has X/YouTube/LinkedIn as `available: false`.
+- `src/db/db.ts`: item already has `media?: { kind: 'video'; thumbnail; duration }`.
+
+### Established Patterns
+- Optional host permission requested in the Connect click handler; build check rejects install-time `host_permissions`.
+- ESLint import boundary: `connectors/*` may not import `db/` or each other.
+- zod at every connector boundary; parse failure → `schema_changed`, never "0 items"; accumulate, never mirror (`stillListed`, `lastSeenAt`).
+- Recorded sanitised fixtures for Vitest contract tests; Playwright e2e against a local fake server with localhost host permission in e2e builds; test hooks only in non-production builds.
+
+### Integration Points
+- `src/sync/runtime.ts` and `src/sync/registry.ts` are Reddit-only today (`if (platform !== 'reddit') throw`); they become per-platform dispatch.
+- `src/entrypoints/background.ts` (alarms, permission `onRemoved` handling), `wxt.config.ts` (optional_host_permissions, CSP), `scripts/assert-build.mjs` (build gates).
+- Search/embedding pipeline from Phase 3 picks up new items automatically via Dexie.
+
+</code_context>
+
+<specifics>
+## Specific Ideas
+
+- Order of work: YouTube, then X, then LinkedIn (least to most fragile); LinkedIn can be split out if the phase runs heavy (STATE.md concern).
+- Prove SC5 mechanically: a check that `git diff` of the phase touches nothing under `src/connectors/reddit/`, and Reddit's test files run unchanged.
+- Live smoke tests at UAT with the user's real accounts (saved lists unchanged before and after).
+
+</specifics>
+
+<deferred>
+## Deferred Ideas
+
+- Loading YouTube thumbnails and the `img-src` / privacy decision (Phase 5 Full View).
+- Hide-NSFW setting, configurable sync cadence (later settings phase).
+- LinkedIn background sync (revisit only if manual-only proves too limiting).
+
+</deferred>
