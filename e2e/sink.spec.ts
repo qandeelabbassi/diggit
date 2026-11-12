@@ -161,7 +161,10 @@ for (const scheme of ['light', 'dark'] as const) {
     for (let i = 0; i < 14; i++) {
       expect(await states.nth(i).locator('[data-slot="button"].bg-primary').count()).toBeLessThanOrEqual(1);
     }
-    await expect(page.getByTestId('platform-x')).toContainText('Coming soon');
+    // X and YouTube are live: a Connect row with nothing connected, not a Coming soon badge.
+    await expect(page.getByTestId('platform-x')).toContainText('Not connected');
+    await expect(page.getByTestId('platform-x').getByRole('button', { name: 'Connect X' })).toBeEnabled();
+    await expect(page.getByTestId('platform-x')).not.toContainText('Coming soon');
     // YouTube is live: a Connect row with nothing connected, not a Coming soon badge.
     await expect(page.getByTestId('platform-youtube')).toContainText('Not connected');
     await expect(page.getByTestId('platform-youtube').getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
