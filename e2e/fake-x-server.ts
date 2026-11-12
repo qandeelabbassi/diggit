@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 
 export const X_COOKIE = 'diggit_fake_x';
 export const TWEETS_PER_PAGE = 20;
-const TOTAL_PAGES = 5;
+const DEFAULT_PAGES = 5;
 
 const WRITE_TRAPS = /^\/i\/api\/graphql\/[^/]+\/(DeleteBookmark|CreateBookmark|DeleteTweet|CreateTweet|FavoriteTweet)$/;
 const READ_BOOKMARKS = /^\/i\/api\/graphql\/[^/]+\/Bookmarks$/;
@@ -23,6 +23,13 @@ export interface LoggedRequest {
   cookiePresent: boolean;
 }
 
+export interface FakeXLayout {
+  /** Pages of TWEETS_PER_PAGE tweets each (default 5, the last without a bottom cursor). */
+  pages: number;
+  /** True: every page carries a bottom cursor and one more, empty, page proves the end of the list. */
+  emptyTail: boolean;
+}
+
 export interface FakeX {
   /** `http://127.0.0.1:<port>` */
   origin: string;
@@ -30,12 +37,18 @@ export interface FakeX {
   requests(): LoggedRequest[];
   /** The page loads but issues no Bookmarks request (a renamed operation): it asks for BookmarkFolders instead. */
   noBookmarksRequest(on: boolean): void;
+  /** Changes how many pages the list has and whether an empty page closes it. */
+  setLayout(layout: Partial<FakeXLayout>): void;
+  /** Adds this many brand-new tweets on top of page 1 (saved after the first import). */
+  addNewOnTop(count: number): void;
+  /** Bookmarks responses answer 429 with an x-rate-limit-reset header 15 minutes ahead. */
+  rateLimit(on: boolean): void;
   /** Throws on any non-GET request, any write trap, or any path off the allowed set. */
   assertReadOnly(): void;
   close(): Promise<void>;
 }
 
-function tweetEntry(index: number) {
+function tweetEntry(index: number, text?: string) {
   const id = `170000000000000${String(index).padStart(4, '0')}`;
   return {
     entryId: `tweet-${id}`,
@@ -49,7 +62,7 @@ function tweetEntry(index: number) {
             __typename: 'Tweet',
             rest_id: id,
             core: { user_results: { result: { core: { screen_name: `author${index % 7}` } } } },
-            legacy: { full_text: `Saved fake tweet number ${index} about topic ${index % 9}`, created_at: 'Wed Nov 11 10:00:00 +0000 2026' },
+            legacy: { full_text: text ?? `Saved fake tweet number ${index} about topic ${index % 9}`, created_at: 'Wed Nov 11 10:00:00 +0000 2026' },
           },
         },
       },
@@ -57,10 +70,16 @@ function tweetEntry(index: number) {
   };
 }
 
-function bookmarksPage(pageIndex: number) {
+function bookmarksPage(pageIndex: number, layout: FakeXLayout, newOnTop: number) {
   const start = pageIndex * TWEETS_PER_PAGE;
-  const entries: unknown[] = Array.from({ length: TWEETS_PER_PAGE }, (_, i) => tweetEntry(start + i));
-  if (pageIndex + 1 < TOTAL_PAGES) {
+  const past = layout.emptyTail && pageIndex >= layout.pages;
+  const entries: unknown[] = past ? [] : Array.from({ length: TWEETS_PER_PAGE }, (_, i) => tweetEntry(start + i));
+  if (pageIndex === 0) {
+    const fresh = Array.from({ length: newOnTop }, (_, k) => tweetEntry(1000 + k, `Brand new fake tweet ${k + 1} about freshly saved topic`));
+    entries.unshift(...fresh);
+  }
+  const more = layout.emptyTail ? pageIndex < layout.pages : pageIndex + 1 < layout.pages;
+  if (more) {
     entries.push({
       entryId: `cursor-bottom-${pageIndex + 1}`,
       content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value: `cursor-${pageIndex + 1}` },
@@ -119,6 +138,9 @@ const PAGE = `<!doctype html>
 export async function startFakeX(): Promise<FakeX> {
   const log: LoggedRequest[] = [];
   let noBookmarks = false;
+  let limited = false;
+  let newOnTop = 0;
+  const layout: FakeXLayout = { pages: DEFAULT_PAGES, emptyTail: false };
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://fake.invalid');
@@ -161,6 +183,10 @@ export async function startFakeX(): Promise<FakeX> {
         json(200, { data: { bookmark_collections_slice: { items: [] } } });
         return;
       }
+      if (limited && READ_BOOKMARKS.test(url.pathname)) {
+        json(429, { errors: [{ code: 88, message: 'Rate limit exceeded' }] }, { 'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900) });
+        return;
+      }
       const cursor = (() => {
         try {
           return (JSON.parse(url.searchParams.get('variables') ?? '{}') as { cursor?: string | null }).cursor ?? null;
@@ -170,7 +196,7 @@ export async function startFakeX(): Promise<FakeX> {
       })();
       const match = cursor === null ? null : /^cursor-(\d+)$/.exec(cursor);
       const pageIndex = match ? Number(match[1]) : 0;
-      json(200, bookmarksPage(pageIndex), { 'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900) });
+      json(200, bookmarksPage(pageIndex, layout, newOnTop), { 'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900) });
       return;
     }
 
@@ -187,6 +213,15 @@ export async function startFakeX(): Promise<FakeX> {
     requests: () => log.map((entry) => ({ ...entry })),
     noBookmarksRequest: (on) => {
       noBookmarks = on;
+    },
+    setLayout: (next) => {
+      Object.assign(layout, next);
+    },
+    addNewOnTop: (count) => {
+      newOnTop = count;
+    },
+    rateLimit: (on) => {
+      limited = on;
     },
     assertReadOnly: () => {
       for (const entry of log) {
