@@ -1,7 +1,7 @@
 ---
 phase: "04"
 slug: "youtube-x-and-linkedin"
-status: draft
+status: approved
 shadcn_initialized: true
 preset: none
 extends: ["../01-searchable-sample-library/01-UI-SPEC.md", "../02-reddit-sync-end-to-end/02-UI-SPEC.md", "../03-half-memory-search/03-UI-SPEC.md"]
@@ -335,7 +335,7 @@ Performance: a sync writing items must not re-render the whole list or reset scr
 
 ## UI Considerations
 
-Applicable state considerations resolved: 23 covered, 4 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this autonomous pass; re-run it at plan time and replace rows if it differs).
+Applicable state considerations resolved: 23 covered, 5 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase, then cross-checked with the automated UI-consideration probe (8 elements, 40 applicable categories, 2026-11-12). The probe raised one combination with no row, the error state of the result rows, which is added below as a backstop. Its one unclassified element, the per-platform status messages, is covered by the error and partial rows.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -366,6 +366,7 @@ Applicable state considerations resolved: 23 covered, 4 backstop, 0 unresolved. 
 | motion | static-content: syncing rows, sheet, dialogs | 🧪 backstop | Playwright `reducedMotion: 'reduce'` asserts `document.getAnimations()` is empty with an X row syncing and with the consent dialog open |
 | long-text | static-content: four rows with full fine print | 🧪 backstop | Kitchen-sink baselines in both themes with every row in its longest state (Not connected X, Off LinkedIn, YouTube partial + lists) |
 | populated | list-collection: four platforms importing at once | 🧪 backstop | E2E against the three fake servers: sheet stays responsive, the list does not jank, importing strings list the running platforms; no explicit evidence means human_needed |
+| error | list-collection: X / YouTube / LinkedIn result rows | 🧪 backstop | A malformed item fails zod at the connector boundary and is never stored, so no broken row renders. A render test feeds each platform's fixture rows, including ones with missing optional fields, and asserts no `undefined` text and a working open link |
 
 ---
 
@@ -402,12 +403,12 @@ Gaps CONTEXT.md and the 12 plans did not answer; each has a default above. None 
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: FLAG (accepted: locked visible labels keep noun-bearing aria-labels, Open Item 13)
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-12 (gsd-ui-checker, revision 1)
