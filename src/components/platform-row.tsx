@@ -8,7 +8,7 @@ import type { SyncStateRow } from '@/db/db';
 import type { PlatformInfo } from '@/sync/registry';
 import { deriveStatus, type StatusAction } from '@/sync/status';
 
-const ERROR_KINDS: string[] = ['auth_required', 'rate_limited', 'schema_changed', 'network', 'platform_blocked', 'unknown'];
+const ERROR_KINDS: string[] = ['auth_required', 'rate_limited', 'schema_changed', 'network', 'platform_blocked', 'unknown', 'paused'];
 
 export interface PlatformRowProps {
   info: PlatformInfo;
