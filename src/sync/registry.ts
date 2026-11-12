@@ -24,6 +24,13 @@ export const REDDIT_PATHS: RegExp[] = [
   /^\/user\/[A-Za-z0-9_-]{3,20}\/saved\.json$/,
 ];
 
+/**
+ * Paths the YouTube transport may request: the list page (a GET) and the one continuation endpoint (the
+ * only POST in the extension, see src/sync/transport-youtube.ts). Defined here so UI code importing the
+ * registry never pulls the transport (and the extension APIs it uses) into a page bundle.
+ */
+export const YOUTUBE_PATHS: RegExp[] = [/^\/playlist$/, /^\/youtubei\/v1\/browse$/];
+
 /** How a platform's requests are sent: the service worker, a page of the platform itself, or captured from a window. */
 export type PlatformTransport = 'sw-fetch' | 'in-page' | 'capture';
 
@@ -85,10 +92,10 @@ export const PLATFORMS: PlatformInfo[] = [
   {
     id: 'youtube',
     label: 'YouTube',
-    available: false,
+    available: true,
     permissionOrigin: 'https://www.youtube.com/*',
     apiOrigin: 'https://www.youtube.com',
-    paths: [],
+    paths: YOUTUBE_PATHS,
     transport: 'in-page',
     autoSync: true,
     budgetMs: 120_000,

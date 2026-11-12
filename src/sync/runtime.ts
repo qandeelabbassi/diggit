@@ -1,5 +1,6 @@
 import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
+import { createYouTubeConnector } from '@/connectors/youtube';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult, type SliceStatus } from './engine';
 import {
@@ -23,6 +24,7 @@ import {
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
+import { createYouTubeTabTransport } from './transport-youtube';
 
 /** Storage key the e2e builds use to point the connector at the local fake Reddit server. */
 export const E2E_ORIGIN_KEY = 'e2e.redditOrigin';
@@ -119,6 +121,12 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
     const transport = createRedditTransport(await resolveTransportKind(), origin);
     return { connector: createRedditConnector({ origin, transport }), origin };
   },
+  // YouTube reads through an inactive Diggit tab on youtube.com; the factory closes it when the slice ends.
+  youtube: async () => {
+    const origin = await resolveOrigin('youtube');
+    const transport = createYouTubeTabTransport({ origin, abortSlice: () => abortRunning('youtube') });
+    return { connector: createYouTubeConnector({ origin, transport }), origin, dispose: () => transport.dispose() };
+  },
 };
 
 async function buildConnector(platform: Platform): Promise<ConnectorHandle> {
@@ -136,12 +144,22 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   const info = PLATFORMS.find((candidate) => candidate.id === platform);
   // A platform whose plan has not flipped `available` yet cannot be connected outside tests.
   if (!info || (!info.available && import.meta.env.MODE !== 'test')) return { ok: false };
-  const { connector, origin } = await buildConnector(platform);
+  const handle = await buildConnector(platform);
+  const { connector, origin } = handle;
+  // The connector may hold a tab (YouTube) while it reads the account; this attempt is over once it answers.
+  const release = () =>
+    Promise.resolve(handle.dispose?.('done')).catch(() => {
+      console.error('Diggit: connector cleanup failed');
+    });
   const granted = await browser.permissions.contains({ origins: [`${origin}/*`] });
-  if (!granted) return { ok: false };
+  if (!granted) {
+    await release();
+    return { ok: false };
+  }
 
   // Already connected: keep the job, lease, account name and items; just make sure it is running.
   if ((await getSyncState(platform))?.connected) {
+    await release();
     await requestRun(platform);
     return { ok: true };
   }
@@ -151,6 +169,7 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
     // A hung request must not leave the Connect button on "Connecting…" forever.
     account = await connector.account(AbortSignal.timeout(CONNECT_TIMEOUT_MS));
   } catch (error) {
+    await release();
     await recordError(platform, toErrorKind(error), {
       ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
       ...(error instanceof ConnectorError && error.retryAfterSec !== undefined
@@ -163,6 +182,7 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
     });
     return { ok: false };
   }
+  await release();
 
   await upsertSyncState(platform, {
     // Failure markers from a failed earlier attempt (back-off, 403 counters) must not carry over.
@@ -438,7 +458,10 @@ async function resumePlatform(info: PlatformInfo): Promise<void> {
     const stale = at - (row.lastSyncedAt ?? 0) >= INCREMENTAL_MIN_AGE_MS;
     const staleImport = row.lastFullImport !== undefined && stale;
     const captureCheck = info.transport === 'capture' && row.lastFullImport === undefined && stale;
-    if (!info.autoSync || !(staleImport || captureCheck)) return;
+    // A partial import (YouTube refused loading more) never recorded a full import; the next automatic run
+    // is a backfill again, which reads the first pages anew and tries each refused continuation once.
+    const partialRetry = row.partialImport !== undefined && row.lastFullImport === undefined && stale;
+    if (!info.autoSync || !(staleImport || captureCheck || partialRetry)) return;
   }
   if (row.backoff && row.backoff.until > at) return;
   // The format changed under this extension version, the platform paused after repeated failures or

@@ -171,9 +171,51 @@ async function tabOf(tabId: number) {
   );
 }
 
-async function closeSessionTab(session: { tabId: number; windowId?: number }): Promise<void> {
+export async function closeSessionTab(session: { tabId: number; windowId?: number }): Promise<void> {
   if (session.windowId !== undefined) await browser.windows.remove(session.windowId).catch(() => undefined);
   await browser.tabs.remove(session.tabId).catch(() => undefined);
+}
+
+/**
+ * Opens (or re-attaches to) an inactive Diggit tab on a platform origin for a transport that makes its
+ * requests from inside the page (YouTube). The tab is recorded in `syncState.session` so the reaper
+ * (`reapCaptureSessions`) and `tabs.onRemoved` cover it like a capture session. A stored session whose
+ * tab is still on the origin is adopted (a service worker restart inside the lease); anything else is
+ * closed and replaced. The row may not exist yet (Connect reads the account before it creates one):
+ * then the tab is simply not recorded, and its owner closes it.
+ */
+export async function openSessionTab(
+  platform: Platform,
+  options: { url: string; origin: string; mode?: CaptureMode },
+): Promise<{ tabId: number; adopted: boolean }> {
+  const stored = (await db.syncState.get(platform))?.session;
+  if (stored) {
+    const tab = await tabOf(stored.tabId);
+    if (tab && (tab.url ?? tab.pendingUrl ?? '').startsWith(options.origin)) return { tabId: stored.tabId, adopted: true };
+    await closeSessionTab(stored);
+    await persistSession(platform, undefined).catch(() => undefined);
+  }
+  const tab = await browser.tabs.create({ url: options.url, active: false });
+  if (tab.id === undefined) throw new ConnectorError('network', 'session-tab-open-failed');
+  const startedAt = Date.now();
+  await persistSession(platform, {
+    tabId: tab.id,
+    epoch: startedAt,
+    startedAt,
+    mode: options.mode ?? 'first-response',
+    captured: 0,
+  }).catch(() => undefined);
+  return { tabId: tab.id, adopted: false };
+}
+
+/**
+ * Closes a tab opened by `openSessionTab`. The stored record is cleared first, so the tab closing is
+ * never taken for a lost session by `tabs.onRemoved`. Idempotent.
+ */
+export async function releaseSessionTab(platform: Platform, tabId: number): Promise<void> {
+  const stored = (await db.syncState.get(platform))?.session;
+  if (stored?.tabId === tabId) await persistSession(platform, undefined).catch(() => undefined);
+  await closeSessionTab({ tabId });
 }
 
 /**
