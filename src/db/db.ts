@@ -25,6 +25,8 @@ export interface Item {
   stillListed?: boolean;
   /** Platform listing order: higher is newer, kept stable across re-syncs. */
   savedOrder?: number;
+  /** Phase 4: the platform lists an item sits in (YouTube Watch Later / Liked), a set union across syncs. */
+  lists?: string[];
 }
 
 export interface MetaRow {
@@ -63,6 +65,26 @@ export interface SyncStateRow {
   firstImportDone: boolean;
   failedVersion?: string;
   skipped: number;
+  /**
+   * Consecutive automatic failed runs of a kind that needs the user (auth_required, schema_changed,
+   * platform_blocked, unknown); at FAILURE_PAUSE_AT only this platform stops syncing automatically.
+   * A committed page clears it. Unindexed, so no Dexie version bump.
+   */
+  consecutiveFailures?: number;
+  /** The capture window or tab of a running X / LinkedIn walk. */
+  session?: {
+    tabId: number;
+    windowId?: number;
+    epoch: number;
+    startedAt: number;
+    mode: 'first-response' | 'visible-window';
+  };
+  /** When the user accepted the in-product consent of a platform that needs one. */
+  consentAt?: number;
+  /** The platform lists seen so far (a set union written by commitPage). */
+  lists?: string[];
+  /** The platform let Diggit read only the top of these lists; written by a partial finish only. */
+  partialImport?: { at: number; lists: string[] };
 }
 
 /**

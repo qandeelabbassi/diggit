@@ -179,7 +179,8 @@ describe('the 3-strike pause', () => {
       await seed('youtube');
       await seed('reddit');
       for (let i = 0; i < FAILURE_PAUSE_AT; i += 1) {
-        await recordError('youtube', kind, { ...errorOpts, now: 1_000 + i });
+        // A new version each time, so a repeated schema_changed under one version (one event) is not the case here.
+        await recordError('youtube', kind, { ...errorOpts, version: `1.0.${i}`, now: 1_000 + i });
       }
       const row = (await getSyncState('youtube'))!;
       expect(row.consecutiveFailures).toBe(FAILURE_PAUSE_AT);

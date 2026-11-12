@@ -47,6 +47,11 @@ export interface SliceDeps {
    * walk after). Without it an idle platform ends 'done' at once. `forceBackfill` re-walks it all.
    */
   startIfIdle?: { forceBackfill?: boolean };
+  /**
+   * Where the platform caps its listing, from its descriptor. A walk that ends before this is a
+   * real end; `null` means the platform never caps (never labelled hitCap). Absent: 10 pages / 900 items.
+   */
+  capHint?: { pages: number; items: number } | null;
   /** Test-only throw points; production passes none. */
   failpoint?: (name: 'afterFetch' | 'afterCommit') => void;
 }

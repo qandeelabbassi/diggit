@@ -8,6 +8,12 @@ const UNKNOWN_STOP_AT = 3;
 /** 403s needed (with at least two user-initiated runs among them) to call it a block. */
 const BLOCK_AFTER_403S = 3;
 const BLOCK_AFTER_USER_RUNS = 2;
+/**
+ * After this many consecutive automatic failed runs of a kind that needs the user (auth_required,
+ * schema_changed, platform_blocked, unknown) only that platform stops auto-syncing (SYNC-04).
+ * `rate_limited` and `network` never count: they heal on their own.
+ */
+export const FAILURE_PAUSE_AT = 3;
 
 export type SyncJob = NonNullable<SyncStateRow['job']>;
 
@@ -262,6 +268,8 @@ export async function commitPage(
       consecutive403: undefined,
       consecutive403UserRuns: undefined,
       consecutiveUnknown: undefined,
+      // A committed page also ends the run of consecutive failures (SYNC-04), atomically with the page.
+      consecutiveFailures: undefined,
       failedVersion: undefined,
     });
     await bumpSeq();
@@ -371,7 +379,11 @@ export async function recordError(
 
     const attempts = (existing?.backoff?.attempts ?? 0) + 1;
     let consecutiveUnknown: number | undefined;
-    if (effective === 'platform_blocked') {
+    if (kind === 'platform_blocked') {
+      // Raised directly by a capture connector for a login checkpoint: no retry time, so nothing
+      // retries it by itself until a person starts a run and a page commits (04-UI-SPEC open item 3).
+      backoff = undefined;
+    } else if (effective === 'platform_blocked') {
       const blockedAttempts = alreadyBlocked ? attempts : 1;
       backoff = { attempts: blockedAttempts, until: opts.now + blockedDelay(blockedAttempts) };
     } else if (effective === 'rate_limited' || effective === 'network') {
@@ -386,6 +398,22 @@ export async function recordError(
       failedVersion = opts.version;
     }
 
+    // Only kinds that need the user count toward the pause; network and rate_limited heal on their
+    // own and leave the count as it was. A user-initiated run starts the count afresh.
+    const counted =
+      effective === 'auth_required' ||
+      effective === 'schema_changed' ||
+      effective === 'platform_blocked' ||
+      effective === 'unknown';
+    // The same format failure repeated under the version that already pinned it is one event, not a
+    // new consecutive failure: the row stays exactly as it was (SYNC-05 idempotence).
+    const repeatedFormatFailure =
+      effective === 'schema_changed' && existing?.failedVersion === opts.version && !opts.userInitiated;
+    const consecutiveFailures =
+      counted && !repeatedFormatFailure
+        ? (opts.userInitiated ? 0 : (existing?.consecutiveFailures ?? 0)) + 1
+        : existing?.consecutiveFailures;
+
     const next: SyncStateRow = {
       connected: false,
       firstImportDone: false,
@@ -397,6 +425,7 @@ export async function recordError(
       consecutive403,
       consecutive403UserRuns: userRuns,
       consecutiveUnknown,
+      consecutiveFailures,
       failedVersion,
     };
     await db.syncState.put(next);
@@ -410,6 +439,9 @@ export async function recordError(
  */
 export function isAutoRetryStopped(row: SyncStateRow, version: string): boolean {
   if (row.failedVersion !== undefined && row.failedVersion === version) return true;
+  if ((row.consecutiveFailures ?? 0) >= FAILURE_PAUSE_AT) return true;
+  // A login checkpoint has no retry time: only a person starting a run (and a committed page) lifts it.
+  if (row.error?.kind === 'platform_blocked' && row.error.retryAt === undefined) return true;
   return row.error?.kind === 'unknown' && (row.consecutiveUnknown ?? 0) >= UNKNOWN_STOP_AT;
 }
 
@@ -422,8 +454,13 @@ export const IDLE_MARKERS = {
   consecutive403: undefined,
   consecutive403UserRuns: undefined,
   consecutiveUnknown: undefined,
+  consecutiveFailures: undefined,
   failedVersion: undefined,
   lastRequestAt: undefined,
+  session: undefined,
+  consentAt: undefined,
+  lists: undefined,
+  partialImport: undefined,
 } satisfies Partial<SyncStateRow>;
 
 /**
