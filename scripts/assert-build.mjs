@@ -62,6 +62,7 @@ pass('app.html, offscreen.html, theme-init.js, icon/128.png, the search worker a
 // extension URL. They are plain files, registered at runtime with scripting.registerContentScripts, so no
 // manifest key names them (checked in section 3).
 if (!names.includes('capture/x-hook.js')) fail('capture/x-hook.js is missing from the production build');
+if (!names.includes('capture/linkedin-hook.js')) fail('capture/linkedin-hook.js is missing from the production build');
 const hookFiles = names.filter((n) => /^capture\/[^/]+-hook\.js$/.test(n));
 for (const name of hookFiles) {
   const text = read(path.join(OUT, name));
@@ -96,7 +97,12 @@ for (const pattern of hostPatterns) {
   if (String(pattern).includes(OLD_X_DOMAIN)) fail(`manifest host pattern "${pattern}" names ${OLD_X_DOMAIN}; x.com is X's only host`);
 }
 const optionalHosts = JSON.stringify(manifest.optional_host_permissions ?? null);
-const EXPECTED_OPTIONAL_HOSTS = ['https://www.reddit.com/*', 'https://www.youtube.com/*', 'https://x.com/*'];
+const EXPECTED_OPTIONAL_HOSTS = [
+  'https://www.reddit.com/*',
+  'https://www.youtube.com/*',
+  'https://x.com/*',
+  'https://www.linkedin.com/*',
+];
 if (optionalHosts !== JSON.stringify(EXPECTED_OPTIONAL_HOSTS)) {
   fail(`optional_host_permissions are ${optionalHosts}, expected ${JSON.stringify(EXPECTED_OPTIONAL_HOSTS)}`);
 }
@@ -107,7 +113,7 @@ const manifestText = JSON.stringify(manifest);
 for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'localhost', '127.0.0.1']) {
   if (manifestText.includes(forbidden)) fail(`manifest contains ${forbidden}`);
 }
-pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com, youtube.com and x.com only as optional hosts (no twitter.com anywhere); no host_permissions, cookies or <all_urls>');
+pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com, youtube.com, x.com and linkedin.com only as optional hosts (no twitter.com anywhere); no host_permissions, cookies or <all_urls>');
 
 // 3b. CSP: wasm compilation allowed, no remote script source (T-03-06). Exact string, so a loosened policy fails.
 const csp = JSON.stringify(manifest.content_security_policy ?? null);

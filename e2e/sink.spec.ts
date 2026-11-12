@@ -169,7 +169,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('platform-youtube')).toContainText('Not connected');
     await expect(page.getByTestId('platform-youtube').getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
     await expect(page.getByTestId('platform-youtube')).not.toContainText('Coming soon');
-    await expect(page.getByTestId('platform-linkedin')).toContainText('Coming soon');
+    // LinkedIn is live as an opt-in row: Off with a Turn on… button, not a Coming soon badge.
+    await expect(page.getByTestId('platform-linkedin')).toContainText('Off');
+    await expect(page.getByTestId('platform-linkedin').getByRole('button', { name: 'Turn on LinkedIn' })).toBeEnabled();
+    await expect(page.getByTestId('platform-linkedin')).not.toContainText('Coming soon');
 
     // Reddit result rows: 128px, badge and date always visible, long meta truncates, no `undefined`.
     const rows = page.getByRole('listbox', { name: 'Reddit rows' }).getByTestId('item-row');
