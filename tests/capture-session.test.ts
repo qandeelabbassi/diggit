@@ -341,5 +341,214 @@ describe('tab removal and re-attach', () => {
   });
 });
 
-// Keep a reference so the store spy below is not tree-shaken by a future import cleanup.
-void store;
+describe('dispose', () => {
+  it('keeps the session for a more end and the next slice adopts the same tab and epoch', async () => {
+    const { session, opened, tab } = await openSession({}, [entry(1)]);
+    await session.dispose('more');
+    expect(tabs.has(tab.id)).toBe(true);
+    expect((await getSyncState('x'))?.session?.tabId).toBe(tab.id);
+    expect(registered.has('diggit-capture-x')).toBe(true);
+
+    const next = capture.createCaptureSession(spec());
+    expect((await next.open(signal())).epoch).toBe(opened.epoch);
+    expect(tabs.size).toBe(1);
+  });
+
+  it.each(['done', 'error', 'aborted'] as const)('closes the tab, unregisters the script and clears the session on %s', async (status) => {
+    const { session, tab } = await openSession();
+    await session.dispose(status);
+    expect(tabs.has(tab.id)).toBe(false);
+    expect(registered.has('diggit-capture-x')).toBe(false);
+    expect((await getSyncState('x'))?.session).toBeUndefined();
+    // A done or error end leaves the walk's own bookkeeping to the engine.
+    expect((await getSyncState('x'))?.job?.id).toBe('j1');
+  });
+
+  it("dispose's own close is not a lost session", async () => {
+    const { session, tab } = await openSession();
+    await session.dispose('done');
+    await capture.handleCaptureTabRemoved(tab.id);
+    const row = await getSyncState('x');
+    expect(row?.job?.id).toBe('j1');
+    expect(row?.lastSyncedAt).toBeUndefined();
+  });
+
+  it('a handle that never opened a session closes nothing', async () => {
+    const owner = await openSession();
+    const other = capture.createCaptureSession(spec());
+    await other.dispose('leased');
+    expect(tabs.has(owner.tab.id)).toBe(true);
+  });
+});
+
+describe('lost session', () => {
+  it('closed window ends the walk without an error', async () => {
+    const recordError = vi.spyOn(store, 'recordError');
+    const endWalk = vi.spyOn(store, 'endCaptureWalk');
+    const abortSlice = vi.fn();
+    const { session, tab } = await openSession({ mode: 'visible-window', abortSlice }, [entry(1)]);
+
+    tabs.delete(tab.id);
+    await capture.handleCaptureTabRemoved(tab.id);
+    expect(abortSlice).toHaveBeenCalledTimes(1);
+    // The slice is still running: the walk ends when its cleanup runs, not before.
+    expect(endWalk).not.toHaveBeenCalled();
+
+    await session.dispose('aborted');
+    expect(endWalk).toHaveBeenCalledTimes(1);
+    expect(recordError).not.toHaveBeenCalled();
+    const row = await getSyncState('x');
+    expect(row?.job).toBeUndefined();
+    expect(row?.session).toBeUndefined();
+    expect(row?.error).toBeUndefined();
+    expect(row?.consecutiveFailures).toBeUndefined();
+    expect(row?.lastSyncedAt).toBeGreaterThan(0);
+    expect(registered.has('diggit-capture-x')).toBe(false);
+  });
+
+  it('with no slice running a removed session tab ends the walk at once', async () => {
+    const { session, tab } = await openSession({}, [entry(1)]);
+    await session.dispose('more');
+    tabs.delete(tab.id);
+    await capture.handleCaptureTabRemoved(tab.id);
+    const row = await getSyncState('x');
+    expect(row?.job).toBeUndefined();
+    expect(row?.session).toBeUndefined();
+    expect(row?.error).toBeUndefined();
+    expect(row?.lastSyncedAt).toBeGreaterThan(0);
+  });
+
+  it('a stored session closed while no worker ran ends its walk too', async () => {
+    const { tab } = await openSession();
+    vi.resetModules();
+    const fresh = await import('@/sync/capture-session');
+    tabs.delete(tab.id);
+    await fresh.handleCaptureTabRemoved(tab.id);
+    const row = await getSyncState('x');
+    expect(row?.job).toBeUndefined();
+    expect(row?.session).toBeUndefined();
+    expect(row?.lastSyncedAt).toBeGreaterThan(0);
+  });
+
+  it('ignores a tab that is not a capture tab', async () => {
+    await openSession();
+    await capture.handleCaptureTabRemoved(9999);
+    expect((await getSyncState('x'))?.job?.id).toBe('j1');
+    expect((await getSyncState('x'))?.session).toBeDefined();
+  });
+
+  it('ends only the platform whose tab was closed', async () => {
+    await upsertSyncState('linkedin', {
+      connected: true,
+      job: { id: 'j2', mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: 1 },
+    });
+    const x = await openSession();
+    const linkedin = capture.createCaptureSession(
+      spec({ platform: 'linkedin', scriptId: 'diggit-capture-linkedin', matches: [`${ORIGIN}/saved*`] }),
+    );
+    await linkedin.open(signal());
+    tabs.delete(x.tab.id);
+    await capture.handleCaptureTabRemoved(x.tab.id);
+    await x.session.dispose('aborted');
+    expect((await getSyncState('x'))?.job).toBeUndefined();
+    expect((await getSyncState('linkedin'))?.job?.id).toBe('j2');
+    expect((await getSyncState('linkedin'))?.session).toBeDefined();
+  });
+});
+
+describe('closeCaptureSession', () => {
+  it('closeCaptureSession is idempotent', async () => {
+    const { tab } = await openSession({ mode: 'visible-window' });
+    await capture.closeCaptureSession('x');
+    expect(tabs.has(tab.id)).toBe(false);
+    expect(registered.has('diggit-capture-x')).toBe(false);
+    expect((await getSyncState('x'))?.session).toBeUndefined();
+    await expect(capture.closeCaptureSession('x')).resolves.toBeUndefined();
+    await expect(capture.closeCaptureSession('linkedin')).resolves.toBeUndefined();
+    // Closing a session is not a lost session: the job is left for the disconnect to clear.
+    expect((await getSyncState('x'))?.job?.id).toBe('j1');
+    expect((await getSyncState('x'))?.lastSyncedAt).toBeUndefined();
+  });
+
+  it('closes a session kept between slices', async () => {
+    const { session, tab } = await openSession();
+    await session.dispose('more');
+    await capture.closeCaptureSession('x');
+    expect(tabs.has(tab.id)).toBe(false);
+    expect((await getSyncState('x'))?.session).toBeUndefined();
+  });
+
+  it('closes a session left by a dead service worker from its stored row', async () => {
+    const { tab } = await openSession({ mode: 'visible-window' });
+    vi.resetModules();
+    const fresh = await import('@/sync/capture-session');
+    await fresh.closeCaptureSession('x');
+    expect(tabs.has(tab.id)).toBe(false);
+    expect((await getSyncState('x'))?.session).toBeUndefined();
+  });
+});
+
+describe('reapCaptureSessions', () => {
+  it('unregisters every diggit- script and leaves other scripts alone', async () => {
+    registered.set('diggit-capture-x', { id: 'diggit-capture-x' });
+    registered.set('diggit-capture-linkedin', { id: 'diggit-capture-linkedin' });
+    registered.set('someone-elses', { id: 'someone-elses' });
+    await capture.reapCaptureSessions();
+    expect([...registered.keys()]).toEqual(['someone-elses']);
+  });
+
+  it('closes the tab of a stored session whose platform holds no live lease', async () => {
+    const { tab } = await openSession({ mode: 'visible-window' });
+    vi.resetModules();
+    const fresh = await import('@/sync/capture-session');
+    await fresh.reapCaptureSessions();
+    expect(tabs.has(tab.id)).toBe(false);
+    const row = await getSyncState('x');
+    expect(row?.session).toBeUndefined();
+    // Reaping leaves the walk's job alone: the next run restarts it in a new epoch.
+    expect(row?.job?.id).toBe('j1');
+  });
+
+  it('keeps the tab of a session whose lease is still live so a quick restart re-attaches', async () => {
+    const { tab } = await openSession();
+    await upsertSyncState('x', { lease: { holder: 'h', swId: 'dead-sw', expiresAt: Date.now() + 30_000 } });
+    vi.resetModules();
+    const fresh = await import('@/sync/capture-session');
+    await fresh.reapCaptureSessions();
+    expect(tabs.has(tab.id)).toBe(true);
+    expect((await getSyncState('x'))?.session?.tabId).toBe(tab.id);
+    const again = fresh.createCaptureSession(spec());
+    expect(await again.open(signal())).toMatchObject({ epoch: (await getSyncState('x'))?.session?.epoch });
+    expect(registered.has('diggit-capture-x')).toBe(true);
+  });
+
+  it('a stored session whose tab no longer exists ends its walk quietly', async () => {
+    const { tab } = await openSession();
+    tabs.delete(tab.id);
+    vi.resetModules();
+    const fresh = await import('@/sync/capture-session');
+    await fresh.reapCaptureSessions();
+    const row = await getSyncState('x');
+    expect(row?.job).toBeUndefined();
+    expect(row?.session).toBeUndefined();
+    expect(row?.error).toBeUndefined();
+    expect(row?.lastSyncedAt).toBeGreaterThan(0);
+  });
+
+  it('a lock left by a dead service worker is cleared', async () => {
+    expect(capture.acquireCaptureLock('x')).toBe(true);
+    expect(capture.acquireCaptureLock('linkedin')).toBe(false);
+    await capture.reapCaptureSessions();
+    expect(capture.acquireCaptureLock('linkedin')).toBe(true);
+    capture.releaseCaptureLock('linkedin');
+  });
+
+  it('never throws when the browser APIs refuse', async () => {
+    (browser as unknown as { scripting: { getRegisteredContentScripts: () => Promise<never> } }).scripting.getRegisteredContentScripts = async () => {
+      throw new Error('refused');
+    };
+    await openSession();
+    vi.spyOn(browser.tabs, 'remove').mockRejectedValue(new Error('already closed'));
+    await expect(capture.reapCaptureSessions()).resolves.toBeUndefined();
+  });
+});

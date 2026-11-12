@@ -227,6 +227,72 @@ export async function handleCaptureTabRemoved(tabId: number): Promise<void> {
   }
 }
 
+/**
+ * Closes a platform's capture session whatever state it is in (04-UI-SPEC open item 14: disconnecting
+ * closes the window even between slices). Unregisters the platform's `diggit-` script, closes its tab or
+ * window and clears `syncState.session`. Idempotent and silent when nothing is open. The row's session
+ * is read before it is cleared, so call this before the disconnect transaction wipes the row.
+ */
+export async function closeCaptureSession(platform: Platform): Promise<void> {
+  const l = live.get(platform);
+  const stored = (await db.syncState.get(platform))?.session;
+  if (l) {
+    live.delete(platform);
+    l.disposed = true;
+    l.wake.abort();
+  }
+  const ids = new Set([`diggit-capture-${platform}`]);
+  if (l) ids.add(l.spec.scriptId);
+  await browser.scripting.unregisterContentScripts({ ids: [...ids] }).catch(() => undefined);
+  // The row is cleared first, so the tab closing below is never taken for a lost session.
+  if (stored) await persistSession(platform, undefined).catch(() => undefined);
+  if (l) await closeSessionTab(l);
+  if (stored && stored.tabId !== l?.tabId) await closeSessionTab(stored);
+}
+
+/**
+ * Runs on every service worker start, before sync resumes (T-04-09). A killed service worker leaves
+ * its registered hooks, possibly a Diggit tab or window, and no memory of either:
+ * - every `diggit-` content script is unregistered (a session that is still alive re-registers it);
+ * - a stored session whose tab no longer exists ended its walk (the user closed it while no worker
+ *   ran): the walk ends quietly, as in handleCaptureTabRemoved;
+ * - a stored session whose platform holds no live lease has its tab or window closed and the field
+ *   cleared (a lease from the dead worker that has not expired yet still counts, so a quick restart
+ *   re-attaches to its tab);
+ * - the in-memory capture lock is cleared.
+ * Every step is best-effort and isolated: the reaper never throws.
+ */
+export async function reapCaptureSessions(): Promise<void> {
+  lockHolder = null;
+  try {
+    const scripts = await browser.scripting.getRegisteredContentScripts();
+    const ids = scripts.map((script) => script.id).filter((id) => id.startsWith('diggit-'));
+    if (ids.length > 0) await browser.scripting.unregisterContentScripts({ ids });
+  } catch {
+    // Nothing registered, or the API refused: nothing to clean.
+  }
+  const rows: SyncStateRow[] = await db.syncState
+    .filter((row) => row.session !== undefined)
+    .toArray()
+    .catch(() => []);
+  for (const row of rows) {
+    try {
+      const session = row.session;
+      if (!session || live.has(row.platform)) continue;
+      if (!(await tabOf(session.tabId))) {
+        await persistSession(row.platform, undefined);
+        await endCaptureWalk(row.platform, Date.now());
+        continue;
+      }
+      if (row.lease !== undefined && row.lease.expiresAt > Date.now()) continue;
+      await persistSession(row.platform, undefined);
+      await closeSessionTab(session);
+    } catch {
+      // One platform's cleanup never stops another's.
+    }
+  }
+}
+
 // --- the session ----------------------------------------------------------------------------------
 
 export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {

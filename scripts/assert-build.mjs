@@ -57,6 +57,24 @@ const embedWorkers = names.filter((n) => /^assets\/embed\.worker-.*\.js$/.test(n
 if (embedWorkers.length !== 1) fail(`expected exactly one assets/embed.worker-*.js, found ${embedWorkers.length}`);
 pass('app.html, offscreen.html, theme-init.js, icon/128.png, the search worker and the embed worker are present');
 
+// 2b. Capture hooks (T-04-10): the page hooks that sync registers on a platform's site only OBSERVE. They must
+// ship, and none may start a request of its own (no `.send(`, no `new XMLHttpRequest`) or point at an
+// extension URL. They are plain files, registered at runtime with scripting.registerContentScripts, so no
+// manifest key names them (checked in section 3).
+if (!names.includes('capture/x-hook.js')) fail('capture/x-hook.js is missing from the production build');
+const hookFiles = names.filter((n) => /^capture\/[^/]+-hook\.js$/.test(n));
+for (const name of hookFiles) {
+  const text = read(path.join(OUT, name));
+  for (const { label, pattern } of [
+    { label: '.send(', pattern: /\.send\s*\(/ },
+    { label: 'new XMLHttpRequest', pattern: /new\s+(?:window\.)?XMLHttpRequest/ },
+    { label: 'chrome-extension://', pattern: /chrome-extension:\/\// },
+  ]) {
+    if (pattern.test(text)) fail(`${name} contains ${label}`);
+  }
+}
+pass(`capture hooks present (${hookFiles.join(', ')}) and none starts a request of its own`);
+
 // 3. Manifest: least privilege (T-02-05). Reddit is requested only as an optional host permission;
 // nothing reaches a page, and no broad grant or cookies permission exists. `scripting` is allowed
 // for the tab-fetch fallback (it only works on a tab the user already has open and the optional
@@ -130,7 +148,7 @@ pass(`total output ${totalMb} MB (budget ${MAX_PACKAGE_BYTES / 1e6} MB)`);
 const jsFiles = files.filter((f) => f.endsWith('.js'));
 const background = read(path.join(OUT, 'background.js'));
 if (background.includes('diggitTestHooks')) fail('background.js contains diggitTestHooks');
-const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice', 'diggitEvalHooks', 'holdSemantic', 'seedVectors', 'debug.canary'];
+const HOOK_STRINGS = ['diggitTestHooks', 'diggitPageHooks', 'denyPermission', '?e2e=', 'hold-first-read', 'Injected search failure', 'Injected seed failure', 'embed.debug', 'debug.loseDevice', 'diggitEvalHooks', 'holdSemantic', 'seedVectors', 'debug.canary', 'captureOpen', 'captureState'];
 for (const file of jsFiles) {
   const text = read(file);
   for (const needle of HOOK_STRINGS) {

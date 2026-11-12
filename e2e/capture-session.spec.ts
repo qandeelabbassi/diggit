@@ -140,4 +140,42 @@ test.describe('capture session (S4)', () => {
     expect(state.lastSyncedAt).not.toBeNull();
     expect(state.scriptIds).not.toContain('diggit-capture-x');
   });
+
+  const capturePages = (context: BrowserContext) => context.pages().filter((page) => page.url().includes('/i/bookmarks'));
+
+  test('the reaper removes what a killed service worker leaves: the hook, the tab and the stored session', async ({ context, sw, fakeX }) => {
+    await setCookie(context, fakeX);
+    await context.newPage();
+    await call(sw, 'captureOrphan', fakeX.origin);
+    await expect.poll(() => capturePages(context).length).toBe(1);
+    expect((await call<{ scriptIds: string[] }>(sw, 'captureState')).scriptIds).toContain('diggit-capture-x');
+
+    await call(sw, 'captureReap');
+
+    await expect.poll(() => capturePages(context).length).toBe(0);
+    const state = await call<{ session: unknown; scriptIds: string[]; error: unknown }>(sw, 'captureState');
+    expect(state.session).toBeNull();
+    expect(state.scriptIds).not.toContain('diggit-capture-x');
+    expect(state.error).toBeNull();
+  });
+
+  test('closing a session (a disconnect) closes its window and unregisters its hook, even between slices', async ({ context, sw, fakeX }) => {
+    await setCookie(context, fakeX);
+    await context.newPage();
+    await call(sw, 'captureOpen', { origin: fakeX.origin, mode: 'visible-window', seedJob: true });
+    await call<Drained>(sw, 'captureNext', 0);
+    // A 'more' end keeps the window for the next slice...
+    await call(sw, 'captureDispose', 'more');
+    expect(capturePages(context)).toHaveLength(1);
+
+    // ...and a disconnect between slices still closes it.
+    await call(sw, 'captureClose');
+    await expect.poll(() => capturePages(context).length).toBe(0);
+    const state = await call<{ session: unknown; scriptIds: string[]; lastSyncedAt: number | null }>(sw, 'captureState');
+    expect(state.session).toBeNull();
+    expect(state.scriptIds).not.toContain('diggit-capture-x');
+    // Closing is not a lost session: nothing is recorded.
+    expect(state.lastSyncedAt).toBeNull();
+    await call(sw, 'captureClose');
+  });
 });

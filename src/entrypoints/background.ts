@@ -1,7 +1,13 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
-import { createCaptureSession, handleCaptureTabRemoved, type CaptureSessionHandle } from '@/sync/capture-session';
+import {
+  closeCaptureSession,
+  createCaptureSession,
+  handleCaptureTabRemoved,
+  reapCaptureSessions,
+  type CaptureSessionHandle,
+} from '@/sync/capture-session';
 import { getSyncState, upsertSyncState } from '@/sync/store';
 import {
   E2E_FAILPOINT_KEY,
@@ -26,7 +32,11 @@ const E2E_EMBED_OFF_KEY = 'e2e.embeddingOff';
 export default defineBackground(() => {
   // Wake-ups that continue an interrupted import. Registered first and synchronously, before any
   // await, so a restarted service worker still hears the event that woke it.
-  const wake = () => void ensureAlarms().then(resumeIfNeeded).catch(() => undefined);
+  // The reaper (orphaned capture hooks, tabs and windows of a killed worker) runs once per service worker
+  // start, before sync resumes.
+  let reaped: Promise<void> | null = null;
+  const reapOnce = () => (reaped ??= reapCaptureSessions().catch(() => undefined));
+  const wake = () => void ensureAlarms().then(reapOnce).then(resumeIfNeeded).catch(() => undefined);
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SYNC_ALARM || alarm.name === RESUME_ALARM) wake();
   });
@@ -205,6 +215,31 @@ export default defineBackground(() => {
         scriptIds: scripts.map((script) => script.id),
       };
     };
+    // What a killed service worker leaves behind: a registered hook, an open tab and a stored session, with no
+    // in-memory session (Playwright cannot kill the worker, so the leftovers are made directly).
+    const captureOrphan = async (origin: string) => {
+      const host = new URL(origin);
+      const tab = await browser.tabs.create({ url: `${origin}/i/bookmarks`, active: false });
+      await upsertSyncState('x', {
+        connected: true,
+        job: { id: 'orphan', mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
+        session: { tabId: tab.id!, epoch: 1, startedAt: Date.now(), mode: 'first-response' },
+      });
+      await browser.scripting.unregisterContentScripts({ ids: ['diggit-capture-x'] }).catch(() => undefined);
+      await browser.scripting.registerContentScripts([
+        {
+          id: 'diggit-capture-x',
+          js: ['capture/x-hook.js'],
+          matches: [`${host.protocol}//${host.hostname}/i/bookmarks*`],
+          world: 'MAIN',
+          runAt: 'document_start',
+          persistAcrossSessions: false,
+        },
+      ]);
+      return tab.id;
+    };
+    const captureReap = () => reapCaptureSessions();
+    const captureClose = () => closeCaptureSession('x');
     const captureTab = async () => {
       const session = (await getSyncState('x'))?.session;
       if (!session) return null;
@@ -240,6 +275,9 @@ export default defineBackground(() => {
       captureTab,
       captureDispose,
       captureState,
+      captureOrphan,
+      captureReap,
+      captureClose,
       demoCount: () => db.items.where('isDemo').equals(1).count(),
     };
   }
