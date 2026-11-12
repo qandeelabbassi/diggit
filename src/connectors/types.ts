@@ -79,6 +79,8 @@ export interface CapturedResponse {
   url: string;
   status: number;
   text: string;
+  /** The page's `x-rate-limit-reset` header (epoch seconds) when it was readable. */
+  rateReset?: number;
 }
 
 /** 'first-response' reads only what the page loads on its own; 'visible-window' scrolls a small window. */

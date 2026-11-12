@@ -78,6 +78,8 @@ export interface SyncStateRow {
     epoch: number;
     startedAt: number;
     mode: 'first-response' | 'visible-window';
+    /** Matching responses the page has made this session; survives a service-worker restart. */
+    captured?: number;
   };
   /** When the user accepted the in-product consent of a platform that needs one. */
   consentAt?: number;

@@ -1,0 +1,590 @@
+import { ConnectorError, type CaptureMode, type CaptureSession, type CapturedResponse } from '@/connectors/types';
+import { db, type Platform, type SyncStateRow } from '@/db/db';
+import type { SliceStatus } from './engine';
+import { endCaptureWalk } from './store';
+
+/**
+ * The shared capture mechanism of the X and LinkedIn connectors. A capture session registers a page
+ * hook only for the sync, opens a Diggit tab or window on the platform, and reads the responses the
+ * page makes for itself. Diggit never issues a request: the hook (public/capture) only observes, and
+ * this module makes no network call and no request of its own.
+ *
+ * Two tiers (04-CONTEXT "Tiered capture"): 'first-response' reads only what the page loads by itself in
+ * an inactive tab and never scrolls; 'visible-window' opens an unfocused Diggit window and advances the
+ * list one polite scroll step at a time. A session never reports an end of list: only a connector can,
+ * from page content. A stall is a stall.
+ *
+ * This file holds no platform wording; the note shown while a window is open lives in PLATFORM_COPY
+ * (status.ts), keyed off the `visible-window` mode stored on the sync row.
+ */
+
+type StoredSession = NonNullable<SyncStateRow['session']>;
+
+export interface CaptureSpec {
+  platform: Platform;
+  /** The platform origin the page lives on. */
+  origin: string;
+  /** The page opened for the session. */
+  listUrl: string;
+  /** Packaged hook file, relative to the extension root (for example `capture/x-hook.js`). */
+  hookFile: string;
+  /** Registered content script id; always starts with `diggit-` so the reaper can find it. */
+  scriptId: string;
+  /** Match patterns the hook is injected on (a match pattern has no port). */
+  matches: string[];
+  mode: CaptureMode;
+  /** A tab URL matching one of these means the user is logged out (`auth_required`). */
+  loginPatterns: RegExp[];
+  /** A tab URL matching one of these is a checkpoint or challenge (`platform_blocked`). */
+  blockedPatterns?: RegExp[];
+  /** How long to wait for a matching response before reporting a stall. */
+  stallMs: number;
+  /** Polling interval while waiting (default 500 ms). */
+  pollMs?: number;
+  /** Self-contained function run once in the page (ISOLATED world) to read the account name or handle. */
+  accountExtractor?: () => string | null;
+  /**
+   * Aborts the running slice when the session tab or window is lost. The runtime wires this to its
+   * slice controller, which is what makes the engine end the slice quietly instead of recording an error.
+   */
+  abortSlice?: () => void;
+}
+
+/** What the connector holds: the contract, plus the cleanup the runtime calls when the slice ends. */
+export interface CaptureSessionHandle extends CaptureSession {
+  /** Cleanup when the slice ends (the runtime's `dispose`). Keeps the session for a 'more' end. */
+  dispose(status: SliceStatus): Promise<void>;
+}
+
+const DEFAULT_POLL_MS = 500;
+const LOAD_TIMEOUT_MS = 30_000;
+const LOAD_POLL_MS = 100;
+const ACCOUNT_WAIT_CAP_MS = 4_000;
+/** The buffer key the hook files use. */
+const BUFFER_KEY = 'diggit.capture';
+const WINDOW_SIZE = { width: 480, height: 720 };
+
+/** Runs in the page (MAIN world): self-contained, returns plain JSON. */
+function drainInPage(key: string, afterSeq: number): { total: number; entries: unknown[] } | null {
+  const buffer = (window as unknown as Record<symbol, unknown>)[Symbol.for(key)];
+  if (!Array.isArray(buffer)) return null;
+  return {
+    total: buffer.length,
+    entries: buffer.filter(
+      (entry) => typeof entry === 'object' && entry !== null && (entry as { seq?: number }).seq! > afterSeq,
+    ),
+  };
+}
+
+/** Runs in the page (ISOLATED world): one polite scroll step, a single viewport. */
+function scrollStepInPage(): boolean {
+  window.scrollBy(0, window.innerHeight);
+  return true;
+}
+
+/**
+ * The page's buffer is hostile-writable (T-04-08): every entry is rebuilt field by field and anything
+ * that is not exactly the expected shape is dropped.
+ */
+function sanitize(raw: unknown): CapturedResponse | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const e = raw as Record<string, unknown>;
+  if (typeof e.seq !== 'number' || !Number.isInteger(e.seq) || e.seq < 1) return null;
+  if (typeof e.url !== 'string' || typeof e.text !== 'string' || typeof e.status !== 'number') return null;
+  const out: CapturedResponse = { seq: e.seq, url: e.url, status: e.status, text: e.text };
+  if (typeof e.rateReset === 'number' && Number.isFinite(e.rateReset)) out.rateReset = e.rateReset;
+  return out;
+}
+
+async function persistSession(platform: Platform, session: StoredSession | undefined): Promise<void> {
+  await db.transaction('rw', db.syncState, async () => {
+    const row = await db.syncState.get(platform);
+    if (!row) return;
+    await db.syncState.put({ ...row, session });
+  });
+}
+
+const abortError = () => new DOMException('The capture session ended', 'AbortError');
+
+/** Resolves after `ms`, or sooner when any of the signals aborts (the caller re-checks its state). */
+function wait(ms: number, ...signals: AbortSignal[]): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      for (const s of signals) s.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    for (const s of signals) {
+      if (s.aborted) return done();
+      s.addEventListener('abort', done, { once: true });
+    }
+  });
+}
+
+/** One open session of this service worker instance. */
+interface Live {
+  spec: CaptureSpec;
+  tabId: number;
+  windowId?: number;
+  epoch: number;
+  startedAt: number;
+  loadedAt: number;
+  captured: number;
+  account: string | null | undefined;
+  /** A slice owns the session between its open() and its dispose(). */
+  inSlice: boolean;
+  lost: boolean;
+  disposed: boolean;
+  /** Aborted when the session is lost or retired, so a waiting next() wakes at once. */
+  wake: AbortController;
+}
+
+const live = new Map<Platform, Live>();
+
+// --- capture lock ---------------------------------------------------------------------------------
+
+/** One capture platform runs at a time (X and LinkedIn share the page-capture machinery). */
+let lockHolder: Platform | null = null;
+
+/**
+ * Takes the capture lock. Returns false when another platform holds it; never throws and never waits.
+ * Contention is not an error: automatic callers skip until the next alarm, user-started callers wait.
+ */
+export function acquireCaptureLock(platform: Platform): boolean {
+  if (lockHolder !== null && lockHolder !== platform) return false;
+  lockHolder = platform;
+  return true;
+}
+
+/** Frees the lock when `platform` holds it. */
+export function releaseCaptureLock(platform: Platform): void {
+  if (lockHolder === platform) lockHolder = null;
+}
+
+// --- session plumbing -----------------------------------------------------------------------------
+
+async function tabOf(tabId: number) {
+  return browser.tabs.get(tabId).then(
+    (tab) => tab,
+    () => undefined,
+  );
+}
+
+async function closeSessionTab(session: { tabId: number; windowId?: number }): Promise<void> {
+  if (session.windowId !== undefined) await browser.windows.remove(session.windowId).catch(() => undefined);
+  await browser.tabs.remove(session.tabId).catch(() => undefined);
+}
+
+/**
+ * Ends one session record: it leaves the map and the row first (so its own tab closing is never taken
+ * for a lost session), then its script is unregistered and its tab or window closed. A lost session
+ * also ends the walk quietly: no error, no strike, and the next Sync now starts again from the top.
+ */
+async function retire(l: Live, options: { endWalk: boolean }): Promise<void> {
+  if (live.get(l.spec.platform) === l) live.delete(l.spec.platform);
+  l.disposed = true;
+  l.wake.abort();
+  await persistSession(l.spec.platform, undefined).catch(() => undefined);
+  await browser.scripting.unregisterContentScripts({ ids: [l.spec.scriptId] }).catch(() => undefined);
+  await closeSessionTab(l);
+  if (options.endWalk) await endCaptureWalk(l.spec.platform, Date.now()).catch(() => undefined);
+}
+
+/**
+ * The session tab went away by anything other than dispose (the user closed the window, the browser
+ * did). A running slice is aborted and its dispose ends the walk; with no slice running the walk ends
+ * at once.
+ */
+async function markLost(l: Live): Promise<void> {
+  if (l.lost || l.disposed) return;
+  l.lost = true;
+  l.wake.abort();
+  await persistSession(l.spec.platform, undefined).catch(() => undefined);
+  if (l.inSlice) {
+    l.spec.abortSlice?.();
+    return;
+  }
+  await retire(l, { endWalk: true });
+}
+
+/**
+ * `tabs.onRemoved` handler (registered synchronously at the top of the service worker). Ends only the
+ * platform whose session tab this was; every other tab is ignored.
+ */
+export async function handleCaptureTabRemoved(tabId: number): Promise<void> {
+  for (const l of live.values()) {
+    if (l.tabId === tabId) {
+      await markLost(l);
+      return;
+    }
+  }
+  // No session in this service worker instance: a stored session whose tab was closed while nothing ran.
+  const rows = await db.syncState.filter((row) => row.session?.tabId === tabId).toArray();
+  for (const row of rows) {
+    await persistSession(row.platform, undefined).catch(() => undefined);
+    await endCaptureWalk(row.platform, Date.now()).catch(() => undefined);
+  }
+}
+
+/**
+ * Closes a platform's capture session whatever state it is in (04-UI-SPEC open item 14: disconnecting
+ * closes the window even between slices). Unregisters the platform's `diggit-` script, closes its tab or
+ * window and clears `syncState.session`. Idempotent and silent when nothing is open. The row's session
+ * is read before it is cleared, so call this before the disconnect transaction wipes the row.
+ */
+export async function closeCaptureSession(platform: Platform): Promise<void> {
+  const l = live.get(platform);
+  const stored = (await db.syncState.get(platform))?.session;
+  if (l) {
+    live.delete(platform);
+    l.disposed = true;
+    l.wake.abort();
+  }
+  const ids = new Set([`diggit-capture-${platform}`]);
+  if (l) ids.add(l.spec.scriptId);
+  await browser.scripting.unregisterContentScripts({ ids: [...ids] }).catch(() => undefined);
+  // The row is cleared first, so the tab closing below is never taken for a lost session.
+  if (stored) await persistSession(platform, undefined).catch(() => undefined);
+  if (l) await closeSessionTab(l);
+  if (stored && stored.tabId !== l?.tabId) await closeSessionTab(stored);
+}
+
+/**
+ * Runs on every service worker start, before sync resumes (T-04-09). A killed service worker leaves
+ * its registered hooks, possibly a Diggit tab or window, and no memory of either:
+ * - every `diggit-` content script is unregistered (a session that is still alive re-registers it);
+ * - a stored session whose tab no longer exists ended its walk (the user closed it while no worker
+ *   ran): the walk ends quietly, as in handleCaptureTabRemoved;
+ * - a stored session whose platform holds no live lease has its tab or window closed and the field
+ *   cleared (a lease from the dead worker that has not expired yet still counts, so a quick restart
+ *   re-attaches to its tab);
+ * - the in-memory capture lock is cleared.
+ * Every step is best-effort and isolated: the reaper never throws.
+ */
+export async function reapCaptureSessions(): Promise<void> {
+  lockHolder = null;
+  try {
+    const scripts = await browser.scripting.getRegisteredContentScripts();
+    const ids = scripts.map((script) => script.id).filter((id) => id.startsWith('diggit-'));
+    if (ids.length > 0) await browser.scripting.unregisterContentScripts({ ids });
+  } catch {
+    // Nothing registered, or the API refused: nothing to clean.
+  }
+  const rows: SyncStateRow[] = await db.syncState
+    .filter((row) => row.session !== undefined)
+    .toArray()
+    .catch(() => []);
+  for (const row of rows) {
+    try {
+      const session = row.session;
+      if (!session || live.has(row.platform)) continue;
+      if (!(await tabOf(session.tabId))) {
+        await persistSession(row.platform, undefined);
+        await endCaptureWalk(row.platform, Date.now());
+        continue;
+      }
+      if (row.lease !== undefined && row.lease.expiresAt > Date.now()) continue;
+      await persistSession(row.platform, undefined);
+      await closeSessionTab(session);
+    } catch {
+      // One platform's cleanup never stops another's.
+    }
+  }
+}
+
+// --- the session ----------------------------------------------------------------------------------
+
+export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
+  const pollMs = spec.pollMs ?? DEFAULT_POLL_MS;
+  /** True once this handle opened or adopted a session; only such a handle may dispose it. */
+  let owned = false;
+
+  function current(): Live {
+    const l = live.get(spec.platform);
+    if (!l) throw new ConnectorError('network', 'capture-not-open');
+    return l;
+  }
+
+  function guard(l: Live, signal: AbortSignal): void {
+    if (l.lost || l.disposed) throw abortError();
+    if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : abortError();
+  }
+
+  /** The tab, or a lost session: a vanished tab ends the slice quietly (the user closed it). */
+  async function tabOrLost(l: Live) {
+    const tab = await tabOf(l.tabId);
+    if (!tab) {
+      await markLost(l);
+      throw abortError();
+    }
+    return tab;
+  }
+
+  /** Login check first: a logged-out page is `auth_required`, a checkpoint or challenge `platform_blocked`. */
+  function checkWalls(url: string | undefined): void {
+    if (!url) return;
+    if (spec.blockedPatterns?.some((pattern) => pattern.test(url))) throw new ConnectorError('platform_blocked', 'capture-checkpoint');
+    if (spec.loginPatterns.some((pattern) => pattern.test(url))) throw new ConnectorError('auth_required', 'capture-login');
+  }
+
+  async function waitForLoad(l: Live, signal: AbortSignal): Promise<void> {
+    const started = Date.now();
+    for (;;) {
+      guard(l, signal);
+      const tab = await tabOrLost(l);
+      if (tab.status === 'complete') {
+        l.loadedAt = Date.now();
+        return;
+      }
+      if (Date.now() - started >= LOAD_TIMEOUT_MS) throw new ConnectorError('network', 'capture-load-timeout');
+      await wait(LOAD_POLL_MS, signal, l.wake.signal);
+    }
+  }
+
+  async function readAccount(l: Live, signal: AbortSignal): Promise<string | null> {
+    const extractor = spec.accountExtractor;
+    if (!extractor) return null;
+    const deadline = Date.now() + Math.min(spec.stallMs, ACCOUNT_WAIT_CAP_MS);
+    for (;;) {
+      guard(l, signal);
+      const tab = await tabOrLost(l);
+      // A login wall has no account: next() raises auth_required, so there is nothing to wait for.
+      const url = tab.url ?? '';
+      if (spec.loginPatterns.some((pattern) => pattern.test(url)) || spec.blockedPatterns?.some((pattern) => pattern.test(url))) {
+        return null;
+      }
+      let value: unknown;
+      try {
+        const injected = await browser.scripting.executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: extractor });
+        value = injected[0]?.result;
+      } catch {
+        value = null;
+      }
+      if (typeof value === 'string' && value.trim() !== '' && value.length <= 200) return value.trim();
+      if (Date.now() >= deadline) return null;
+      await wait(pollMs, signal, l.wake.signal);
+    }
+  }
+
+  async function drain(l: Live, afterSeq: number): Promise<{ total: number; entries: CapturedResponse[] }> {
+    let injected;
+    try {
+      injected = await browser.scripting.executeScript({
+        target: { tabId: l.tabId },
+        world: 'MAIN',
+        func: drainInPage,
+        args: [BUFFER_KEY, afterSeq],
+      });
+    } catch (error) {
+      // A tab that vanished mid-call is a lost session, not a network problem.
+      await tabOrLost(l);
+      throw new ConnectorError('network', `capture-script-failed: ${String(error)}`);
+    }
+    const result = injected[0]?.result as { total: number; entries: unknown[] } | null | undefined;
+    if (!result || typeof result.total !== 'number' || !Array.isArray(result.entries)) return { total: 0, entries: [] };
+    const entries = result.entries
+      .map(sanitize)
+      .filter((entry): entry is CapturedResponse => entry !== null && entry.seq > afterSeq)
+      .sort((a, b) => a.seq - b.seq);
+    return { total: result.total, entries };
+  }
+
+  async function noteCaptured(l: Live, total: number): Promise<void> {
+    if (total <= l.captured) return;
+    l.captured = total;
+    await db
+      .transaction('rw', db.syncState, async () => {
+        const row = await db.syncState.get(spec.platform);
+        if (row?.session && row.session.tabId === l.tabId) {
+          await db.syncState.put({ ...row, session: { ...row.session, captured: total } });
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  async function ensureScript(): Promise<void> {
+    const present = await browser.scripting.getRegisteredContentScripts({ ids: [spec.scriptId] }).catch(() => []);
+    if (present.length > 0) return;
+    await browser.scripting.registerContentScripts([
+      {
+        id: spec.scriptId,
+        js: [spec.hookFile],
+        matches: spec.matches,
+        world: 'MAIN',
+        runAt: 'document_start',
+        persistAcrossSessions: false,
+      },
+    ]);
+  }
+
+  async function createPage(): Promise<{ tabId: number; windowId?: number }> {
+    if (spec.mode === 'visible-window') {
+      const win = await browser.windows.create({
+        url: spec.listUrl,
+        type: 'normal',
+        focused: false,
+        state: 'normal',
+        ...WINDOW_SIZE,
+      });
+      const windowId = win?.id;
+      const tabId = win?.tabs?.[0]?.id ?? (windowId !== undefined ? (await browser.tabs.query({ windowId }))[0]?.id : undefined);
+      if (tabId === undefined || windowId === undefined) throw new ConnectorError('network', 'capture-open-failed');
+      return { tabId, windowId };
+    }
+    const tab = await browser.tabs.create({ url: spec.listUrl, active: false });
+    if (tab.id === undefined) throw new ConnectorError('network', 'capture-open-failed');
+    return { tabId: tab.id };
+  }
+
+  return {
+    async open(signal) {
+      signal.throwIfAborted();
+
+      // The same slice chain re-opening (a 'more' end kept the session): adopt it.
+      const existing = live.get(spec.platform);
+      if (existing && !existing.lost && !existing.disposed) {
+        if (await tabOf(existing.tabId)) {
+          existing.spec = spec;
+          existing.inSlice = true;
+          owned = true;
+          existing.account ??= await readAccount(existing, signal);
+          return { epoch: existing.epoch, ...(spec.accountExtractor ? { account: existing.account ?? null } : {}) };
+        }
+        await retire(existing, { endWalk: false });
+      }
+
+      // A service-worker restart with the tab still alive re-attaches with the same epoch (CONN-06 note).
+      const stored = (await db.syncState.get(spec.platform))?.session;
+      if (stored) {
+        const tab = await tabOf(stored.tabId);
+        if (tab && (tab.url ?? '').startsWith(spec.origin)) {
+          const l: Live = {
+            spec,
+            tabId: stored.tabId,
+            ...(stored.windowId !== undefined ? { windowId: stored.windowId } : {}),
+            epoch: stored.epoch,
+            startedAt: stored.startedAt,
+            loadedAt: Date.now(),
+            captured: stored.captured ?? 0,
+            account: undefined,
+            inSlice: true,
+            lost: false,
+            disposed: false,
+            wake: new AbortController(),
+          };
+          live.set(spec.platform, l);
+          owned = true;
+          await ensureScript().catch(() => undefined);
+          l.account = await readAccount(l, signal);
+          return { epoch: l.epoch, ...(spec.accountExtractor ? { account: l.account } : {}) };
+        }
+        // The tab is gone (or navigated off the platform): the old session is retired, a new epoch starts.
+        await closeSessionTab(stored);
+        await persistSession(spec.platform, undefined);
+      }
+
+      await browser.scripting.unregisterContentScripts({ ids: [spec.scriptId] }).catch(() => undefined);
+      await browser.scripting.registerContentScripts([
+        {
+          id: spec.scriptId,
+          js: [spec.hookFile],
+          matches: spec.matches,
+          world: 'MAIN',
+          runAt: 'document_start',
+          persistAcrossSessions: false,
+        },
+      ]);
+
+      let page: { tabId: number; windowId?: number };
+      try {
+        page = await createPage();
+      } catch (error) {
+        await browser.scripting.unregisterContentScripts({ ids: [spec.scriptId] }).catch(() => undefined);
+        throw error instanceof ConnectorError ? error : new ConnectorError('network', `capture-open-failed: ${String(error)}`);
+      }
+      const startedAt = Date.now();
+      const l: Live = {
+        spec,
+        tabId: page.tabId,
+        ...(page.windowId !== undefined ? { windowId: page.windowId } : {}),
+        epoch: startedAt,
+        startedAt,
+        loadedAt: startedAt,
+        captured: 0,
+        account: undefined,
+        inSlice: true,
+        lost: false,
+        disposed: false,
+        wake: new AbortController(),
+      };
+      live.set(spec.platform, l);
+      owned = true;
+      await persistSession(spec.platform, {
+        tabId: l.tabId,
+        ...(l.windowId !== undefined ? { windowId: l.windowId } : {}),
+        epoch: l.epoch,
+        startedAt: l.startedAt,
+        mode: spec.mode,
+        captured: 0,
+      });
+      await waitForLoad(l, signal);
+      l.account = await readAccount(l, signal);
+      return { epoch: l.epoch, ...(spec.accountExtractor ? { account: l.account } : {}) };
+    },
+
+    async next(afterSeq, signal) {
+      const l = current();
+      let scrolledAt: number | null = null;
+      let notLoadedSince: number | null = null;
+      for (;;) {
+        guard(l, signal);
+        const tab = await tabOrLost(l);
+        checkWalls(tab.url ?? tab.pendingUrl);
+
+        if (tab.status !== 'complete') {
+          notLoadedSince ??= Date.now();
+          if (Date.now() - notLoadedSince >= LOAD_TIMEOUT_MS) throw new ConnectorError('network', 'capture-load-timeout');
+          await wait(LOAD_POLL_MS, signal, l.wake.signal);
+          continue;
+        }
+        notLoadedSince = null;
+
+        const { total, entries } = await drain(l, afterSeq);
+        await noteCaptured(l, total);
+        const first = entries[0];
+        if (first) return { response: first };
+
+        // Nothing newer than afterSeq. In first-response mode, having seen at least one response and
+        // read them all is the whole read: drained, never an end of list.
+        if (total > 0 && spec.mode === 'first-response') return { drained: true };
+
+        if (spec.mode === 'visible-window' && total > 0 && scrolledAt === null) {
+          await browser.scripting
+            .executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: scrollStepInPage })
+            .catch(() => undefined);
+          scrolledAt = Date.now();
+        }
+
+        // A stalled read: nothing arrived in time. Zero responses is `captured: 0` (never a finished read); the
+        // clock starts at the page load, or at the scroll step that is waiting for a response.
+        const since = scrolledAt ?? l.loadedAt;
+        if (Date.now() - since >= spec.stallMs) return { stalled: true, captured: Math.max(l.captured, total) };
+        await wait(pollMs, signal, l.wake.signal);
+      }
+    },
+
+    async dispose(status) {
+      const l = live.get(spec.platform);
+      if (!owned || !l) return;
+      if (status === 'more' && !l.lost) {
+        // The next slice re-attaches to this session (same epoch, same tab).
+        l.inSlice = false;
+        return;
+      }
+      // done / error / aborted / leased close the session. A lost session also ends the walk quietly.
+      await retire(l, { endWalk: l.lost });
+      owned = false;
+    },
+  };
+}
