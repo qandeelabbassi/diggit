@@ -81,10 +81,16 @@ function toRow(
       lastSeenAt: now,
       stillListed: true,
       savedOrder,
+      ...(incoming.media ? { media: incoming.media } : {}),
+      ...(incoming.lists ? { lists: unionLists(undefined, incoming.lists)! } : {}),
     };
   }
+  const lists = unionLists(existing.lists, incoming.lists);
   return {
     ...existing,
+    // Media and lists never degrade: a page without them keeps what is stored; lists are a set union.
+    ...(incoming.media ? { media: incoming.media } : {}),
+    ...(lists ? { lists } : {}),
     author: incoming.author ?? existing.author,
     context: incoming.context ?? existing.context,
     title: incoming.title ?? existing.title,
@@ -157,6 +163,22 @@ export interface FinishJob {
   outcome: NonNullable<SyncStateRow['lastFullImport']>['outcome'];
   /** True only for a complete backfill walk that saw at least one item. */
   markUnlisted: boolean;
+  /**
+   * A first-response read with nothing more this run: only `lastSyncedAt` is recorded and the job is
+   * cleared, whatever the job mode. `firstImportDone`, `lastFullImport` and `partialImport` stay as they were.
+   */
+  drained?: boolean;
+  /**
+   * The platform let Diggit read only the top of these lists this run. The job is cleared and
+   * `partialImport` recorded; `firstImportDone` and `lastFullImport` stay as they were.
+   */
+  partial?: { lists: string[] };
+}
+
+/** The ordered set union of two lists: stored order first, new entries appended. */
+function unionLists(stored: string[] | undefined, incoming: string[] | undefined): string[] | undefined {
+  if (!stored && !incoming) return undefined;
+  return [...new Set([...(stored ?? []), ...(incoming ?? [])])];
 }
 
 /**
@@ -205,6 +227,21 @@ export async function startJob(
 }
 
 /**
+ * Ends a capture walk whose window or tab was closed, in ONE rw transaction: the job and session are
+ * cleared and `lastSyncedAt` set. No error is recorded and no counter or import marker moves, so the
+ * next Sync now simply starts again from the top. Writes nothing unless the platform is connected
+ * with a job. Returns whether it wrote.
+ */
+export async function endCaptureWalk(platform: Platform, now: number): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected || !existing.job) return false;
+    await db.syncState.put({ ...existing, job: undefined, session: undefined, lastSyncedAt: now });
+    return true;
+  });
+}
+
+/**
  * Writes one page, advances the job cursor and bumps meta.seq in ONE rw
  * transaction: all of it commits or none of it does.
  *
@@ -246,6 +283,10 @@ export async function commitPage(
     // A finishing commit also closes the job, so the last page, the unlisting of items that fell
     // off a complete walk and the end-of-job bookkeeping all commit together or not at all.
     if (finish?.markUnlisted) await markUnlisted(platform, job.startedAt);
+    // The lists seen so far: the ordered set union of the row's and every tag on this page's items.
+    // Left as it was (undefined for Reddit) when no item carries a tag.
+    const taggedLists = page.items.flatMap((item) => item.lists ?? []);
+    const lists = taggedLists.length > 0 ? unionLists(current.lists, taggedLists) : current.lists;
     await db.syncState.put({
       ...current,
       platform,
@@ -253,11 +294,19 @@ export async function commitPage(
       ...(finish
         ? {
             lastSyncedAt: finish.at,
-            ...(job.mode === 'backfill'
+            ...(job.mode === 'backfill' && !finish.drained && !finish.partial
               ? { firstImportDone: true, lastFullImport: { at: finish.at, outcome: finish.outcome } }
               : {}),
+            // A partial finish records which lists stopped early; any walk that ends clears the note.
+            // A drained read proves nothing about recovery, so it leaves the note as it was.
+            ...(finish.partial
+              ? { partialImport: { at: finish.at, lists: finish.partial.lists } }
+              : finish.drained
+                ? {}
+                : { partialImport: undefined }),
           }
         : {}),
+      ...(lists ? { lists } : {}),
       lease,
       // Children skipped as unknown or invalid, summed over the walk (the first page starts the count).
       skipped: (job.pageIndex === 0 ? 0 : current.skipped) + page.skipped,

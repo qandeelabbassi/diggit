@@ -52,6 +52,8 @@ export interface SliceDeps {
    * real end; `null` means the platform never caps (never labelled hitCap). Absent: 10 pages / 900 items.
    */
   capHint?: { pages: number; items: number } | null;
+  /** Per-request timeout of the account lookup and each page fetch (default 20 s). */
+  requestTimeoutMs?: number;
   /** Test-only throw points; production passes none. */
   failpoint?: (name: 'afterFetch' | 'afterCommit') => void;
 }
@@ -75,6 +77,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
   const budgetMs = deps.budgetMs ?? 25_000;
   const leaseMs = deps.leaseMs ?? 45_000;
   const pacing = deps.pacing ?? { minMs: 2000, maxMs: 5000 };
+  const requestTimeoutMs = deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const started = now();
   let accountChecked = false;
 
@@ -112,7 +115,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
 
       if (!accountChecked) {
         // The connector caches the name, so this replaces the lookup its first getPage would make.
-        const account = await connector.account(AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]));
+        const account = await connector.account(AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]));
         accountChecked = true;
         if (account.name !== row.accountName) {
           // A different Reddit account accumulates into the same library; its listing starts fresh,
@@ -131,13 +134,31 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       if (late) return late;
       const page = await connector.getPage(
         job.cursor,
-        AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]),
       );
       deps.failpoint?.('afterFetch');
+      // A partial page: the connector read the top of some lists but the platform refused the rest.
+      // The items commit, the row records which lists stopped early, and nothing is finished,
+      // unlisted or counted as a failure. Checked before every other end so it is never mistaken for one.
+      if (page.partial) {
+        const partialFinish: FinishJob = { at: now(), outcome: 'reachedEnd', markUnlisted: false, partial: page.partial };
+        await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, partialFinish);
+        deps.failpoint?.('afterCommit');
+        return { status: 'done' };
+      }
+      // A drained first-response read has nothing more this run. It is never an end of list: only
+      // lastSyncedAt is recorded, in a backfill job too, so a cheap read never advances a backfill.
+      if (page.drained) {
+        const drainedFinish: FinishJob = { at: now(), outcome: 'reachedEnd', markUnlisted: false, drained: true };
+        await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, drainedFinish);
+        deps.failpoint?.('afterCommit');
+        return { status: 'done' };
+      }
       // An empty page past the start means the cursor went stale (the platform ignores it). Restart
-      // from the top once; a second time it is an end that proves nothing.
+      // from the top once; a second time it is an end that proves nothing. A connector that saw an
+      // authoritative end in the content (`exhausted`) is not a stale cursor: it ends the job.
       const emptyPastStart = page.items.length === 0 && job.pageIndex > 0;
-      if (emptyPastStart && !job.restarted) {
+      if (emptyPastStart && !job.restarted && !page.exhausted) {
         const restarted = await upsertSyncStateIfConnected(platform, {
           job: { ...job, cursor: null, pageIndex: 0, itemsSeen: 0, restarted: true },
         });
@@ -145,15 +166,25 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         continue;
       }
       // An incremental walk ends on the first page it already knows entirely, or at the listing end.
+      const exhausted = page.exhausted === true;
       const ends =
-        page.next === null || emptyPastStart || (job.mode === 'incremental' && (await allKnown(page.items)));
+        page.next === null ||
+        exhausted ||
+        emptyPastStart ||
+        (job.mode === 'incremental' && (await allKnown(page.items)));
       const walked = job.itemsSeen + page.items.length;
+      const cap = deps.capHint === undefined ? { pages: CAP_PAGES, items: CAP_ITEMS } : deps.capHint;
       const finish: FinishJob | undefined = ends
         ? {
             at: now(),
-            outcome: page.next === null && (job.pageIndex + 1 >= CAP_PAGES || walked >= CAP_ITEMS) ? 'hitCap' : 'reachedEnd',
+            outcome:
+              page.next === null && cap !== null && (job.pageIndex + 1 >= cap.pages || walked >= cap.items)
+                ? 'hitCap'
+                : 'reachedEnd',
             // Only a complete backfill that saw something may conclude that absent items fell off.
-            markUnlisted: job.mode === 'backfill' && page.next === null && !emptyPastStart && walked > 0,
+            // An exhausted page is an authoritative end; a bare empty page past the start proves nothing.
+            markUnlisted:
+              job.mode === 'backfill' && (page.next === null || exhausted) && (!emptyPastStart || exhausted) && walked > 0,
           }
         : undefined;
       await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, finish);

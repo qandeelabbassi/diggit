@@ -41,6 +41,10 @@ export interface NormalizedItem {
   /** Epoch ms. */
   sortDate: number;
   nsfw: boolean;
+  /** The platform lists the item sits in (YouTube `watch_later` / `liked`); merged as a set across syncs. */
+  lists?: string[];
+  /** A video thumbnail and length, shown on the result row. */
+  media?: { kind: 'video'; thumbnail: string; duration?: string };
 }
 
 export interface Page {
@@ -51,6 +55,52 @@ export interface Page {
   childCount: number;
   skipped: number;
   rateHint?: { remaining: number; resetSec: number };
+  /**
+   * An authoritative end the connector observed in the content (for example "no more results"). An
+   * empty page with `exhausted` set ends the walk as done instead of restarting from the top.
+   */
+  exhausted?: boolean;
+  /**
+   * The first-response tier has nothing more this run. Never an end of list: the run records only
+   * `lastSyncedAt` and clears its job, so nothing is marked finished or unlisted.
+   */
+  drained?: boolean;
+  /**
+   * The connector read the top of these lists but the platform refused the rest this run. Neither an
+   * end nor an error: the items commit, the row records which lists stopped early, and the next run
+   * starts again from the top.
+   */
+  partial?: { lists: string[] };
+}
+
+/** One response seen by a capture session (a platform's own request, observed rather than made). */
+export interface CapturedResponse {
+  seq: number;
+  url: string;
+  status: number;
+  text: string;
+}
+
+/** 'first-response' reads only what the page loads on its own; 'visible-window' scrolls a small window. */
+export type CaptureMode = 'first-response' | 'visible-window';
+
+/**
+ * A capture session observes the responses a platform page makes for itself; the connector never
+ * issues a request. It never returns an end of list: only a connector, from page content, can set
+ * `Page.exhausted`. `drained` is valid only after at least one captured response.
+ */
+export interface CaptureSession {
+  /** Opens the page; `account` is the page-read account name or handle, null when it is not readable. */
+  open(signal: AbortSignal): Promise<{ epoch: number; account?: string | null }>;
+  /**
+   * The next matching response after `afterSeq`; `drained` when a first-response read has nothing
+   * more this run; `stalled` when nothing arrived in time, with `captured` the matching responses
+   * seen this session.
+   */
+  next(
+    afterSeq: number,
+    signal: AbortSignal,
+  ): Promise<{ response: CapturedResponse } | { drained: true } | { stalled: true; captured: number }>;
 }
 
 export class ConnectorError extends Error {
