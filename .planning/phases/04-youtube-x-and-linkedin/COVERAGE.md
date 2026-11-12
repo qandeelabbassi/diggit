@@ -14,6 +14,7 @@
 | youtube.thumbnails.load | OPT-OUT | not needed yet — URL stored, loading deferred to Phase 5 img-src decision |
 | youtube.playlist.write (add/remove/like/unlike) | OPT-OUT | read-only product principle |
 | x.bookmarks.read (passive capture of page responses) | INTEGRATE | |
+| x.twitter_com_host (optional host for twitter.com) | OPT-OUT | user decision 2026-11-12 — x.com only; logged out on x.com is the normal "Log in to X" state; build check rejects any twitter.com host |
 | x.account_identity.read | INTEGRATE | |
 | x.bookmark_folders.read | OPT-OUT | not needed yet — CONN-02 is the bookmarks list; folders not in requirements |
 | x.likes_timeline.read | OPT-OUT | explicitly out of scope — not in requirements |
