@@ -525,3 +525,59 @@ describe('continuation refused', () => {
     expect(isContinuationRefused({ status: 404 })).toBe(false);
   });
 });
+
+describe('approximate posted dates', () => {
+  const DAY = 86_400_000;
+  const byId = (items: { id: string }[]) => new Map(items.map((item) => [item.id, item]));
+
+  it('turns the list age text into a posted date, for the legacy and the lockup shape', async () => {
+    const legacy = byId((await connect({ first: WL_ONLY }).connector.getPage(null, signal)).items);
+    expect(legacy.get('youtube:SynWL000001')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 21 * DAY });
+    expect(legacy.get('youtube:SynSh000003')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 150 * DAY });
+    expect(legacy.get('youtube:SynWL000002')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 365 * DAY });
+    const lockup = byId(
+      (await connect({ first: (list) => (list === 'WL' ? WL_LOCKUP : EMPTY_LIST) }).connector.getPage(null, signal)).items,
+    );
+    expect(lockup.get('youtube:SynWL000001')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 21 * DAY });
+  });
+
+  it('reads a streamed age on a continuation page', async () => {
+    const { connector } = connect();
+    const page = await connector.getPage(JSON.stringify({ wl: 'WL_TOKEN_PAGE_2', ll: 'done' }), signal);
+    const items = byId(page.items);
+    expect(items.get('youtube:SynWL000004')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 4 * DAY });
+    expect(items.get('youtube:SynWL000005')).toMatchObject({ dateKind: 'posted', sortDate: NOW - 60 * DAY });
+  });
+
+  it('falls back to the first-seen time with dateKind saved when the text does not parse', async () => {
+    const page = pageWith([
+      { videoId: 'SynNo000001', title: { simpleText: 'No age text' } },
+      { videoId: 'SynDe000002', title: { simpleText: 'German age' }, videoInfo: { simpleText: '12 Aufrufe • vor 3 Wochen' } },
+      { videoId: 'SynPm000003', title: { simpleText: 'A premiere' }, videoInfo: { runs: [{ text: 'Premieres in 2 days' }] } },
+    ]);
+    const { connector } = connect({ first: (list) => (list === 'WL' ? page : EMPTY_LIST) });
+    const result = await connector.getPage(null, signal);
+    expect(result.items).toHaveLength(3);
+    for (const item of result.items) expect(item).toMatchObject({ dateKind: 'saved', sortDate: NOW });
+  });
+
+  it('reads the age out of a single simpleText that joins views and age', async () => {
+    const page = pageWith([
+      { videoId: 'SynJn000001', title: { simpleText: 'Joined text' }, videoInfo: { simpleText: '12K views • 2 days ago' } },
+    ]);
+    const { connector } = connect({ first: (list) => (list === 'WL' ? page : EMPTY_LIST) });
+    const [item] = (await connector.getPage(null, signal)).items;
+    expect(item).toMatchObject({ dateKind: 'posted', sortDate: NOW - 2 * DAY });
+  });
+
+  it('uses the posted date of a video that has one in either list', async () => {
+    const undated = pageWith([{ videoId: 'SynSh000003', title: { simpleText: 'Shared' } }]);
+    const { connector } = connect({ first: (list) => (list === 'WL' ? undated : undefined) });
+    const page = await connector.getPage(null, signal);
+    expect(byId(page.items).get('youtube:SynSh000003')).toMatchObject({
+      dateKind: 'posted',
+      sortDate: NOW - 150 * DAY,
+      lists: ['watch_later', 'liked'],
+    });
+  });
+});
