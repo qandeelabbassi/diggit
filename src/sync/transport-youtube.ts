@@ -1,5 +1,6 @@
 import { ConnectorError } from '@/connectors/types';
 import type {
+  YouTubeBrowseContext,
   YouTubeBrowseResult,
   YouTubeFirstPageResult,
   YouTubeListCode,
@@ -103,9 +104,41 @@ async function firstPageInPage(url: string): Promise<FirstPageTabResult> {
   return out;
 }
 
+/** What the injected browse function hands back (structured-cloneable; never a cookie or a header). */
+export interface BrowseTabResult {
+  status: number;
+  json: unknown;
+  redirected?: boolean;
+  blocked?: 'no-session-cookie';
+  retryAfterSec?: number;
+}
+
+/**
+ * Whether the continuation request is made. 'off' is the observe-only fallback: if live spike S1 shows YouTube
+ * refuses a continuation from the page, 04-11 sets this one constant to 'off' and no POST is ever made.
+ */
+export const YOUTUBE_CONTINUATION: 'post' | 'off' = 'post';
+
+/** SKELETON (RED): replaced in the next commit. */
+export async function sapisidAuthorization(_input: { ts: number; sid: string; origin: string }): Promise<string> {
+  return '';
+}
+
+/** SKELETON (RED): replaced in the next commit. */
+export function assertAllowedRequest(_origin: string, url: string): URL {
+  return new URL(url);
+}
+
+/** SKELETON (RED): replaced in the next commit. */
+export async function browseInPage(_args: { continuation: string; ctx: YouTubeBrowseContext }): Promise<BrowseTabResult> {
+  return { status: 0, json: null };
+}
+
 export interface YouTubeTabTransportOptions {
   /** The origin the tab lives on (`https://www.youtube.com`, or the fake server in e2e builds). */
   origin: string;
+  /** 'post' makes the continuation request; 'off' makes none. Defaults to YOUTUBE_CONTINUATION. */
+  continuation?: 'post' | 'off';
   /** Called when the tab goes away mid-slice, so the runtime can end the slice quietly. */
   abortSlice?: () => void;
 }
