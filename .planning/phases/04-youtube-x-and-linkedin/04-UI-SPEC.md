@@ -135,7 +135,7 @@ All strings are final unless tagged `[default]`. Counts use `Intl.NumberFormat` 
 
 ### Row state sentences, fine print and actions
 
-Each row: `ItemTitle` + account, one status sentence (Body), optional Meta lines, actions row (`flex-wrap gap-2`). `Sync now` keeps `aria-label="Sync now for {L}"`; error and paused rows lead the sentence with the `TriangleAlert`; a syncing row leads with the looping 16px pickaxe.
+Each row: `ItemTitle` + account, one status sentence (Body), optional Meta lines, actions row (`flex-wrap gap-2`). Visible labels that name no noun on their own keep their CONTEXT-locked wording and carry the platform in the accessible name (each name starts with the visible label, WCAG 2.5.3): `Sync now` has `aria-label="Sync now for {L}"`, `Try again` has `aria-label="Try again for {L}"`, `Try syncing again` has `aria-label="Try syncing again for {L}"`, LinkedIn `Turn on…` has `aria-label="Turn on LinkedIn"`; error and paused rows lead the sentence with the `TriangleAlert`; a syncing row leads with the looping 16px pickaxe.
 
 | State | Sentence | Meta lines | Actions |
 |-------|----------|------------|---------|
@@ -173,11 +173,11 @@ Words never used: `safe` in the LinkedIn dialog or row about LinkedIn access (04
 | Statement 2 | `LinkedIn may restrict accounts it believes are automated.` |
 | Statement 3 | `Diggit only reads your saved posts, slowly, when you ask.` |
 | Statement 4 | `You can turn it off any time.` |
-| Dismiss button | `Cancel` (outline; initial focus) |
+| Dismiss button | `Keep LinkedIn off` (outline; initial focus) |
 | Confirm button | `I understand, turn on` (default variant) |
 | Confirm while Chrome's permission prompt is open | disabled, label `Waiting for Chrome…` |
 
-Order of statements is fixed (04-09). The four statements render as a `ul` (`list-disc pl-4 text-sm text-foreground`, `gap-1`) inside the description region: render `AlertDialogDescription` with `render={<div />}` so a list is valid markup (a `<p>` cannot contain a `ul`). Cancel, `Esc` and a declined Chrome prompt close the dialog and connect nothing. Confirm calls `permissions.request` as its first async call, then `sync.connect` with `consentAt`. No pre-ticked box, no "don't show again" (consent is re-asked after every turn-off).
+Order of statements is fixed (04-09). The four statements render as a `ul` (`list-disc pl-4 text-sm text-foreground`, `gap-1`) inside the description region: render `AlertDialogDescription` with `render={<div />}` so a list is valid markup (a `<p>` cannot contain a `ul`). `Keep LinkedIn off`, `Esc` and a declined Chrome prompt close the dialog and connect nothing. Confirm calls `permissions.request` as its first async call, then `sync.connect` with `consentAt`. No pre-ticked box, no "don't show again" (consent is re-asked after every turn-off).
 
 ### Toasts (one at a time, `notify()`)
 
@@ -267,7 +267,7 @@ Row order stays Reddit, X, YouTube, LinkedIn (`PLATFORMS`), no `Coming soon` row
 
 ### LinkedIn consent dialog
 
-`AlertDialog` modelled on `DisconnectDialog`: `max-w-lg` from sm, footer wraps, no outside-click dismissal, `Cancel` takes initial focus, confirm is the only default-variant button. Content order: title, lead-in, the four-statement list, footer. The dialog stays open (confirm disabled, `Waiting for Chrome…`) while Chrome's permission prompt is open, then closes on any outcome; on grant the row switches to `Syncing…` and the toast shows, on decline the row shows the declined sentence. Focus returns to the row's `Turn on…` button when the dialog closes without connecting.
+`AlertDialog` modelled on `DisconnectDialog`: `max-w-lg` from sm, footer wraps, no outside-click dismissal, `Keep LinkedIn off` takes initial focus, confirm is the only default-variant button. Content order: title, lead-in, the four-statement list, footer. The dialog stays open (confirm disabled, `Waiting for Chrome…`) while Chrome's permission prompt is open, then closes on any outcome; on grant the row switches to `Syncing…` and the toast shows, on decline the row shows the declined sentence. Focus returns to the row's `Turn on…` button when the dialog closes without connecting.
 
 ### Result rows per platform
 
@@ -293,7 +293,7 @@ Title-less rows (X, LinkedIn) and snippet-less rows (a video with no description
 | Sheet, nothing connected | The four rows read as peers; the three filled `Connect` buttons (Reddit, X, YouTube) are the only accent | LinkedIn's `Turn on…` is outline and its fine print is 12px muted, so the risky action is never the visual lead |
 | Sheet, a row syncing | That row's looping pickaxe and `Syncing… {n} items` | Other rows keep their quiet states |
 | Sheet, paused row | `Try again` (the only filled button in that row) beside the `TriangleAlert` | The other rows stay synced and unmarked: isolation is visible |
-| Consent dialog | The title `Turn on LinkedIn?` and the four statements in `foreground` | `Cancel` takes focus; the confirm is a normal default button, no red, no icon |
+| Consent dialog | The title `Turn on LinkedIn?` and the four statements in `foreground` | `Keep LinkedIn off` takes focus; the confirm is a normal default button, no red, no icon |
 | Browse list with all platforms | Unchanged from Phase 1: the search field, then the selected row | Sync status lives in the sheet and header |
 
 ---
@@ -304,7 +304,7 @@ Title-less rows (X, LinkedIn) and snippet-less rows (a video with no description
 |--------|-----------|
 | `Connect X` / `Connect YouTube` | Chrome shows its permission prompt for x.com / youtube.com (first async call in the click handler). Granted: row `Syncing…`, toast, import starts. Declined: declined sentence, `Connect` stays |
 | `Turn on…` | Opens the consent dialog; nothing is requested yet |
-| `I understand, turn on` | Requests linkedin.com access, stores `consentAt`, starts a visible-window import. `Cancel`/`Esc`: nothing requested, no consent stored |
+| `I understand, turn on` | Requests linkedin.com access, stores `consentAt`, starts a visible-window import. `Keep LinkedIn off`/`Esc`: nothing requested, no consent stored |
 | `Sync now` on X, LinkedIn | Starts a visible-window walk; the sentence shows `Syncing…` and the window note. Disabled while syncing or backing off |
 | `Sync now` on YouTube | Starts an incremental sync in an inactive tab (04-06) |
 | `Try again` (paused) | Same handler as `Sync now`, user-initiated; bypasses the pause |
@@ -318,7 +318,7 @@ Title-less rows (X, LinkedIn) and snippet-less rows (a video with no description
 
 Motion: unchanged (Phase 2/3 budget). `prefers-reduced-motion: reduce` turns the pickaxe, sheet slide and dialog fade off; Playwright asserts `document.getAnimations()` is empty with the sheet open on a syncing X row and with the consent dialog open.
 
-Accessibility: the consent dialog is a modal `AlertDialog` with a labelled title and description; the statements are a real list; initial focus is `Cancel`; focus returns to `Turn on…`; every button has a visible text name; the `TriangleAlert` icon is `aria-hidden` and the sentence carries the meaning; destructive confirmation changes label as well as colour; row status text lives in the sheet's polite region with the 500 ms throttle; the header indicator is announced even when visually hidden at narrow widths; the YouTube approximate-date tooltip text is also the date's accessible description (no information only on hover).
+Accessibility: the consent dialog is a modal `AlertDialog` with a labelled title and description; the statements are a real list; initial focus is `Keep LinkedIn off`; focus returns to `Turn on…`; every button has a visible text name; the `TriangleAlert` icon is `aria-hidden` and the sentence carries the meaning; destructive confirmation changes label as well as colour; row status text lives in the sheet's polite region with the 500 ms throttle; the header indicator is announced even when visually hidden at narrow widths; the YouTube approximate-date tooltip text is also the date's accessible description (no information only on hover).
 
 Performance: a sync writing items must not re-render the whole list or reset scroll (Phase 2); the sheet reads one live count and one sync-state record per platform, four `useLiveQuery` pairs, never the items table.
 
@@ -329,13 +329,13 @@ Performance: a sync writing items must not re-render the whole list or reset scr
 - `LinkedInConsentDialog`, `PlatformRow`, `PlatformsSheet`, `DisconnectDialog`, `SyncIndicator`, `ResultRow` are app code: arbitrary-value, palette-colour, hex and `style` rules apply in full. The `list-disc pl-4` list uses scale utilities only.
 - Wording lives in one place (`PLATFORM_COPY` in `src/sync/status.ts` plus the consent dialog file). A unit test asserts Reddit's derived strings are byte-identical to Phase 2 and that no X/YouTube/LinkedIn string contains `Reddit`, `1,000 saves` or `u/`.
 - Kitchen sink additions (`kitchen-sink.html`, light and dark, wide and 520px): one row per platform in each state of the Copywriting table that differs from Reddit (Not connected for X and YouTube, `Off`, declined, syncing with and without the window note, synced with `Lists:`, YouTube partial, X synced with the automatic-sync note, `paused`, `auth_required` for X and YouTube, `platform_blocked` with and without a retry time); `LinkedInConsentDialog` open (wide and 520px) and in its waiting state; the generic `DisconnectDialog` for X and for LinkedIn (unticked, ticked, absent); header with one and several attention names; `ResultRow` for an X tweet (no title), a YouTube video in both lists with duration, a LinkedIn post, long author/handle at 520px; the importing placeholder and status for one and for two platforms. Playwright `toHaveScreenshot` baselines and an axe pass cover them.
-- E2E assertions that map to this contract (additive to the plans' own): paused row shows exact sentence and `Try again` while the other two rows stay synced (04-12); consent dialog statements in order, `Cancel` requests no permission, confirm connects; LinkedIn row is `Off` after disconnect and the notice re-appears; `Sync all` sends no LinkedIn request; no `<img>` and no `i.ytimg.com` request for any real item (04-02); the `Importing …` strings name the running platforms; a YouTube partial row shows no `Paused` and no first-import wording.
+- E2E assertions that map to this contract (additive to the plans' own): paused row shows exact sentence and `Try again` while the other two rows stay synced (04-12); consent dialog statements in order, `Keep LinkedIn off` requests no permission, confirm connects; LinkedIn row is `Off` after disconnect and the notice re-appears; `Sync all` sends no LinkedIn request; no `<img>` and no `i.ytimg.com` request for any real item (04-02); the `Importing …` strings name the running platforms; a YouTube partial row shows no `Paused` and no first-import wording.
 
 ---
 
 ## UI Considerations
 
-Applicable state considerations resolved: 22 covered, 4 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this autonomous pass; re-run it at plan time and replace rows if it differs).
+Applicable state considerations resolved: 23 covered, 4 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this autonomous pass; re-run it at plan time and replace rows if it differs).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -394,7 +394,9 @@ Gaps CONTEXT.md and the 12 plans did not answer; each has a default above. None 
 9. The X "Automatic syncs check your newest bookmarks…" line is `[default]`; it is honest about first-response reads and costs one Meta line. Remove if the executor finds the row too tall at 520px.
 10. Account labels: Reddit's `u/` prefix moves into `PLATFORM_COPY`; X shows `@{handle}` (add the `@` only when the extractor returns a bare handle). Spikes S2/S3 may leave the fallback labels in place, which is fine.
 11. Real-item thumbnails stay hidden for every platform until Phase 5; YouTube duration therefore appears in the meta context, not on a media badge. Phase 5 can move it back.
-12. Disconnecting must also close any capture window or tab for that platform (04-04 reaper covers orphans); the dialog needs no extra copy for it.
+12. Consent dismiss label (revision 1, checker BLOCK): the dialog's dismiss button is `Keep LinkedIn off` (mirrors `Keep {L} connected` / `Keep LinkedIn on`), not the generic `Cancel`. 04-09 Task 1 names the buttons "Cancel" and "I understand, turn on" and its e2e says "Cancel leaves it Off": the executor uses `Keep LinkedIn off` in `linkedin-consent-dialog.tsx` and in that test's locator. Mechanism used: the checker's suggested label, unchanged. Nothing in CONTEXT locks the word `Cancel`.
+13. Labels kept on purpose (checker FLAGs, resolved by accessible name rather than relabelling): `Turn on…` is the exact label CONTEXT locks for the LinkedIn row, and `Try again` is the exact label CONTEXT and 04-01/04-02/04-12 lock for the paused state (04-02 and 04-12 e2e assert it), so the visible text stays and `aria-label` supplies the noun (see Copywriting). `Try syncing again` is the Phase 2 approved label for the `unknown` error and stays. Renaming any of these needs a CONTEXT change and edits to 04-01, 04-02, 04-09 and 04-12 tests.
+14. Disconnecting must also close any capture window or tab for that platform (04-04 reaper covers orphans); the dialog needs no extra copy for it.
 
 ---
 
