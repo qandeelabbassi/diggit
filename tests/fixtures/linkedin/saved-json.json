@@ -1,0 +1,42 @@
+{
+  "source": "json",
+  "elements": [
+    {
+      "urn": "urn:li:activity:7100000000000000000",
+      "type": "post",
+      "author": { "name": "Ada Example" },
+      "text": "Pricing for agencies: charge for outcomes, not hours. Three packages beat a rate card."
+    },
+    {
+      "entityUrn": "urn:li:activity:7110000000000000001",
+      "type": "post",
+      "author": "Grace Sample",
+      "text": "A thread on onboarding emails that actually get opened, with the subject lines I tested."
+    },
+    {
+      "urn": "urn:li:activity:7120000000000000002",
+      "type": "post",
+      "author": { "name": "Linus Demo" },
+      "text": "Hiring your first designer: what to look for and what to skip."
+    },
+    {
+      "urn": "urn:li:article:600000001",
+      "type": "article",
+      "author": { "name": "Margaret Placeholder" },
+      "text": "A long article that is not a post"
+    },
+    {
+      "urn": "urn:li:jobPosting:700000002",
+      "type": "job",
+      "author": { "name": "Example Corp" },
+      "text": "Senior designer"
+    },
+    {
+      "urn": "urn:li:event:800000003",
+      "type": "event",
+      "author": { "name": "Example Meetup" },
+      "text": "Design meetup"
+    }
+  ],
+  "paging": { "start": 0, "count": 6, "total": 20 }
+}
