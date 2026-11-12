@@ -1,5 +1,6 @@
 import type { NormalizedItem } from '@/connectors/types';
 import { z } from 'zod';
+import { parseRelativeAge } from './dates';
 import { findKeys, LockupViewModel, MetadataPart, PlaylistVideoRenderer, textOf, type EntryKey } from './schema';
 
 /**
@@ -45,6 +46,14 @@ function pickThumbnail(urls: { url: string; width?: number }[], videoId: string)
     .filter((entry) => entry.url.length <= 2000 && entry.url.startsWith('https://'))
     .sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   return usable[0]?.url ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+/** The pieces of a "12K views • 3 weeks ago" line, so each can be tried as an age. */
+function splitInfo(line: string): string[] {
+  return line
+    .split(/[•·]/)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
 }
 
 function legacyDuration(lengthText: string, lengthSeconds: string | number | undefined): string | undefined {
@@ -134,6 +143,7 @@ export function normalizeEntry(shape: EntryKey, raw: unknown, list: ListTag, now
         channel,
         duration,
         thumbnail: pickThumbnail(d.thumbnail?.thumbnails ?? [], d.videoId),
+        ageTexts: splitInfo(textOf(d.videoInfo)),
         list,
         now,
       }),
@@ -152,7 +162,7 @@ export function normalizeEntry(shape: EntryKey, raw: unknown, list: ListTag, now
     const meta = d.metadata.lockupMetadataViewModel;
     const title = clean(meta.title.content, MAX_TEXT_CHARS);
     if (PLACEHOLDER_TITLES.has(title.toLowerCase())) return { ok: false, reason: 'placeholder' };
-    const { channel } = lockupMetadata(meta.metadata);
+    const { channel, texts } = lockupMetadata(meta.metadata);
     return {
       ok: true,
       item: buildItem({
@@ -162,6 +172,7 @@ export function normalizeEntry(shape: EntryKey, raw: unknown, list: ListTag, now
         channel,
         duration: lockupDuration(d.contentImage),
         thumbnail: pickThumbnail(lockupSources(d.contentImage), d.contentId),
+        ageTexts: texts,
         list,
         now,
       }),
@@ -178,11 +189,23 @@ interface ItemParts {
   channel: string;
   duration: string | undefined;
   thumbnail: string;
+  /** Candidate "N units ago" texts from the row; the first one that parses dates the item. */
+  ageTexts: string[];
   list: ListTag;
   now: number;
 }
 
+/** The posted date approximated from the list text, or null when no candidate reads as an English age. */
+function approximatePosted(texts: string[], now: number): number | null {
+  for (const text of texts) {
+    const posted = parseRelativeAge(text, now);
+    if (posted !== null) return posted;
+  }
+  return null;
+}
+
 function buildItem(parts: ItemParts): NormalizedItem {
+  const posted = approximatePosted(parts.ageTexts, parts.now);
   const item: NormalizedItem = {
     id: `youtube:${parts.videoId}`,
     platform: 'youtube',
@@ -190,9 +213,10 @@ function buildItem(parts: ItemParts): NormalizedItem {
     title: parts.title,
     text: clean(parts.description, MAX_TEXT_CHARS),
     url: `${YOUTUBE_WEB_ORIGIN}/watch?v=${parts.videoId}`,
-    // Task 3 reads the list's "N units ago" text; until then the first-seen time is the honest date.
-    dateKind: 'saved',
-    sortDate: parts.now,
+    // An approximate posted date when the list text parses; otherwise the first-seen time, honestly
+    // labelled as the save date. The store keeps whichever was written first.
+    dateKind: posted === null ? 'saved' : 'posted',
+    sortDate: posted ?? parts.now,
     nsfw: false,
     lists: [parts.list],
     media: {

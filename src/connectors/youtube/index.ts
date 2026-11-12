@@ -230,8 +230,16 @@ export function createYouTubeConnector(options: YouTubeConnectorOptions): Connec
       skipped += parsed.skipped;
       for (const item of parsed.items) {
         const known = merged.get(item.id);
-        if (known === undefined) merged.set(item.id, item);
-        else known.lists = [...new Set([...(known.lists ?? []), ...(item.lists ?? [])])];
+        if (known === undefined) {
+          merged.set(item.id, item);
+          continue;
+        }
+        known.lists = [...new Set([...(known.lists ?? []), ...(item.lists ?? [])])];
+        // The same video can be dated in one list and not the other: keep the posted date.
+        if (known.dateKind === 'saved' && item.dateKind === 'posted') {
+          known.dateKind = 'posted';
+          known.sortDate = item.sortDate;
+        }
       }
     }
 
