@@ -144,3 +144,101 @@ describe('x capture hook', () => {
     expect(SOURCE).not.toMatch(/chrome-extension:\/\//);
   });
 });
+
+/**
+ * The linkedin.com hook has the same shape and the same constraints as the x.com one; only the URL it
+ * buffers differs. It is run against its own fake window.
+ */
+const LINKEDIN_SOURCE = fs.readFileSync(
+  path.resolve(import.meta.dirname, '..', 'public', 'capture', 'linkedin-hook.js'),
+  'utf8',
+);
+
+const SAVED = '/voyager/api/graphql?queryId=voyagerSearchDashClusters.abc&variables=(start:0)';
+const LI_OTHER = '/li/track';
+
+describe('linkedin capture hook', () => {
+  let lwin: FakeWindow;
+  let liOpen: typeof FakeXhr.prototype.open;
+  let liFetch: ReturnType<typeof vi.fn<FetchFn>>;
+
+  function installLinkedin(): void {
+    new Function('window', LINKEDIN_SOURCE)(lwin);
+  }
+
+  beforeEach(() => {
+    class Xhr extends FakeXhr {}
+    liOpen = Xhr.prototype.open;
+    liFetch = vi.fn<FetchFn>(async (input: unknown) => fakeResponse(String(input), '{"elements":[]}'));
+    lwin = { XMLHttpRequest: Xhr, fetch: liFetch };
+    installLinkedin();
+  });
+
+  it('buffers only voyager api responses, with seq, url, status and text', () => {
+    const xhr = new lwin.XMLHttpRequest();
+    xhr.open('GET', SAVED);
+    xhr.finish('{"elements":[{"urn":"urn:li:activity:7100000000000000000"}]}');
+    const other = new lwin.XMLHttpRequest();
+    other.open('GET', LI_OTHER);
+    other.finish('{}');
+    expect(lwin[KEY]).toEqual([
+      { seq: 1, url: SAVED, status: 200, text: '{"elements":[{"urn":"urn:li:activity:7100000000000000000"}]}' },
+    ]);
+  });
+
+  it('does not buffer the x.com Bookmarks URL', () => {
+    const xhr = new lwin.XMLHttpRequest();
+    xhr.open('GET', BOOKMARKS);
+    xhr.finish('{}');
+    expect(lwin[KEY]).toEqual([]);
+  });
+
+  it('calls the original open with identical arguments and returns its result', () => {
+    expect(lwin.XMLHttpRequest.prototype.open).not.toBe(liOpen);
+    const xhr = new lwin.XMLHttpRequest();
+    const result = xhr.open('GET', SAVED, true);
+    expect(result).toBe(`opened:GET:${SAVED}`);
+    expect(xhr.opened).toEqual(['GET', SAVED, true]);
+  });
+
+  it('returns the original promise from fetch, passes its arguments through and buffers a matching clone', async () => {
+    const init = { method: 'GET' };
+    const returned = lwin.fetch(SAVED, init);
+    expect(liFetch).toHaveBeenCalledWith(SAVED, init);
+    const response = await returned;
+    expect(response.url).toBe(SAVED);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lwin[KEY]?.map((entry) => entry.seq)).toEqual([1]);
+    await lwin.fetch(LI_OTHER);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lwin[KEY]).toHaveLength(1);
+  });
+
+  it('keeps the name and length of the functions it wraps', () => {
+    expect(lwin.XMLHttpRequest.prototype.open.name).toBe('open');
+    expect(lwin.XMLHttpRequest.prototype.open.length).toBe(liOpen.length);
+    expect(lwin.fetch.name).toBe(liFetch.name);
+  });
+
+  it('a second install is a no-op', () => {
+    const open = lwin.XMLHttpRequest.prototype.open;
+    const fetchNow = lwin.fetch;
+    const buffer = lwin[KEY];
+    installLinkedin();
+    expect(lwin.XMLHttpRequest.prototype.open).toBe(open);
+    expect(lwin.fetch).toBe(fetchNow);
+    expect(lwin[KEY]).toBe(buffer);
+  });
+
+  it('leaves no enumerable trace on the window', () => {
+    expect(Object.keys(lwin).sort()).toEqual(['XMLHttpRequest', 'fetch']);
+    expect(Object.prototype.propertyIsEnumerable.call(lwin, KEY)).toBe(false);
+  });
+
+  it('never issues a request, creates a node or posts a message', () => {
+    expect(LINKEDIN_SOURCE).not.toMatch(/\.send\(/);
+    expect(LINKEDIN_SOURCE).not.toMatch(/new\s+(window\.)?XMLHttpRequest/);
+    expect(LINKEDIN_SOURCE).not.toMatch(/chrome-extension:\/\//);
+    expect(LINKEDIN_SOURCE).not.toMatch(/postMessage|createElement|appendChild|insertAdjacent|document\./);
+  });
+});

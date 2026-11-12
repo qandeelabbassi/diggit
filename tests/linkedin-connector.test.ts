@@ -180,9 +180,210 @@ describe('createLinkedInConnector: one captured page of saved-post cards', () =>
   });
 });
 
-describe('createLinkedInConnector: errors from the capture session are not swallowed', () => {
-  it('rethrows a ConnectorError type for a non-200 status', async () => {
-    const connector = createLinkedInConnector({ session: fakeSession(() => captured('{}', 1, 401)) });
-    await expect(connector.getPage(null, SIGNAL)).rejects.toBeInstanceOf(ConnectorError);
+const JSON_PAGE = fixture('saved-json.json');
+const NOW = Date.UTC(2026, 10, 13);
+
+function domPage(cards: unknown[], extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ source: 'dom', cards, endMarker: false, emptyState: false, ...extra });
+}
+
+function jsonPage(elements: unknown[], extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ source: 'json', elements, ...extra });
+}
+
+function post(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { urn: `urn:li:activity:${id}`, author: 'Someone Example', text: `post ${id}`, kind: 'post', ...extra };
+}
+
+async function pageOf(text: string, options: { status?: number; url?: string } = {}) {
+  const connector = createLinkedInConnector({
+    session: fakeSession(() => captured(text, 1, options.status ?? 200, options.url ?? SAVED_URL)),
+    clock: () => NOW,
+  });
+  return connector.getPage(null, SIGNAL);
+}
+
+describe('createLinkedInConnector: both data sources', () => {
+  it('a captured json response and the dom cards for the same posts yield the same items', async () => {
+    const fromDom = await pageOf(CARDS);
+    const fromJson = await pageOf(JSON_PAGE);
+
+    expect(fromJson.items).toEqual(fromDom.items);
+    expect(fromJson.items).toHaveLength(3);
+    expect(fromJson.childCount).toBe(6);
+    expect(fromJson.skipped).toBe(3);
+    // Paging says 6 of 20: more to come.
+    expect(fromJson.exhausted).not.toBe(true);
+    expect(fromJson.next).toBe('1:1');
+  });
+
+  it('ends a json listing when its paging reaches the total or an end marker is present', async () => {
+    const elements = [{ urn: 'urn:li:activity:7100000000000000000', type: 'post', text: 'a' }];
+    const byTotal = await pageOf(jsonPage(elements, { paging: { start: 0, count: 1, total: 1 } }));
+    expect(byTotal.exhausted).toBe(true);
+    expect(byTotal.next).toBeNull();
+    const byMarker = await pageOf(jsonPage(elements, { endMarker: true }));
+    expect(byMarker.exhausted).toBe(true);
+    expect(byMarker.items).toHaveLength(1);
+  });
+});
+
+describe('createLinkedInConnector: dates from the activity id', () => {
+  it('decodes the post time from the id and marks it posted', async () => {
+    const page = await pageOf(domPage([post('7100000000000000000')]));
+    const item = page.items[0]!;
+    expect(item.sortDate).toBe(Number(BigInt('7100000000000000000') >> 22n));
+    expect(item.sortDate).toBeLessThan(NOW);
+    expect(item.dateKind).toBe('posted');
+  });
+
+  it('falls back to the first-seen time when the id decodes before 2003 or after tomorrow', async () => {
+    const page = await pageOf(
+      domPage([post('1234567890'), post('9999999999999999999'), post('7100000000000000000')]),
+    );
+    expect(page.items.map((item) => [item.dateKind, item.sortDate === NOW])).toEqual([
+      ['saved', true],
+      ['saved', true],
+      ['posted', false],
+    ]);
+  });
+});
+
+describe('createLinkedInConnector: mixed saved types and bad entries', () => {
+  it('skips articles, jobs and events and counts them; a card with no urn is invalid, not skipped silently', async () => {
+    const cards = [
+      post('7100000000000000000'),
+      post('7110000000000000001'),
+      post('7120000000000000002'),
+      post('7130000000000000003'),
+      post('7140000000000000004'),
+      post('7150000000000000005'),
+      post('7160000000000000006'),
+      post('7170000000000000007'),
+      post('7180000000000000008'),
+      { urn: 'urn:li:article:1', kind: 'article', text: 'x' },
+      { urn: 'urn:li:jobPosting:2', kind: 'job', text: 'x' },
+      { urn: 'urn:li:event:3', kind: 'event', text: 'x' },
+      { urn: '', kind: 'post', text: 'no id' },
+    ];
+    // 1 invalid of 13 entries is inside the 20% tolerance.
+    const page = await pageOf(domPage(cards));
+    expect(page.items).toHaveLength(9);
+    expect(page.childCount).toBe(13);
+    expect(page.skipped).toBe(4);
+  });
+
+  it('reports a format change when more than 20% of entries are invalid', async () => {
+    const cards = [post('7100000000000000000'), post('7110000000000000001'), { text: 'a' }, { text: 'b' }];
+    await expect(pageOf(domPage(cards))).rejects.toMatchObject({ kind: 'schema_changed' });
+  });
+
+  it('reports a format change when a non-empty page has nothing usable', async () => {
+    await expect(pageOf(domPage([{ text: 'a' }]))).rejects.toMatchObject({ kind: 'schema_changed' });
+    await expect(pageOf(jsonPage([{ text: 'a' }]))).rejects.toMatchObject({ kind: 'schema_changed' });
+  });
+
+  it('reads an end-of-list marker in the content as the end of the list', async () => {
+    const page = await pageOf(domPage([post('7100000000000000000')], { endMarker: true }));
+    expect(page.exhausted).toBe(true);
+    expect(page.next).toBeNull();
+    expect(page.items).toHaveLength(1);
+  });
+});
+
+describe('createLinkedInConnector: an empty saved list', () => {
+  it('zero saved posts is a successful empty sync', async () => {
+    for (const text of [
+      domPage([], { emptyState: true }),
+      domPage([], { endMarker: true }),
+      jsonPage([]),
+    ]) {
+      const page = await pageOf(text);
+      expect(page.items).toEqual([]);
+      expect(page.exhausted).toBe(true);
+      expect(page.next).toBeNull();
+      expect(page.childCount).toBe(0);
+    }
+  });
+
+  it('a page that shows neither cards nor an end marker is a format change, never success', async () => {
+    await expect(pageOf(domPage([]))).rejects.toMatchObject({ kind: 'schema_changed' });
+  });
+});
+
+describe('createLinkedInConnector: errors', () => {
+  it('maps a login URL or a 401 to auth_required', async () => {
+    await expect(pageOf(CARDS, { url: 'https://www.linkedin.com/login?session_redirect=x' })).rejects.toMatchObject({
+      kind: 'auth_required',
+    });
+    await expect(pageOf(CARDS, { url: 'https://www.linkedin.com/authwall?trk=x' })).rejects.toMatchObject({
+      kind: 'auth_required',
+    });
+    await expect(pageOf('{}', { status: 401 })).rejects.toMatchObject({ kind: 'auth_required', status: 401 });
+  });
+
+  it('maps a checkpoint or challenge URL, and status 999, to platform_blocked', async () => {
+    for (const url of [
+      'https://www.linkedin.com/checkpoint/challenge/abc?x=1',
+      'https://www.linkedin.com/checkpoint/lg/review',
+      'https://www.linkedin.com/challenge/verify',
+    ]) {
+      await expect(pageOf(CARDS, { url })).rejects.toMatchObject({ kind: 'platform_blocked' });
+    }
+    await expect(pageOf('', { status: 999 })).rejects.toMatchObject({ kind: 'platform_blocked' });
+  });
+
+  it('maps 429 to rate_limited, 5xx to network and anything else to unknown', async () => {
+    await expect(pageOf('{}', { status: 429 })).rejects.toMatchObject({ kind: 'rate_limited' });
+    await expect(pageOf('{}', { status: 503 })).rejects.toMatchObject({ kind: 'network' });
+    await expect(pageOf('{}', { status: 404 })).rejects.toMatchObject({ kind: 'unknown' });
+  });
+
+  it('reports a format change for a body that is not JSON or has an unknown source', async () => {
+    await expect(pageOf('<html>')).rejects.toBeInstanceOf(ConnectorError);
+    await expect(pageOf('<html>')).rejects.toMatchObject({ kind: 'schema_changed' });
+    await expect(pageOf(JSON.stringify({ source: 'xml', cards: [] }))).rejects.toMatchObject({
+      kind: 'schema_changed',
+    });
+    await expect(pageOf(JSON.stringify([]))).rejects.toMatchObject({ kind: 'schema_changed' });
+  });
+
+  it('maps a stall with nothing captured to schema_changed and a later stall to network', async () => {
+    const none = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
+    await expect(none.getPage(null, SIGNAL)).rejects.toMatchObject({
+      kind: 'schema_changed',
+      message: expect.stringContaining('capture-no-response'),
+    });
+    const some = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 2 })) });
+    await expect(some.getPage(null, SIGNAL)).rejects.toMatchObject({
+      kind: 'network',
+      message: expect.stringContaining('capture-stalled'),
+    });
+  });
+
+  it('passes a drained first-response read through as drained, never as the end of the list', async () => {
+    const connector = createLinkedInConnector({ session: fakeSession(() => ({ drained: true })) });
+    const page = await connector.getPage(null, SIGNAL);
+    expect(page).toMatchObject({ items: [], next: null, drained: true });
+    expect(page.exhausted).not.toBe(true);
+  });
+});
+
+describe('createLinkedInConnector: account()', () => {
+  it('shows the member name read from the page and opens the session once', async () => {
+    const session = fakeSession(() => captured(CARDS), { account: 'Ada Lovelace' });
+    const connector = createLinkedInConnector({ session });
+    expect(await connector.account(SIGNAL)).toEqual({ name: 'Ada Lovelace' });
+    await connector.getPage(null, SIGNAL);
+    await connector.account(SIGNAL);
+    expect(session.opens).toBe(1);
+  });
+
+  it('falls back to the fixed label when the name is missing, empty or unprintable', async () => {
+    const cases: (string | null)[] = [null, '', '   ', 'bad\u0000name', 'x'.repeat(101)];
+    for (const read of cases) {
+      const connector = createLinkedInConnector({ session: fakeSession(() => captured(CARDS), { account: read }) });
+      expect(await connector.account(SIGNAL)).toEqual({ name: 'LinkedIn account' });
+    }
   });
 });
