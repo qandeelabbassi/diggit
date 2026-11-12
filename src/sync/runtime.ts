@@ -43,6 +43,14 @@ export const E2E_TRANSPORT_KEY = 'e2e.transport';
 /** Non-production storage keys: request pacing override (ms) and a named failpoint to throw at. */
 export const E2E_PACING_KEY = 'e2e.pacingMs';
 export const E2E_FAILPOINT_KEY = 'e2e.failpoint';
+/** Non-production storage key: how long a capture session waits for a response before it reports a stall (ms). */
+export const E2E_STALL_KEY = 'e2e.captureStallMs';
+
+async function resolveStallMs(defaultMs: number): Promise<number> {
+  if (import.meta.env.MODE === 'production') return defaultMs;
+  const stored = (await browser.storage.local.get(E2E_STALL_KEY))[E2E_STALL_KEY];
+  return typeof stored === 'number' && stored > 0 ? stored : defaultMs;
+}
 
 /** A Connect that gets no answer from the platform in this long fails as a network error. */
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -202,6 +210,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
     const userInitiated = ctx?.userInitiated === true;
     const origin = await resolveOrigin('x');
     const mode = await chooseCaptureMode('x', userInitiated);
+    const stallMs = await resolveStallMs(mode === 'visible-window' ? 30_000 : 20_000);
     await takeCaptureLock('x', { userInitiated, budgetMs: ctx?.budgetMs ?? getPlatform('x').budgetMs });
     try {
       const session = createCaptureSession({
@@ -214,7 +223,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
         mode,
         loginPatterns: X_LOGIN_PATTERNS,
         blockedPatterns: X_BLOCKED_PATTERNS,
-        stallMs: mode === 'visible-window' ? 30_000 : 20_000,
+        stallMs,
         accountExtractor: xAccountExtract,
         abortSlice: () => abortRunning('x'),
       });

@@ -241,12 +241,12 @@ async function retire(l: Live, options: { endWalk: boolean }): Promise<void> {
 async function markLost(l: Live): Promise<void> {
   if (l.lost || l.disposed) return;
   l.lost = true;
+  // The slice is told to stop BEFORE the waiting call is woken: a woken call throws at once, and an
+  // error that reaches the engine while its signal is not yet aborted would be recorded as a failure.
+  if (l.inSlice) l.spec.abortSlice?.();
   l.wake.abort();
   await persistSession(l.spec.platform, undefined).catch(() => undefined);
-  if (l.inSlice) {
-    l.spec.abortSlice?.();
-    return;
-  }
+  if (l.inSlice) return;
   await retire(l, { endWalk: true });
 }
 

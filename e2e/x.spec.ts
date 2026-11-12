@@ -64,3 +64,259 @@ test('connect X from the sheet: a bookmarked tweet is found in search', async ({
   await expect(result).toContainText('Saved fake tweet number 7');
   await expect(result).toContainText('X');
 });
+
+// --- helpers for the tier, closed-window and failure cases ---------------------------------------
+
+interface XState {
+  connected: boolean;
+  firstImportDone: boolean;
+  lastSyncedAt?: number;
+  lastFullImport?: { at: number; outcome: string };
+  error?: { kind: string };
+  consecutiveFailures?: number;
+  session?: { mode: string; tabId: number };
+  job?: unknown;
+  lease?: unknown;
+}
+
+const stateOf = (sw: Worker) => call<XState | undefined>(sw, 'syncState', 'x');
+const bookmarkRequests = (x: FakeX) => x.requests().filter((r) => /\/Bookmarks$/.test(r.path)).length;
+
+/** Tabs open on the fake X origin, read through the service worker. */
+function tabsOn(sw: Worker, origin: string): Promise<number> {
+  return sw.evaluate(async (prefix) => {
+    const tabs = await (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<{ url?: string }[]> } } }).chrome.tabs.query({});
+    return tabs.filter((tab) => (tab.url ?? '').startsWith(prefix)).length;
+  }, origin);
+}
+
+/** Starts counting windows created from now on; read the total with `windowsCreated`. */
+async function watchWindows(sw: Worker): Promise<void> {
+  await sw.evaluate(() => {
+    const g = globalThis as unknown as { __created?: number; chrome: { windows: { onCreated: { addListener(f: () => void): void } } } };
+    if (g.__created === undefined) {
+      g.__created = 0;
+      g.chrome.windows.onCreated.addListener(() => {
+        g.__created = (g.__created ?? 0) + 1;
+      });
+    }
+    g.__created = 0;
+  });
+}
+const windowsCreated = (sw: Worker) => sw.evaluate(() => (globalThis as unknown as { __created?: number }).__created ?? 0);
+
+/** Closes the window that holds the capture tab (the user closing the import window). */
+function closeCaptureWindow(sw: Worker, origin: string): Promise<void> {
+  return sw.evaluate(async (prefix) => {
+    const api = (globalThis as unknown as {
+      chrome: { tabs: { query(q: object): Promise<{ url?: string; windowId: number }[]> }; windows: { remove(id: number): Promise<void> } };
+    }).chrome;
+    const tab = (await api.tabs.query({})).find((t) => (t.url ?? '').startsWith(prefix));
+    if (tab) await api.windows.remove(tab.windowId);
+  }, origin);
+}
+
+/** An automatic run through the alarm seam: age the last sync, then fire the resume alarm. */
+async function automaticRun(sw: Worker): Promise<void> {
+  await call(sw, 'ageSync', 'x', 26 * 60_000);
+  await call(sw, 'fireAlarm', 'diggit-resume');
+}
+
+/** Waits until a run has finished: no lease, no capture session, no tab on the fake origin. */
+async function settled(sw: Worker, x: FakeX): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const s = await stateOf(sw);
+        return !s?.lease && !s?.session && (await tabsOn(sw, x.origin)) === 0;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+}
+
+async function connectAndSettle(sw: Worker, page: Page, x: FakeX) {
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText(/Synced just now · \d+ items/, { timeout: 90_000 });
+  await settled(sw, x);
+  return row;
+}
+
+test('first import walks the whole list in a visible window and imports all 60', async ({ sw, context, x }) => {
+  test.setTimeout(120_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  await watchWindows(sw);
+  const row = await connectAndSettle(sw, page, x);
+  await expect(row).toContainText('60 items');
+  expect(await call(sw, 'itemCount', 'x')).toBe(60);
+  const state = await stateOf(sw);
+  expect(state?.firstImportDone).toBe(true);
+  expect(state?.lastFullImport?.outcome).toBe('reachedEnd');
+  // A user-started first import is the one case that opens a window.
+  expect(await windowsCreated(sw)).toBeGreaterThanOrEqual(1);
+});
+
+test('an automatic run reads one response in an inactive tab, never claims the list ended and opens no window', async ({
+  sw,
+  context,
+  x,
+}) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  await connectAndSettle(sw, page, x);
+  const before = await stateOf(sw);
+  const requestsBefore = bookmarkRequests(x);
+  await watchWindows(sw);
+
+  x.addNewOnTop(3);
+  await automaticRun(sw);
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBe(63);
+  await settled(sw, x);
+
+  // Exactly one Bookmarks request for the run: no scrolling.
+  expect(bookmarkRequests(x) - requestsBefore).toBe(1);
+  const after = await stateOf(sw);
+  expect(after?.lastFullImport).toEqual(before?.lastFullImport);
+  expect(after?.firstImportDone).toBe(true);
+  expect(await windowsCreated(sw)).toBe(0);
+  expect(await tabsOn(sw, x.origin)).toBe(0);
+});
+
+test('logged out of X shows Log in to X on the X row only', async ({ sw, context, x }) => {
+  test.setTimeout(90_000);
+  // No fake X cookie: the page redirects to the login flow.
+  await call(sw, 'setPlatformOrigin', 'x', x.origin);
+  await call(sw, 'setPacing', 0);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row.getByRole('button', { name: 'Log in to X' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('platform-reddit').getByRole('button', { name: /^Log in to/ })).toHaveCount(0);
+  await expect(page.getByTestId('platform-youtube').getByRole('button', { name: /^Log in to/ })).toHaveCount(0);
+});
+
+test('a 429 shows the back-off state on the X row', async ({ sw, context, x }) => {
+  test.setTimeout(90_000);
+  await prepare(sw, context, x);
+  x.rateLimit(true);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText('X asked Diggit to slow down. Retrying at', { timeout: 60_000 });
+  expect((await stateOf(sw))?.error?.kind).toBe('rate_limited');
+});
+
+test('no Bookmarks request on automatic runs: not synced, and the X row alone says Diggit needs an update', async ({
+  sw,
+  context,
+  x,
+}) => {
+  test.setTimeout(180_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  const row = await connectAndSettle(sw, page, x);
+  const synced = (await stateOf(sw))?.lastSyncedAt;
+  await sw.evaluate(() =>
+    (globalThis as unknown as { chrome: { storage: { local: { set(v: object): Promise<void> } } } }).chrome.storage.local.set({
+      'e2e.captureStallMs': 1500,
+    }),
+  );
+  x.noBookmarksRequest(true);
+
+  for (let run = 0; run < 3; run += 1) await call(sw, 'runSync', 'x');
+  const after = await stateOf(sw);
+  expect(after?.lastSyncedAt).toBe(synced);
+  expect(after?.error?.kind).toBe('schema_changed');
+  await expect(row).toContainText('Diggit needs an update for X');
+  await expect(row).not.toContainText(/Synced just now/);
+  // The same format failure under the same extension version is one event (04-01), so this kind shows
+  // the update state rather than the three-strike pause; the pause itself is proven by the logged-out case.
+  await expect(page.getByTestId('platform-reddit')).not.toContainText('needs an update');
+  await expect(page.getByTestId('platform-youtube')).not.toContainText('needs an update');
+});
+
+test('three automatic runs that find X logged out show Paused after repeated errors on the X row only', async ({
+  sw,
+  context,
+  x,
+}) => {
+  test.setTimeout(180_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  const row = await connectAndSettle(sw, page, x);
+  await sw.evaluate(() =>
+    (globalThis as unknown as { chrome: { storage: { local: { set(v: object): Promise<void> } } } }).chrome.storage.local.set({
+      'e2e.captureStallMs': 1500,
+    }),
+  );
+  await context.clearCookies();
+
+  for (let run = 0; run < 3; run += 1) await call(sw, 'runSync', 'x');
+  expect((await stateOf(sw))?.consecutiveFailures).toBe(3);
+  await expect(row).toContainText('Paused after repeated errors');
+  await expect(page.getByTestId('platform-reddit')).not.toContainText('Paused after repeated errors');
+  await expect(page.getByTestId('platform-youtube')).not.toContainText('Paused after repeated errors');
+});
+
+test('closing the import window mid-walk ends it quietly; automatic runs open no window', async ({ sw, context, x }) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, x);
+  await call(sw, 'setPacing', 4000);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText('Diggit opened a small window on x.com. Keep it open until the import finishes.', { timeout: 60_000 });
+  await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(1);
+
+  await closeCaptureWindow(sw, x.origin);
+  await expect(row).toContainText('Synced', { timeout: 60_000 });
+  await expect(row).not.toContainText(/error|slow down|Log in|Paused|blocking|format/i);
+  expect((await stateOf(sw))?.error).toBeUndefined();
+  await settled(sw, x);
+
+  await watchWindows(sw);
+  for (let run = 0; run < 2; run += 1) {
+    const requestsBefore = bookmarkRequests(x);
+    const syncedBefore = (await stateOf(sw))?.lastSyncedAt ?? 0;
+    await automaticRun(sw);
+    await expect.poll(async () => ((await stateOf(sw))?.lastSyncedAt ?? 0) > syncedBefore, { timeout: 60_000 }).toBe(true);
+    await settled(sw, x);
+    expect(bookmarkRequests(x) - requestsBefore).toBeLessThanOrEqual(1);
+  }
+  expect(await windowsCreated(sw)).toBe(0);
+});
+
+test('while the first import runs the page names X, never Reddit', async ({ sw, context, x }) => {
+  test.setTimeout(120_000);
+  await prepare(sw, context, x);
+  await call(sw, 'setPacing', 4000);
+  const page = await openApp(sw, context);
+  await expect(page.getByText('Nothing saved here yet')).toBeVisible();
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await page.keyboard.press('Escape');
+
+  const search = page.getByLabel('Search saved items');
+  await expect(search).toHaveAttribute('placeholder', 'Importing from X…', { timeout: 30_000 });
+  await expect(page.getByRole('status').filter({ hasText: ' · Still importing from X' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/importing[^.]*Reddit/i)).toHaveCount(0);
+});
+
+test('disconnecting X during a walk closes its capture window', async ({ sw, context, x }) => {
+  test.setTimeout(120_000);
+  await prepare(sw, context, x);
+  await call(sw, 'setPacing', 4000);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText('Diggit opened a small window on x.com', { timeout: 60_000 });
+  await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(1);
+
+  await row.getByRole('button', { name: 'Disconnect X' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect X', exact: true }).click();
+  await expect(row).toContainText('Not connected', { timeout: 30_000 });
+  await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(0);
+});
