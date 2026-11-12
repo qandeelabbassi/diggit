@@ -137,7 +137,13 @@ function PlatformRowContainer({ info, now }: { info: PlatformInfo; now: number }
         onCheckUpdates={() => void checkUpdates()}
         onDisconnect={() => setDisconnectOpen(true)}
       />
-      <DisconnectDialog open={disconnectOpen} onOpenChange={setDisconnectOpen} count={count} syncing={syncing} />
+      <DisconnectDialog
+        open={disconnectOpen}
+        onOpenChange={setDisconnectOpen}
+        platform={info.id}
+        count={count}
+        syncing={syncing}
+      />
     </>
   );
 }

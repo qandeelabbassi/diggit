@@ -31,6 +31,21 @@ export type StatusKind =
  */
 export const ATTENTION_KINDS: readonly ErrorKind[] = ['auth_required', 'schema_changed', 'unknown', 'platform_blocked'];
 
+const ERROR_KIND_SET: Record<ErrorKind, true> = {
+  auth_required: true,
+  rate_limited: true,
+  schema_changed: true,
+  network: true,
+  platform_blocked: true,
+  unknown: true,
+};
+
+/**
+ * Status kinds that lead the sentence with the alert icon: every error kind plus `paused`. Derived
+ * from the `ErrorKind` record above, so a new error kind cannot be left out of the row silently.
+ */
+export const ALERT_KINDS: readonly StatusKind[] = [...(Object.keys(ERROR_KIND_SET) as ErrorKind[]), 'paused'];
+
 /** Kinds whose sentence names the time the engine will retry. */
 const TIMED_KINDS: readonly ErrorKind[] = ['rate_limited', 'network', 'platform_blocked'];
 
@@ -460,6 +475,17 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
     account,
     actions: ['syncNow', 'disconnect'],
   };
+}
+
+/**
+ * The header's attention wording for the platforms that need it: one name (`X needs attention`), a
+ * count for several (`2 platforms need attention`), nothing for none. The indicator, the header
+ * button's tooltip and its accessible name all show this one text.
+ */
+export function attentionText(labels: readonly string[]): string | undefined {
+  if (labels.length === 0) return undefined;
+  if (labels.length === 1) return `${labels[0]} needs attention`;
+  return `${labels.length} platforms need attention`;
 }
 
 /** UI-SPEC copy, verbatim, for one error kind. `retryAt` is set for the timed kinds. */

@@ -6,9 +6,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/co
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { SyncStateRow } from '@/db/db';
 import type { PlatformInfo } from '@/sync/registry';
-import { deriveStatus, type StatusAction } from '@/sync/status';
-
-const ERROR_KINDS: string[] = ['auth_required', 'rate_limited', 'schema_changed', 'network', 'platform_blocked', 'unknown', 'paused'];
+import { ALERT_KINDS, deriveStatus, type StatusAction } from '@/sync/status';
 
 export interface PlatformRowProps {
   info: PlatformInfo;
@@ -65,8 +63,8 @@ export function PlatformRow({
     );
   }
 
-  const status = deriveStatus(row, { now, count, connecting, declined });
-  const showAlert = ERROR_KINDS.includes(status.kind);
+  const status = deriveStatus(row, { now, count, connecting, declined, platform: info.id });
+  const showAlert = ALERT_KINDS.includes(status.kind);
   const sentence = (
     <span className="inline-flex items-start gap-2">
       {showAlert && <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />}
@@ -80,14 +78,21 @@ export function PlatformRow({
     switch (action) {
       case 'connect':
         return (
-          <Button key={action} variant={variant} disabled={loading || status.connectDisabled} onClick={onConnect}>
+          <Button
+            key={action}
+            variant={variant}
+            // A label that names no platform (LinkedIn `Turn on…`) carries it in the accessible name.
+            {...(status.connectAriaLabel ? { 'aria-label': status.connectAriaLabel } : {})}
+            disabled={loading || status.connectDisabled}
+            onClick={onConnect}
+          >
             {status.connectLabel}
           </Button>
         );
       case 'login':
         return (
           <Button key={action} variant={variant} onClick={onLogin}>
-            Log in to Reddit
+            {status.loginLabel}
           </Button>
         );
       case 'checkUpdates':
@@ -102,7 +107,7 @@ export function PlatformRow({
             key={action}
             variant={variant}
             // The accessible name starts with the visible label (WCAG 2.5.3) and names the platform so rows stay distinct.
-            aria-label={`${status.syncNowLabel} for Reddit`}
+            aria-label={`${status.syncNowLabel} for ${info.label}`}
             disabled={loading || status.syncNowDisabled}
             onClick={onSyncNow}
           >
@@ -112,7 +117,7 @@ export function PlatformRow({
       case 'disconnect':
         return (
           <Button key={action} variant="ghost" disabled={loading} onClick={onDisconnect}>
-            Disconnect Reddit
+            {status.disconnectLabel}
           </Button>
         );
     }
@@ -136,6 +141,7 @@ export function PlatformRow({
           )}
         </ItemDescription>
         {status.finePrint && <p className="text-xs text-muted-foreground">{status.finePrint}</p>}
+        {status.windowNote && <p className="text-xs text-muted-foreground">{status.windowNote}</p>}
       </ItemContent>
       <ItemActions className="flex-wrap">{status.actions.map(button)}</ItemActions>
     </Item>

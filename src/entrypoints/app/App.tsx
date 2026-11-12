@@ -17,10 +17,11 @@ import { useBrowseIds } from '@/hooks/use-browse-ids';
 import { useRoute } from '@/hooks/use-route';
 import { useSemanticStatus } from '@/hooks/use-semantic-status';
 import { useSearch } from '@/hooks/use-search';
-import { useDerivedStatus } from '@/hooks/use-sync-status';
+import { useAllDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { awaitSeedGate, seedFailureProbe, useFirstReadHeld } from '@/lib/test-hooks';
+import { attentionText, importingCopy } from '@/sync/status';
 
 const LARGE_LIBRARY = 10_000;
 const STANDARD_LIBRARY = buildStandardLibrary(0).length;
@@ -116,22 +117,36 @@ function Library() {
   const seedingRef = useRef(false);
   const forceFocus = useRef(false);
   const [platformsOpen, setPlatformsOpen] = useState(false);
-  const reddit = useDerivedStatus('reddit');
-  const attentionCount = reddit.status.attention ? 1 : 0;
-  const syncingAny = reddit.status.syncing;
-  // A first import is running: connected, syncing, and the first full walk has not finished.
-  const firstImportRunning = reddit.status.syncing && reddit.row?.connected === true && reddit.row.firstImportDone === false;
+  const { ready: syncReady, entries } = useAllDerivedStatus();
+  const attentionLabels = entries.filter((entry) => entry.status.attention).map((entry) => entry.info.label);
+  const attention = attentionText(attentionLabels);
+  const syncingAny = entries.some((entry) => entry.status.syncing);
+  // A first import is running for these platforms: connected, syncing, the first full walk has not
+  // finished, and not parked as a partial import (a permanently partial row never claims to import).
+  const importingLabels = entries
+    .filter(
+      (entry) =>
+        entry.status.syncing &&
+        entry.row?.connected === true &&
+        entry.row.firstImportDone === false &&
+        !entry.row.partialImport,
+    )
+    .map((entry) => entry.info.label);
+  const firstImportRunning = importingLabels.length > 0;
+  const importing = importingCopy(importingLabels);
 
-  // Toast once when the first import finishes while this page is open.
+  // Toast once when Reddit's first import finishes while this page is open.
+  const reddit = entries.find((entry) => entry.info.id === 'reddit');
   const wasImporting = useRef<boolean | undefined>(undefined);
-  const firstImportDone = reddit.row?.firstImportDone;
+  const firstImportDone = reddit?.row?.firstImportDone;
+  const redditCount = reddit?.count ?? 0;
   useEffect(() => {
     if (firstImportDone === undefined) return;
     if (wasImporting.current === true && firstImportDone) {
-      notify(`Reddit import finished. ${formatCount(reddit.count)} items are searchable.`);
+      notify(`Reddit import finished. ${formatCount(redditCount)} items are searchable.`);
     }
     wasImporting.current = !firstImportDone;
-  }, [firstImportDone, reddit.count]);
+  }, [firstImportDone, redditCount]);
 
   // The seed only counts as done once the new rows reach the page, so first run never flashes in between.
   if (phase === 'settling' && total !== undefined && total > 0) setPhase('idle');
@@ -143,7 +158,7 @@ function Library() {
   if (dbFailed || search.status === 'error') view = 'error';
   else if (seeding) view = 'seeding';
   else if (total === undefined) view = 'pending';
-  else if (total === 0) view = !reddit.ready ? 'pending' : firstImportRunning ? 'importing' : 'first-run';
+  else if (total === 0) view = !syncReady ? 'pending' : firstImportRunning ? 'importing' : 'first-run';
   else if (searching && search.response?.total === 0) view = 'no-match';
   else view = 'list';
 
@@ -161,7 +176,7 @@ function Library() {
     dbFailed || view === 'pending' || view === 'seeding' || view === 'importing' || view === 'first-run';
   let placeholder = SEARCH_PLACEHOLDER;
   if (view === 'seeding') placeholder = 'Loading sample library…';
-  else if (view === 'importing') placeholder = 'Importing from Reddit…';
+  else if (view === 'importing') placeholder = importing.placeholder;
   else if (view === 'first-run') placeholder = 'Load a library to search';
 
   // A database that cannot open is an error state, not a blank page.
@@ -260,14 +275,14 @@ function Library() {
 
   let statusText = '';
   if (view === 'seeding') statusText = `Adding ${formatCount(seedSize)} sample items`;
-  else if (view === 'importing') statusText = 'Importing your Reddit saves';
+  else if (view === 'importing') statusText = importing.status;
   else if (view === 'list' || view === 'error') {
     if (total !== undefined && total > 0) {
       if (building) statusText = 'Getting search ready…';
       else {
         if (searching && search.response) statusText = countLabel(search.response.total, 'search', query.trim());
         else statusText = countLabel(total, 'browse');
-        if (view === 'list' && firstImportRunning) statusText += ' · Still importing from Reddit';
+        if (view === 'list' && firstImportRunning) statusText += importing.suffix;
       }
     }
   }
@@ -281,11 +296,8 @@ function Library() {
     <div className="@container min-h-svh">
       <Header busy={seeding || building || syncingAny}>
         <div className="flex items-center gap-2">
-          <SyncIndicator syncing={syncingAny} attentionCount={attentionCount} />
-          <PlatformsButton
-            onClick={() => setPlatformsOpen(true)}
-            attention={attentionCount > 0 ? 'Reddit needs attention' : undefined}
-          />
+          <SyncIndicator syncing={syncingAny} attentionLabels={attentionLabels} />
+          <PlatformsButton onClick={() => setPlatformsOpen(true)} attention={attention} />
         </div>
         <PlatformsSheet open={platformsOpen} onOpenChange={setPlatformsOpen} />
         <DemoSwitch
