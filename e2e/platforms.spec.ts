@@ -91,7 +91,12 @@ test('nothing connected: Sync all is disabled with its note, other platforms are
   await openSheet(page);
   await expect(page.getByRole('button', { name: 'Sync all' })).toBeDisabled();
   await expect(page.getByText('Connect a platform to sync it.')).toBeVisible();
-  for (const id of ['x', 'youtube', 'linkedin']) {
+  // YouTube is live (a Connect row); X and LinkedIn stay Coming soon until their connectors ship.
+  const youtube = page.getByTestId('platform-youtube');
+  await expect(youtube).toContainText('Not connected');
+  await expect(youtube.getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
+  await expect(youtube).not.toContainText('Coming soon');
+  for (const id of ['x', 'linkedin']) {
     await expect(page.getByTestId(`platform-${id}`)).toContainText('Coming soon');
   }
 });

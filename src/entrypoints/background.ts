@@ -18,6 +18,7 @@ import {
   SYNC_ALARM,
   connectPlatform,
   disconnect,
+  e2eOriginKey,
   ensureAlarms,
   handleAccessRemoved,
   requestRun,
@@ -150,6 +151,14 @@ export default defineBackground(() => {
     // Opens later offscreen documents without the model (true) or with it (false); see `?embed=off`.
     const setEmbeddingOff = (off: boolean) => browser.storage.local.set({ [E2E_EMBED_OFF_KEY]: off });
     const setRedditOrigin = (url: string) => browser.storage.local.set({ [E2E_ORIGIN_KEY]: url });
+    // Points a platform's connector at its local fake server (the Reddit hook above predates this one).
+    const setPlatformOrigin = (platform: Platform, url: string) =>
+      browser.storage.local.set({ [e2eOriginKey(platform)]: url });
+    // Makes the last sync look older, so the next alarm treats the platform as due (INCREMENTAL_MIN_AGE_MS).
+    const ageSync = (platform: Platform, ms: number) =>
+      getSyncState(platform).then((row) => upsertSyncState(platform, { lastSyncedAt: (row?.lastSyncedAt ?? Date.now()) - ms }));
+    // Fires one of the sync alarms through the real onAlarm listener (no delay floor in an unpacked build).
+    const fireAlarm = (name: string) => browser.alarms.create(name, { when: Date.now() + 50 });
     const setTransport = (kind: 'sw-fetch' | 'tab-fetch') => browser.storage.local.set({ [E2E_TRANSPORT_KEY]: kind });
     const setPacing = (ms: number | null) =>
       ms === null ? browser.storage.local.remove(E2E_PACING_KEY) : browser.storage.local.set({ [E2E_PACING_KEY]: ms });
@@ -259,6 +268,9 @@ export default defineBackground(() => {
       searchKeyword,
       setEmbeddingOff,
       setRedditOrigin,
+      setPlatformOrigin,
+      ageSync,
+      fireAlarm,
       setTransport,
       probeReddit,
       setPacing,

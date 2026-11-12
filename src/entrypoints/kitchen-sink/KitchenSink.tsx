@@ -73,7 +73,9 @@ const HIGHLIGHTED = pick('item containing "pricing"', standard.find((i) => /pric
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const REDDIT_INFO = PLATFORMS[0]!;
-const COMING_SOON = PLATFORMS.filter((info) => !info.available);
+// Every platform after Reddit, each as the sheet shows it with nothing connected: a live Connect row once its
+// connector has shipped (YouTube), `Coming soon` until then. The per-state rows for them land in 04-12.
+const OTHER_PLATFORMS = PLATFORMS.filter((info) => info.id !== 'reddit');
 
 function redditItem(fields: Pick<Item, 'id' | 'kind' | 'title' | 'text'> & Partial<Item>): Item {
   return {
@@ -518,7 +520,7 @@ export default function KitchenSink() {
                 <StaticPlatformRow state={state} />
               </div>
             ))}
-            {COMING_SOON.map((info) => (
+            {OTHER_PLATFORMS.map((info) => (
               <PlatformRow
                 key={info.id}
                 info={info}

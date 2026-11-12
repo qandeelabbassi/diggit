@@ -81,11 +81,11 @@ export default defineConfig(
     },
   },
   {
-    // SYNC-07: nothing in src talks to a network except the two transports, which are GET-only by
-    // construction. A write path to a platform has to get past this rule, the transport tests and
+    // SYNC-07: nothing in src talks to a network except the three transports. Two are GET-only by
+    // construction; transport-youtube.ts also holds the one allow-listed continuation POST. A write path to a platform has to get past this rule, the transport tests and
     // the fake server's request-log assertion.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/sync/transport-fetch.ts', 'src/sync/transport-tab.ts'],
+    ignores: ['src/sync/transport-fetch.ts', 'src/sync/transport-tab.ts', 'src/sync/transport-youtube.ts'],
     rules: {
       'no-restricted-globals': ['error', ...networkGlobals(['fetch', 'XMLHttpRequest'])],
     },
