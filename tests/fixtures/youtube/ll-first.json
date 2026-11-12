@@ -1,0 +1,117 @@
+{
+  "initialData": {
+    "header": {
+      "playlistHeaderRenderer": {
+        "playlistId": "LL",
+        "title": { "simpleText": "Liked videos" },
+        "ownerText": { "runs": [{ "text": "Synthetic Viewer" }] }
+      }
+    },
+    "contents": {
+      "twoColumnBrowseResultsRenderer": {
+        "tabs": [
+          {
+            "tabRenderer": {
+              "content": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "itemSectionRenderer": {
+                        "contents": [
+                          {
+                            "playlistVideoListRenderer": {
+                              "playlistId": "LL",
+                              "contents": [
+                                {
+                                  "playlistVideoRenderer": {
+                                    "videoId": "SynSh000003",
+                                    "title": { "simpleText": "Sourdough starter basics" },
+                                    "shortBylineText": { "runs": [{ "text": "Kitchen Synthetic" }] },
+                                    "lengthSeconds": "1325",
+                                    "thumbnail": {
+                                      "thumbnails": [
+                                        { "url": "https://i.ytimg.com/vi/SynSh000003/hqdefault.jpg", "width": 336, "height": 188 }
+                                      ]
+                                    },
+                                    "videoInfo": { "runs": [{ "text": "480K views" }, { "text": " • " }, { "text": "5 months ago" }] },
+                                    "isPlayable": true
+                                  }
+                                },
+                                {
+                                  "playlistVideoRenderer": {
+                                    "videoId": "SynLL000001",
+                                    "title": { "runs": [{ "text": "Notes on retrieval augmented generation" }] },
+                                    "shortBylineText": { "runs": [{ "text": "Papers Synthetic" }] },
+                                    "lengthSeconds": "2710",
+                                    "thumbnail": {
+                                      "thumbnails": [
+                                        { "url": "https://i.ytimg.com/vi/SynLL000001/hqdefault.jpg", "width": 336, "height": 188 }
+                                      ]
+                                    },
+                                    "videoInfo": { "runs": [{ "text": "31K views" }, { "text": " • " }, { "text": "2 days ago" }] },
+                                    "isPlayable": true
+                                  }
+                                },
+                                {
+                                  "playlistVideoRenderer": {
+                                    "videoId": "SynPr000001",
+                                    "title": { "simpleText": "[Private video]" },
+                                    "isPlayable": false
+                                  }
+                                },
+                                {
+                                  "playlistVideoRenderer": {
+                                    "videoId": "SynDe000001",
+                                    "title": { "simpleText": "[Deleted video]" },
+                                    "isPlayable": false
+                                  }
+                                },
+                                {
+                                  "playlistVideoRenderer": {
+                                    "title": { "simpleText": "Entry that lost its video id" },
+                                    "isPlayable": false
+                                  }
+                                },
+                                {
+                                  "continuationItemRenderer": {
+                                    "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+                                    "continuationEndpoint": {
+                                      "clickTrackingParams": "synthetic",
+                                      "continuationCommand": { "token": "LL_TOKEN_PAGE_2", "request": "CONTINUATION_REQUEST_TYPE_BROWSE" }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "ytcfg": {
+    "LOGGED_IN": true,
+    "SESSION_INDEX": 0,
+    "INNERTUBE_CONTEXT_CLIENT_NAME": 1,
+    "INNERTUBE_CONTEXT_CLIENT_VERSION": "2.20260101.00.00",
+    "INNERTUBE_CONTEXT": {
+      "client": {
+        "hl": "en",
+        "gl": "US",
+        "clientName": "WEB",
+        "clientVersion": "2.20260101.00.00",
+        "visitorData": "SYNTHETIC_VISITOR_DATA",
+        "userAgent": "Mozilla/5.0 (synthetic) AppleWebKit/537.36"
+      },
+      "user": { "lockedSafetyMode": false },
+      "request": { "useSsl": true, "internalExperimentFlags": [] }
+    }
+  }
+}

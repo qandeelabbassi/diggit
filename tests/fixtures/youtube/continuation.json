@@ -1,0 +1,47 @@
+{
+  "responseContext": { "visitorData": "SYNTHETIC_VISITOR_DATA" },
+  "onResponseReceivedActions": [
+    {
+      "clickTrackingParams": "synthetic",
+      "appendContinuationItemsAction": {
+        "continuationItems": [
+          {
+            "playlistVideoRenderer": {
+              "videoId": "SynWL000004",
+              "title": { "runs": [{ "text": "Zero downtime database migrations" }] },
+              "shortBylineText": { "runs": [{ "text": "Data Synthetic" }] },
+              "lengthSeconds": "1800",
+              "thumbnail": {
+                "thumbnails": [{ "url": "https://i.ytimg.com/vi/SynWL000004/hqdefault.jpg", "width": 336, "height": 188 }]
+              },
+              "videoInfo": { "runs": [{ "text": "2.2K views" }, { "text": " • " }, { "text": "4 days ago" }] },
+              "isPlayable": true
+            }
+          },
+          {
+            "playlistVideoRenderer": {
+              "videoId": "SynWL000005",
+              "title": { "simpleText": "Garden layout for small balconies" },
+              "shortBylineText": { "runs": [{ "text": "Green Synthetic" }] },
+              "lengthSeconds": "605",
+              "thumbnail": {
+                "thumbnails": [{ "url": "https://i.ytimg.com/vi/SynWL000005/hqdefault.jpg", "width": 336, "height": 188 }]
+              },
+              "videoInfo": { "runs": [{ "text": "77K views" }, { "text": " • " }, { "text": "Streamed 2 months ago" }] },
+              "isPlayable": true
+            }
+          },
+          {
+            "continuationItemRenderer": {
+              "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+              "continuationEndpoint": {
+                "clickTrackingParams": "synthetic",
+                "continuationCommand": { "token": "WL_TOKEN_PAGE_3", "request": "CONTINUATION_REQUEST_TYPE_BROWSE" }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
