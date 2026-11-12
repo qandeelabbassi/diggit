@@ -11,9 +11,11 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import type { Platform } from '@/db/db';
 import { formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { bgMsg } from '@/messaging/protocol';
+import { PLATFORM_COPY } from '@/sync/status';
 
 /**
  * Solid destructive fill for the confirm. The generated tinted `destructive` variant measures 3.97:1
@@ -25,7 +27,7 @@ import { bgMsg } from '@/messaging/protocol';
 const DESTRUCTIVE_CONFIRM =
   'bg-destructive text-primary-foreground hover:bg-destructive hover:ring-3 hover:ring-destructive/30 dark:bg-destructive dark:hover:bg-destructive';
 
-const plural =new Intl.PluralRules('en');
+const plural = new Intl.PluralRules('en');
 
 /** `1 item`, `412 items`, `1,000 items`. */
 function items(n: number): string {
@@ -35,20 +37,24 @@ function items(n: number): string {
 export interface DisconnectDialogProps {
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** Live count of Reddit's real items; the delete checkbox is omitted at 0. */
+  /** The platform being disconnected; every string and the `sync.disconnect` payload follow it. */
+  platform: Platform;
+  /** Live count of the platform's real items; the delete checkbox is omitted at 0. */
   count: number;
-  /** The Reddit row is syncing right now, so the description says the sync will stop. */
+  /** The platform's row is syncing right now, so the description says the sync will stop. */
   syncing: boolean;
 }
 
 /**
- * `Disconnect Reddit?` confirmation. The safe path is the visual default: `Keep Reddit connected`
- * takes initial focus, the delete box starts unticked, and the destructive confirm exists only
- * while the box is ticked. Confirming sends `sync.disconnect`; a failure closes the dialog with a
- * toast and leaves the row as it was. The dialog is max-w-lg from sm up so the destructive confirm
- * fits beside `Keep Reddit connected` (G-02-10), and the footer wraps rather than overflowing.
+ * `Disconnect {platform}?` confirmation (`Turn off LinkedIn?` for the opt-in platform). The safe
+ * path is the visual default: the dismiss button takes initial focus, the delete box starts
+ * unticked, and the destructive confirm exists only while the box is ticked. Confirming sends
+ * `sync.disconnect`; a failure closes the dialog with a toast and leaves the row as it was. All
+ * wording comes from `PLATFORM_COPY`. The dialog is max-w-lg from sm up so the destructive confirm
+ * fits beside the dismiss button (G-02-10), and the footer wraps rather than overflowing.
  */
-export function DisconnectDialog({ open, onOpenChange, count, syncing }: DisconnectDialogProps) {
+export function DisconnectDialog({ open, onOpenChange, platform, count, syncing }: DisconnectDialogProps) {
+  const copy = PLATFORM_COPY[platform];
   const [deleteData, setDeleteData] = useState(false);
   const [running, setRunning] = useState(false);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -63,10 +69,10 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
   async function confirm() {
     setRunning(true);
     try {
-      const { deleted } = await bgMsg.sendMessage('sync.disconnect', { platform: 'reddit', deleteData: destructive });
-      notify(destructive ? `Reddit disconnected and ${items(deleted)} deleted.` : 'Reddit disconnected. Your items are still here.');
+      const { deleted } = await bgMsg.sendMessage('sync.disconnect', { platform, deleteData: destructive });
+      notify(destructive ? copy.toasts.disconnectedDeleted(items(deleted)) : copy.toasts.disconnectedKept);
     } catch {
-      notify("Couldn't finish disconnecting Reddit. Try again.");
+      notify(copy.toasts.disconnectFailed);
     } finally {
       setRunning(false);
       close();
@@ -85,10 +91,10 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
     >
       <AlertDialogContent initialFocus={keepRef} className="data-[size=default]:sm:max-w-lg">
         <AlertDialogHeader>
-          <AlertDialogTitle>Disconnect Reddit?</AlertDialogTitle>
+          <AlertDialogTitle>{copy.disconnectDialog.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            Diggit will stop syncing Reddit and give back its access to reddit.com. Nothing changes on your Reddit account.
-            {syncing && ' The current sync will stop.'}
+            {copy.disconnectDialog.description}
+            {syncing && copy.disconnectDialog.syncingNote}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {canDelete && (
@@ -100,20 +106,18 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
               onCheckedChange={(next) => setDeleteData(next)}
             />
             <Label htmlFor="disconnect-delete-items" className="text-sm">
-              {`Also delete Reddit's ${items(count)} from Diggit`}
+              {copy.disconnectDialog.deleteLabel(items(count))}
             </Label>
           </div>
         )}
         {canDelete && (
           <p aria-live="polite" className="text-xs text-muted-foreground empty:hidden">
-            {deleteData
-              ? "This can't be undone. Connecting again re-imports what Reddit still lists, up to your 1,000 most recent saves."
-              : null}
+            {deleteData ? copy.disconnectDialog.deleteHelper : null}
           </p>
         )}
         <AlertDialogFooter className="sm:flex-wrap">
           <AlertDialogCancel ref={keepRef} disabled={running}>
-            Keep Reddit connected
+            {copy.disconnectDialog.keep}
           </AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? 'destructive' : 'default'}
@@ -121,7 +125,7 @@ export function DisconnectDialog({ open, onOpenChange, count, syncing }: Disconn
             disabled={running}
             onClick={() => void confirm()}
           >
-            {destructive ? 'Disconnect Reddit and delete items' : 'Disconnect Reddit'}
+            {destructive ? copy.disconnectDialog.confirmDelete : copy.disconnectDialog.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

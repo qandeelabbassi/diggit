@@ -175,3 +175,36 @@ test('header: Syncing… during import, nothing after, finish toast exactly once
   await expect(row).toContainText('Synced just now · 250 items');
   await expect(page.getByText('Reddit import finished.')).toHaveCount(0);
 });
+
+test('three automatic failures pause the row; Try again resumes it', async ({ sw, context, reddit, snapshot }) => {
+  test.setTimeout(90_000);
+  expect(snapshot).toHaveLength(250);
+  // The first page lands, then Reddit answers every request as a logged-out session (auth_required).
+  reddit.logout(1);
+  await prepare(sw, context, reddit);
+  expect(((await hook(sw, 'connect', 'reddit')) as { ok: boolean }).ok).toBe(true);
+  const failures = async () =>
+    (await hook<{ consecutiveFailures?: number }>(sw, 'syncState', 'reddit')).consecutiveFailures;
+  await expect.poll(failures, { timeout: 30_000 }).toBe(1);
+
+  // Two more automatic (not user-started) runs fail the same way and reach the pause.
+  await hook(sw, 'runSync', 'reddit');
+  await hook(sw, 'runSync', 'reddit');
+  await expect.poll(failures).toBe(3);
+
+  const page = await openApp(sw, context);
+  const row = await openSheet(page);
+  await expect(row).toContainText('Paused after repeated errors');
+  const tryAgain = row.getByRole('button', { name: 'Try again for Reddit' });
+  await expect(tryAgain).toBeVisible();
+  await expect(tryAgain).toHaveText('Try again');
+  // A paused platform counts toward the header attention.
+  await expect(page.getByRole('status').filter({ hasText: 'Reddit needs attention' })).toBeVisible();
+
+  // Reddit recovers; a user-started run bypasses the pause and finishes the import.
+  reddit.restore();
+  await tryAgain.click();
+  await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
+  await expect(row).not.toContainText('Paused after repeated errors');
+  await expect(page.getByTestId('attention-icon')).toHaveCount(0);
+});

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { attentionText } from '@/sync/status';
 
 /** Screen readers hear a change at most this often (same throttle as the search status line). */
 const ANNOUNCE_EVERY_MS = 500;
@@ -6,16 +7,13 @@ const ANNOUNCE_EVERY_MS = 500;
 export interface SyncIndicatorProps {
   /** Any platform is syncing. */
   syncing: boolean;
-  /** How many platforms need attention. */
-  attentionCount: number;
+  /** Labels of the platforms that need attention, in `PLATFORMS` order. */
+  attentionLabels: readonly string[];
 }
 
-/** `Syncing…` > `Reddit needs attention` / `{n} platforms need attention` > nothing. */
-export function SyncIndicator({ syncing, attentionCount }: SyncIndicatorProps) {
-  let text = '';
-  if (syncing) text = 'Syncing…';
-  else if (attentionCount === 1) text = 'Reddit needs attention';
-  else if (attentionCount > 1) text = `${attentionCount} platforms need attention`;
+/** `Syncing…` > `{L} needs attention` / `{n} platforms need attention` > nothing. */
+export function SyncIndicator({ syncing, attentionLabels }: SyncIndicatorProps) {
+  const text = syncing ? 'Syncing…' : (attentionText(attentionLabels) ?? '');
 
   const [shown, setShown] = useState(text);
   const lastChange = useRef(0);

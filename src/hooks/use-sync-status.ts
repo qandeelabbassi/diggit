@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db, type Platform, type SyncStateRow } from '@/db/db';
+import { PLATFORMS, type PlatformInfo } from '@/sync/registry';
 import { deriveStatus, type DerivedStatus } from '@/sync/status';
 
 export interface SyncStatus {
@@ -37,5 +38,47 @@ export function useNow(everyMs = 60_000): number {
 export function useDerivedStatus(platform: Platform): SyncStatus & { status: DerivedStatus } {
   const sync = useSyncStatus(platform);
   const now = useNow();
-  return { ...sync, status: deriveStatus(sync.row, { now, count: sync.count, connecting: false, declined: false }) };
+  return { ...sync, status: deriveStatus(sync.row, { now, count: sync.count, connecting: false, declined: false, platform }) };
+}
+
+export interface PlatformStatusEntry {
+  info: PlatformInfo;
+  row: SyncStateRow | undefined;
+  /** Live count of the platform's real (non-demo) items. */
+  count: number;
+  status: DerivedStatus;
+}
+
+/**
+ * Every platform's sync row, live item count and derived status in one live query, in `PLATFORMS`
+ * order. Used where one decision spans platforms (header attention, `Sync all`, the importing
+ * wording); a single platform's row still reads `useSyncStatus`. No permission prompt is involved,
+ * so `connecting` and `declined` are always false here.
+ */
+export function useAllDerivedStatus(): { ready: boolean; entries: PlatformStatusEntry[] } {
+  const loaded = useLiveQuery(
+    () =>
+      Promise.all(
+        PLATFORMS.map(async (info) => {
+          const [row, count] = await Promise.all([
+            db.syncState.get(info.id),
+            db.items.where('[platform+isDemo]').equals([info.id, 0]).count(),
+          ]);
+          return { info, row, count };
+        }),
+      ),
+    [],
+  );
+  const now = useNow();
+  const entries = (loaded ?? []).map((entry) => ({
+    ...entry,
+    status: deriveStatus(entry.row, {
+      now,
+      count: entry.count,
+      connecting: false,
+      declined: false,
+      platform: entry.info.id,
+    }),
+  }));
+  return { ready: loaded !== undefined, entries };
 }

@@ -38,6 +38,7 @@ import type { Item, SyncStateRow } from '@/db/db';
 import { generateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { PLATFORMS } from '@/sync/registry';
+import { attentionText } from '@/sync/status';
 
 /** A fixed clock, so relative dates ("3 days ago", "Mar 2026") never change between runs. */
 const NOW = Date.UTC(2026, 9, 31, 12, 0, 0);
@@ -217,14 +218,12 @@ function StaticPlatformRow({ state }: { state: RowState }) {
 }
 
 /** The header as the app composes it: indicator and Platforms button inside the page header. */
-function HeaderState({ syncing = false, attentionCount = 0 }: { syncing?: boolean; attentionCount?: number }) {
-  const attention =
-    attentionCount === 1 ? 'Reddit needs attention' : attentionCount > 1 ? `${attentionCount} platforms need attention` : undefined;
+function HeaderState({ syncing = false, attentionLabels = [] }: { syncing?: boolean; attentionLabels?: string[] }) {
   return (
     <Header busy={syncing}>
       <div className="flex items-center gap-2">
-        <SyncIndicator syncing={syncing} attentionCount={attentionCount} />
-        <PlatformsButton onClick={noop} attention={attention} />
+        <SyncIndicator syncing={syncing} attentionLabels={attentionLabels} />
+        <PlatformsButton onClick={noop} attention={attentionText(attentionLabels)} />
       </div>
     </Header>
   );
@@ -486,16 +485,16 @@ export default function KitchenSink() {
               <HeaderState syncing />
             </div>
             <div className="border border-border" data-testid="p2-header-attention-one">
-              <HeaderState attentionCount={1} />
+              <HeaderState attentionLabels={['Reddit']} />
             </div>
             <div className="border border-border" data-testid="p2-header-attention-many">
-              <HeaderState attentionCount={2} />
+              <HeaderState attentionLabels={['Reddit', 'X']} />
             </div>
             <div className="@container w-130 max-w-full border border-border" data-testid="p2-header-narrow-syncing">
               <HeaderState syncing />
             </div>
             <div className="@container w-130 max-w-full border border-border" data-testid="p2-header-narrow-attention">
-              <HeaderState attentionCount={1} />
+              <HeaderState attentionLabels={['Reddit']} />
             </div>
           </div>
         </Group>
@@ -580,6 +579,7 @@ export default function KitchenSink() {
             onOpenChange={(open) => {
               if (!open) setDialog(null);
             }}
+            platform="reddit"
             count={(dialog ?? lastDialog).count}
             syncing={(dialog ?? lastDialog).syncing}
           />
