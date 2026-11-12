@@ -32,11 +32,6 @@ export interface XConnectorOptions {
   clock?: () => number;
 }
 
-/** The capture hook also records the page's own `x-rate-limit-reset` header when it can read it. */
-interface XCapturedResponse extends CapturedResponse {
-  rateReset?: unknown;
-}
-
 /**
  * Runs inside the x.com page (ISOLATED world) as an account extractor, so it must stay
  * self-contained: no imports, no closure variables. It reads the side-nav account switcher text
@@ -196,7 +191,7 @@ export function createXConnector(options: XConnectorOptions): Connector {
       throw new ConnectorError('network', 'X capture-stalled: no further Bookmarks response arrived');
     }
 
-    const response: XCapturedResponse = result.response;
+    const response: CapturedResponse = result.response;
     const verdict = classifyCaptured({ status: response.status, rateReset: response.rateReset }, clock());
     if (verdict.kind !== 'ok') {
       throw new ConnectorError(verdict.kind, `X responded with status ${response.status}`, {
