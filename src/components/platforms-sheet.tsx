@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { DisconnectDialog } from '@/components/disconnect-dialog';
+import { LinkedInConsentDialog } from '@/components/linkedin-consent-dialog';
 import { PlatformRow } from '@/components/platform-row';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -37,6 +38,7 @@ function PlatformRowContainer({ info, now }: { info: PlatformInfo; now: number }
   const [declined, setDeclined] = useState(false);
   const [updateLocked, setUpdateLocked] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusListener = useRef<(() => void) | undefined>(undefined);
 
@@ -70,7 +72,11 @@ function PlatformRowContainer({ info, now }: { info: PlatformInfo; now: number }
         setDeclined(true);
         return;
       }
-      const result = await bgMsg.sendMessage('sync.connect', { platform: info.id });
+      // An opt-in platform stores the moment its notice was accepted; the background refuses it without one.
+      const result = await bgMsg.sendMessage('sync.connect', {
+        platform: info.id,
+        ...(info.requiresConsent ? { consentAt: Date.now() } : {}),
+      });
       if (result.ok) {
         notify(PLATFORM_COPY[info.id].toasts.connected);
       } else {
@@ -83,6 +89,8 @@ function PlatformRowContainer({ info, now }: { info: PlatformInfo; now: number }
       notify("Diggit couldn't reach its background worker. Try again.");
     } finally {
       setConnecting(false);
+      // The notice closes on any outcome; a row that did not turn on gets focus back on its button.
+      setConsentOpen(false);
     }
   }
 
@@ -131,12 +139,20 @@ function PlatformRowContainer({ info, now }: { info: PlatformInfo; now: number }
         declined={declined}
         loading={!ready}
         checkUpdatesDisabled={updateLocked}
-        onConnect={() => void connect()}
+        onConnect={() => (info.requiresConsent ? setConsentOpen(true) : void connect())}
         onSyncNow={syncNow}
         onLogin={login}
         onCheckUpdates={() => void checkUpdates()}
         onDisconnect={() => setDisconnectOpen(true)}
       />
+      {info.requiresConsent && (
+        <LinkedInConsentDialog
+          open={consentOpen}
+          onOpenChange={setConsentOpen}
+          waiting={connecting}
+          onConfirm={() => void connect()}
+        />
+      )}
       <DisconnectDialog
         open={disconnectOpen}
         onOpenChange={setDisconnectOpen}

@@ -101,7 +101,7 @@ export default defineBackground(() => {
   });
   bgMsg.onMessage('sync.connect', async ({ data, sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
-    return connectPlatform(data.platform);
+    return connectPlatform(data.platform, data.consentAt);
   });
   bgMsg.onMessage('sync.run', async ({ data, sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');

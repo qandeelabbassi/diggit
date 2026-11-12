@@ -7,7 +7,7 @@ import type { FailureKind } from '@/embed/failure';
 export interface BackgroundProtocol {
   'offscreen.ensure'(): { created: boolean };
   /** Connects a platform whose host permission the page has already obtained, and starts the import. */
-  'sync.connect'(data: { platform: Platform }): { ok: boolean };
+  'sync.connect'(data: { platform: Platform; consentAt?: number }): { ok: boolean };
   /** Starts a sync for one platform or every eligible one; returns the platforms actually started. */
   'sync.run'(data: { platform: Platform | 'all' }): { started: Platform[] };
   /**

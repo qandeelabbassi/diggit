@@ -80,7 +80,7 @@ test('declined prompt keeps Connect Reddit and says nothing was connected', asyn
   expect(reddit.requests()).toHaveLength(0);
 });
 
-test('nothing connected: Sync all is disabled with its note, only LinkedIn is Coming soon', async ({
+test('nothing connected: Sync all is disabled with its note, LinkedIn is Off with Turn on…', async ({
   sw,
   context,
   reddit,
@@ -92,17 +92,21 @@ test('nothing connected: Sync all is disabled with its note, only LinkedIn is Co
   await openSheet(page);
   await expect(page.getByRole('button', { name: 'Sync all' })).toBeDisabled();
   await expect(page.getByText('Connect a platform to sync it.')).toBeVisible();
-  // YouTube and X are live (Connect rows); LinkedIn stays Coming soon until its connector ships.
+  // YouTube and X are live (Connect rows); LinkedIn is live as an opt-in row that reads Off.
   const youtube = page.getByTestId('platform-youtube');
   await expect(youtube).toContainText('Not connected');
   await expect(youtube.getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
-  await expect(youtube).not.toContainText('Coming soon');
+  await expect(youtube).not.toContainText(/coming soon/i);
   const x = page.getByTestId('platform-x');
   await expect(x).toContainText('Not connected');
   await expect(x).toContainText('Diggit will ask Chrome for access to x.com. It only reads your bookmarks');
   await expect(x.getByRole('button', { name: 'Connect X' })).toBeEnabled();
-  await expect(x).not.toContainText('Coming soon');
-  await expect(page.getByTestId('platform-linkedin')).toContainText('Coming soon');
+  await expect(x).not.toContainText(/coming soon/i);
+  const linkedin = page.getByTestId('platform-linkedin');
+  await expect(linkedin).toContainText('Off');
+  await expect(linkedin).toContainText("LinkedIn's terms don't allow automated access");
+  await expect(linkedin.getByRole('button', { name: 'Turn on LinkedIn' })).toBeEnabled();
+  await expect(linkedin).not.toContainText(/coming soon/i);
 });
 
 test('connecting X shows its toast, and the synced row carries the automatic-sync note', async ({ sw, context, reddit, snapshot }) => {

@@ -2,6 +2,8 @@ import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/c
 import { createRedditConnector } from '@/connectors/reddit';
 import { createYouTubeConnector } from '@/connectors/youtube';
 import { createXConnector, xAccountExtract } from '@/connectors/x';
+import { createLinkedInConnector, LINKEDIN_SOURCE, linkedinAccountExtract } from '@/connectors/linkedin';
+import { domExtract } from '@/connectors/linkedin/dom-extract';
 import type { CaptureMode } from '@/connectors/types';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult, type SliceStatus } from './engine';
@@ -243,7 +245,51 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
       throw error;
     }
   },
+  // LinkedIn has no background sync: every run is user-started and always in the visible window.
+  linkedin: async (ctx) => {
+    const userInitiated = ctx?.userInitiated === true;
+    const origin = await resolveOrigin('linkedin');
+    const stallMs = await resolveStallMs(30_000);
+    await takeCaptureLock('linkedin', { userInitiated, budgetMs: ctx?.budgetMs ?? getPlatform('linkedin').budgetMs });
+    try {
+      const json = LINKEDIN_SOURCE === 'json';
+      const session = createCaptureSession({
+        platform: 'linkedin',
+        origin,
+        listUrl: `${origin}/my-items/saved-posts/`,
+        hookFile: 'capture/linkedin-hook.js',
+        scriptId: 'diggit-capture-linkedin',
+        matches: [`${origin}/my-items/saved-posts*`.replace(/:\d+(?=\/)/, '')],
+        mode: 'visible-window',
+        loginPatterns: LINKEDIN_LOGIN_PATTERNS,
+        blockedPatterns: LINKEDIN_BLOCKED_PATTERNS,
+        stallMs,
+        accountExtractor: linkedinAccountExtract,
+        // The dom source registers no hook at all: nothing is injected beyond the readers a sync runs.
+        ...(json ? {} : { domExtractor: domExtract }),
+        abortSlice: () => abortRunning('linkedin'),
+      });
+      return {
+        connector: createLinkedInConnector({ session }),
+        origin,
+        dispose: async (status) => {
+          try {
+            await session.dispose(status);
+          } finally {
+            releaseCaptureLock('linkedin');
+          }
+        },
+      };
+    } catch (error) {
+      releaseCaptureLock('linkedin');
+      throw error;
+    }
+  },
 };
+
+/** linkedin.com's login wall and checkpoint pages; the fake LinkedIn server serves the same paths. */
+const LINKEDIN_LOGIN_PATTERNS = [/\/login(?:[/?#]|$)/, /\/uas\/login/, /\/authwall/, /\/signup/];
+const LINKEDIN_BLOCKED_PATTERNS = [/\/checkpoint\//, /\/challenge/];
 
 async function buildConnector(platform: Platform, ctx?: FactoryContext): Promise<ConnectorHandle> {
   const factory = connectorFactories[platform];
@@ -256,10 +302,14 @@ async function buildConnector(platform: Platform, ctx?: FactoryContext): Promise
  * account name, stores the row with a backfill job, then starts the import without awaiting it
  * so the caller gets its reply immediately. The UI watches Dexie for progress.
  */
-export async function connectPlatform(platform: Platform): Promise<{ ok: boolean }> {
+export async function connectPlatform(platform: Platform, consentAt?: number): Promise<{ ok: boolean }> {
   const info = PLATFORMS.find((candidate) => candidate.id === platform);
   // A platform whose plan has not flipped `available` yet cannot be connected outside tests.
   if (!info || (!info.available && import.meta.env.MODE !== 'test')) return { ok: false };
+  // An opt-in platform is never turned on without the stored acceptance of its notice.
+  if (info.requiresConsent && !(typeof consentAt === 'number' && Number.isFinite(consentAt) && consentAt > 0)) {
+    return { ok: false };
+  }
   let handle: ConnectorHandle;
   try {
     handle = await buildConnector(platform, { userInitiated: true, budgetMs: info.budgetMs });
@@ -310,6 +360,7 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   await upsertSyncState(platform, {
     // Failure markers from a failed earlier attempt (back-off, 403 counters) must not carry over.
     ...IDLE_MARKERS,
+    ...(info.requiresConsent ? { consentAt } : {}),
     connected: true,
     accountName: account.name,
     firstImportDone: false,
@@ -593,6 +644,18 @@ async function resumePlatform(info: PlatformInfo): Promise<void> {
     // is a backfill again, which reads the first pages anew and tries each refused continuation once.
     const partialRetry = row.partialImport !== undefined && row.lastFullImport === undefined && stale;
     if (!info.autoSync || !(staleImport || captureCheck || partialRetry)) return;
+  }
+  // A manual-only platform (LinkedIn) never starts from the alarm. An unfinished user-started job resumes only
+  // while its session tab is still open; otherwise the next Connect or Sync now starts a new walk from the top.
+  if (!info.autoSync) {
+    const stored = row.session;
+    const alive =
+      stored !== undefined &&
+      (await browser.tabs.get(stored.tabId).then(
+        () => true,
+        () => false,
+      ));
+    if (!alive) return;
   }
   if (row.backoff && row.backoff.until > at) return;
   // The format changed under this extension version, the platform paused after repeated failures or

@@ -31,14 +31,27 @@ export default defineConfig({
     // nothing to connect-src, because those requests are made by the YouTube page itself, not by an extension page.
     // X's only host is x.com (user decision 2026-11-12): no second X domain is added in any mode. The grant covers
     // the Diggit tab or window on x.com that the capture session opens; Diggit makes no request to x.com itself.
-    optional_host_permissions: ['https://www.reddit.com/*', 'https://www.youtube.com/*', 'https://x.com/*'],
+    optional_host_permissions: [
+      'https://www.reddit.com/*',
+      'https://www.youtube.com/*',
+      'https://x.com/*',
+      // LinkedIn is opt-in: the grant is requested only from the confirm of its risk notice.
+      'https://www.linkedin.com/*',
+    ],
     // The e2e build cannot click the native permission prompt, so it holds the local fake server's
     // hosts up front. A match pattern without a port matches every port, so the fake server's
     // random port (see e2e/fake-reddit-server.ts) is covered by these two entries.
     ...(mode === 'e2e' ? { host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'] } : {}),
     // The spike build holds Reddit, YouTube and X up front (the probe cannot click the native prompt either).
     ...(mode === 'spike'
-      ? { host_permissions: ['https://www.reddit.com/*', 'https://www.youtube.com/*', 'https://x.com/*'] }
+      ? {
+          host_permissions: [
+            'https://www.reddit.com/*',
+            'https://www.youtube.com/*',
+            'https://x.com/*',
+            'https://www.linkedin.com/*',
+          ],
+        }
       : {}),
     // ORT compiles WebAssembly, which the default extension CSP blocks. `wasm-unsafe-eval` allows WASM
     // compilation only (no eval of strings); there is no remote script source, so ORT's CDN default fails closed.

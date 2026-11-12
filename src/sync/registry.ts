@@ -104,10 +104,10 @@ export const PLATFORMS: PlatformInfo[] = [
   {
     id: 'linkedin',
     label: 'LinkedIn',
-    available: false,
+    available: true,
     permissionOrigin: 'https://www.linkedin.com/*',
     apiOrigin: 'https://www.linkedin.com',
-    paths: [],
+    paths: [/^\/my-items\/saved-posts\/?$/],
     transport: 'capture',
     autoSync: false,
     requiresConsent: true,
