@@ -156,7 +156,31 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: TBD
+**Plans**: 9 plans
+
+Plans:
+**Wave 1**
+- [ ] 04-01-PLAN.md — Shared seams: platform descriptor registry, per-platform dispatch, parallel resume, 3-strike pause, engine options, lists merge, per-platform status copy, SC5 check
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Platforms UI generalisation: per-row state, paused + Try again, generic disconnect/attention, no remote thumbnails
+- [ ] 04-03-PLAN.md — YouTube connector (pure): both lists per page, lockup + legacy shapes, placeholders, relative dates
+- [ ] 04-04-PLAN.md — Capture session: MAIN-world hook via registerContentScripts, tiered modes, stall ≠ end, reaper (spike S4)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-05-PLAN.md — YouTube end to end: in-page tab transport, single allow-listed browse POST, live row with lists
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-06-PLAN.md — X end to end: Bookmarks connector, tiered capture (visible deep walk, first-response auto), live row
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-07-PLAN.md — LinkedIn opt-in: risk-notice consent, JSON-or-DOM connector, manual-only visible sync, no-trace gates
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04-08-PLAN.md — Live spikes S1/S2/S3 in the user's Chrome (checkpoint), sanitised fixtures, 04-SPIKE.md open issues
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04-09-PLAN.md — Isolation e2e (X logged out, others sync, pause X only), platform invariant, phase gate + live UAT
 
 ### Phase 5: Full View and Settings
 
