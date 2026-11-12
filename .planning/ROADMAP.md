@@ -156,17 +156,17 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: 1/12 plans executed
+**Plans**: 5/12 plans executed
 
 Plans:
 **Wave 1**
 - [x] 04-01-PLAN.md — Shared seams: platform descriptor registry, per-platform dispatch, parallel resume, 3-strike pause (reset by a committed page), engine options (exhausted/drained), lists merge + syncState.lists, per-platform status copy, env-gated SC5 check
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Platforms UI generalisation: per-row state, paused + Try again, generic disconnect/attention, no remote thumbnails
-- [ ] 04-03-PLAN.md — YouTube connector (pure): both lists per page, lockup + legacy shapes, placeholders, relative dates
-- [ ] 04-04-PLAN.md — Capture session: MAIN-world hook via registerContentScripts, tiered modes, drained/stalled never an end, reaper (spike S4)
-- [ ] 04-05-PLAN.md — X connector (pure): Bookmarks parse, variants, error mapping, authoritative end vs drained/stalled
+- [x] 04-02-PLAN.md — Platforms UI generalisation: per-row state, paused + Try again, generic disconnect/attention, no remote thumbnails
+- [x] 04-03-PLAN.md — YouTube connector (pure): both lists per page, lockup + legacy shapes, placeholders, relative dates
+- [x] 04-04-PLAN.md — Capture session: MAIN-world hook via registerContentScripts, tiered modes, drained/stalled never an end, reaper (spike S4)
+- [x] 04-05-PLAN.md — X connector (pure): Bookmarks parse, variants, error mapping, authoritative end vs drained/stalled
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-06-PLAN.md — YouTube end to end: in-page tab transport, single allow-listed browse POST, live row with lists
@@ -257,7 +257,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
 | 3. Half-Memory Search | 10/10 | In Progress | - |
-| 4. YouTube, X and LinkedIn | 1/12 | In Progress | - |
+| 4. YouTube, X and LinkedIn | 5/12 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
 | 6. Quick Search Palette | 0/TBD | Not started | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
