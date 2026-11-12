@@ -3,7 +3,16 @@ import { browser } from 'wxt/browser';
 import { ConnectorError, type Connector, type Page } from '@/connectors/types';
 import { db, type Platform } from '@/db/db';
 import { PLATFORMS } from '@/sync/registry';
-import { connectorFactories, requestRun, resumeIfNeeded, runPlatform } from '@/sync/runtime';
+import {
+  connectorFactories,
+  E2E_ORIGIN_KEY,
+  e2eOriginKey,
+  handleAccessRemoved,
+  requestRun,
+  resolveOrigin,
+  resumeIfNeeded,
+  runPlatform,
+} from '@/sync/runtime';
 import {
   commitPage,
   FAILURE_PAUSE_AT,
@@ -321,5 +330,29 @@ describe('Sync all and the capture rules', () => {
     await seed('x', { job: undefined, lastSyncedAt: Date.now() });
     await resumeIfNeeded();
     expect(x.factory).toBe(0);
+  });
+});
+
+describe('per-platform access and origins', () => {
+  it('losing youtube.com access marks only youtube disconnected', async () => {
+    await seed('reddit');
+    await seed('youtube');
+    vi.spyOn(browser.permissions, 'contains').mockImplementation((async () => false) as never);
+    await handleAccessRemoved({ origins: ['https://www.youtube.com/*'] });
+    expect((await getSyncState('youtube'))?.connected).toBe(false);
+    expect((await getSyncState('reddit'))?.connected).toBe(true);
+  });
+
+  it('e2eOriginKey keeps Reddit\'s key and gives each other platform its own', () => {
+    expect(e2eOriginKey('reddit')).toBe(E2E_ORIGIN_KEY);
+    expect(new Set([e2eOriginKey('x'), e2eOriginKey('youtube'), e2eOriginKey('linkedin'), E2E_ORIGIN_KEY]).size).toBe(4);
+  });
+
+  it('resolveOrigin reads the platform\'s own override in test builds and falls back to its descriptor origin', async () => {
+    expect(await resolveOrigin('youtube')).toBe('https://www.youtube.com');
+    await browser.storage.local.set({ [e2eOriginKey('youtube')]: 'http://localhost:9999' });
+    expect(await resolveOrigin('youtube')).toBe('http://localhost:9999');
+    expect(await resolveOrigin('x')).toBe('https://x.com');
+    await browser.storage.local.remove(e2eOriginKey('youtube'));
   });
 });
