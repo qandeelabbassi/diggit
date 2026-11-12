@@ -121,7 +121,16 @@ export default defineConfig(
     files: ['public/**/*.js'],
     languageOptions: {
       sourceType: 'script',
-      globals: { document: 'readonly', localStorage: 'readonly', matchMedia: 'readonly' },
+      globals: {
+        document: 'readonly',
+        localStorage: 'readonly',
+        matchMedia: 'readonly',
+        // The capture hooks (public/capture) wrap the page's own request functions; they never call the network themselves.
+        window: 'readonly',
+        XMLHttpRequest: 'readonly',
+        fetch: 'readonly',
+        Symbol: 'readonly',
+      },
     },
   },
   {

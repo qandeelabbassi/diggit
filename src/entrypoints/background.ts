@@ -1,6 +1,8 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
-import { getSyncState } from '@/sync/store';
+import type { CaptureMode } from '@/connectors/types';
+import { createCaptureSession, type CaptureSessionHandle } from '@/sync/capture-session';
+import { getSyncState, upsertSyncState } from '@/sync/store';
 import {
   E2E_FAILPOINT_KEY,
   E2E_ORIGIN_KEY,
@@ -142,6 +144,45 @@ export default defineBackground(() => {
       name === null
         ? browser.storage.local.remove(E2E_FAILPOINT_KEY)
         : browser.storage.local.set({ [E2E_FAILPOINT_KEY]: name });
+    // Capture probe (04-04): drives one capture session against the fake X origin, the way a connector will.
+    // It lives here, not in src/lib/test-hooks.ts, because that file is page-side and imports React.
+    let captureProbe: CaptureSessionHandle | null = null;
+    let captureAbort = new AbortController();
+    const captureOpen = async (opts: { origin: string; mode: CaptureMode; stallMs?: number; pollMs?: number; seedJob?: boolean }) => {
+      captureAbort = new AbortController();
+      const host = new URL(opts.origin);
+      if (opts.seedJob) {
+        await upsertSyncState('x', {
+          connected: true,
+          job: { id: 'probe', mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
+        });
+      }
+      captureProbe = createCaptureSession({
+        platform: 'x',
+        origin: opts.origin,
+        listUrl: `${opts.origin}/i/bookmarks`,
+        hookFile: 'capture/x-hook.js',
+        scriptId: 'diggit-capture-x',
+        matches: [`${host.protocol}//${host.hostname}/i/bookmarks*`],
+        mode: opts.mode,
+        stallMs: opts.stallMs ?? 4000,
+        pollMs: opts.pollMs ?? 100,
+      });
+      return captureProbe.open(captureAbort.signal);
+    };
+    const captureNext = async (afterSeq: number) => {
+      try {
+        return await captureProbe!.next(afterSeq, captureAbort.signal);
+      } catch (error) {
+        return { error: { name: (error as Error).name, kind: (error as { kind?: string }).kind ?? null, message: (error as Error).message } };
+      }
+    };
+    const captureTab = async () => {
+      const session = (await getSyncState('x'))?.session;
+      if (!session) return null;
+      const tab = await browser.tabs.get(session.tabId);
+      return { tabId: tab.id, active: tab.active, url: tab.url, session };
+    };
     const realItems = (platform: Platform) => db.items.where('[platform+isDemo]').equals([platform, 0]);
     (globalThis as Record<string, unknown>).diggitTestHooks = {
       openApp,
@@ -166,6 +207,9 @@ export default defineBackground(() => {
       connect: (platform: Platform) => connectPlatform(platform),
       itemCount: (platform: Platform) => realItems(platform).count(),
       itemIds: (platform: Platform) => realItems(platform).primaryKeys(),
+      captureOpen,
+      captureNext,
+      captureTab,
       demoCount: () => db.items.where('isDemo').equals(1).count(),
     };
   }
