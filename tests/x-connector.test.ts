@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createXConnector, xAccountExtract } from '@/connectors/x';
 import { X_WEB_ORIGIN } from '@/connectors/x/normalize';
-import type { CapturedResponse, CaptureSession } from '@/connectors/types';
+import { ConnectorError, type CapturedResponse, type CaptureSession } from '@/connectors/types';
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/x/${name}`, import.meta.url), 'utf8');
@@ -157,5 +157,313 @@ describe('xAccountExtract', () => {
     } finally {
       doc.document = original;
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Task 2: variants, error mapping, authoritative end, drained and stalled
+// ---------------------------------------------------------------------------------------------
+
+const VARIANTS = fixture('bookmarks-variants.json');
+const END = fixture('bookmarks-end.json');
+const NOW_MS = Date.parse('2026-11-13T00:00:00Z');
+
+function tweetResult(id: string, handle: string, text: string, extra: Record<string, unknown> = {}): unknown {
+  return {
+    __typename: 'Tweet',
+    rest_id: id,
+    core: { user_results: { result: { core: { screen_name: handle, name: 'Some One' } } } },
+    legacy: { full_text: text, created_at: 'Wed Oct 10 20:19:24 +0000 2018' },
+    ...extra,
+  };
+}
+
+function itemEntry(result: unknown): unknown {
+  return {
+    content: {
+      entryType: 'TimelineTimelineItem',
+      itemContent: { itemType: 'TimelineTweet', tweet_results: { result } },
+    },
+  };
+}
+
+function bottomCursor(value: string): unknown {
+  return { content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value } };
+}
+
+function envelope(entries: unknown[]): string {
+  return JSON.stringify({
+    data: {
+      bookmark_timeline_v2: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } },
+    },
+  });
+}
+
+async function pageOf(text: string) {
+  const connector = createXConnector({ session: fakeSession(() => captured(text)), clock: () => NOW_MS });
+  return connector.getPage(null, SIGNAL);
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<ConnectorError> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConnectorError);
+    return error as ConnectorError;
+  }
+  throw new Error('expected a ConnectorError');
+}
+
+describe('X Bookmarks variants', () => {
+  it('keeps tweets, unwraps visibility results, and skips tombstones and unavailable tweets', async () => {
+    const page = await pageOf(VARIANTS);
+
+    expect(page.childCount).toBe(10);
+    expect(page.skipped).toBe(3);
+    expect(page.items.map((item) => item.id)).toEqual([
+      'x:1810000000000000001',
+      'x:1810000000000000002',
+      'x:1810000000000000003',
+      'x:1810000000000000007',
+      'x:1810000000000000088',
+      'x:1810000000000000009',
+      'x:1810000000000000010',
+    ]);
+  });
+
+  it('uses the full long-tweet text and appends the quoted tweet text after a blank line', async () => {
+    const page = await pageOf(VARIANTS);
+    const long = page.items.find((item) => item.id === 'x:1810000000000000002')!;
+    const quoter = page.items.find((item) => item.id === 'x:1810000000000000007')!;
+
+    expect(long.text).toContain('Packaging fixed-scope retainers beats hourly rates.');
+    expect(long.text).not.toContain('Truncated preview');
+    expect(quoter.text).toBe('My take on this:\n\nThe quoted synthetic thread about pricing.');
+  });
+
+  it('reads a retweet through its original text and author', async () => {
+    const page = await pageOf(VARIANTS);
+    const retweet = page.items.find((item) => item.id === 'x:1810000000000000088')!;
+
+    expect(retweet.text).toBe('The full original retweeted text.');
+    expect(retweet.author).toBe('Original User (@original_user)');
+    expect(retweet.url).toBe('https://x.com/original_user/status/1810000000000000088');
+  });
+
+  it('falls back to the user legacy handle and shows the author as Name (@handle)', async () => {
+    const page = await pageOf(VARIANTS);
+    const legacy = page.items.find((item) => item.id === 'x:1810000000000000009')!;
+    const plain = page.items.find((item) => item.id === 'x:1810000000000000001')!;
+
+    expect(legacy.author).toBe('Legacy User (@legacy_user)');
+    expect(legacy.url).toBe('https://x.com/legacy_user/status/1810000000000000009');
+    expect(legacy.sortDate).toBe(Date.parse('Thu Nov 01 08:00:00 +0000 2018'));
+    expect(plain.author).toBe('Plain User (@plain_user)');
+  });
+
+  it('keeps an image or link only tweet with empty text', async () => {
+    const page = await pageOf(VARIANTS);
+    const imageOnly = page.items.find((item) => item.id === 'x:1810000000000000010')!;
+
+    expect(imageOnly.text).toBe('');
+    expect(imageOnly.url).toBe('https://x.com/image_user/status/1810000000000000010');
+  });
+
+  it('decodes the HTML entities X puts in tweet text', async () => {
+    const page = await pageOf(PAGE);
+
+    expect(page.items[0]!.text).toContain('& more');
+    expect(page.items[0]!.text).not.toContain('&amp;');
+  });
+
+  it('never builds a url from an unvalidated id or handle', async () => {
+    const result = await pageOf(
+      envelope([
+        itemEntry(tweetResult('18000000000000000a', 'fine_user', 'bad id')),
+        itemEntry(tweetResult('1800000000000000002', 'bad/handle', 'bad handle')),
+        itemEntry(tweetResult('1800000000000000003', 'fine_user', 'good tweet')),
+        bottomCursor('c1'),
+      ]),
+    ).catch((error: unknown) => error);
+
+    // Two of three entries are invalid, which is over the failed-share limit: a format change.
+    expect(result).toBeInstanceOf(ConnectorError);
+  });
+
+  it('caps stored text at the limit', async () => {
+    const page = await pageOf(
+      envelope([itemEntry(tweetResult('1800000000000000004', 'fine_user', 'x'.repeat(30_000))), bottomCursor('c1')]),
+    );
+
+    expect(page.items[0]!.text.length).toBe(10_000);
+  });
+
+  it('counts a tweet listed twice on one page once', async () => {
+    const same = tweetResult('1800000000000000005', 'fine_user', 'same tweet');
+    const page = await pageOf(envelope([itemEntry(same), itemEntry(same), bottomCursor('c1')]));
+
+    expect(page.items).toHaveLength(1);
+    expect(page.childCount).toBe(2);
+    expect(page.skipped).toBe(1);
+  });
+});
+
+describe('X Bookmarks end of list', () => {
+  it('zero bookmarks is a successful empty sync', async () => {
+    const page = await pageOf(END);
+
+    expect(page.items).toEqual([]);
+    expect(page.exhausted).toBe(true);
+    expect(page.next).toBeNull();
+    expect(page.childCount).toBe(0);
+  });
+
+  it('ends only when the bottom cursor repeats the previous page', async () => {
+    let seq = 0;
+    const session = fakeSession(() => captured(PAGE, (seq += 1)));
+    const connector = createXConnector({ session });
+
+    const first = await connector.getPage(null, SIGNAL);
+    expect(first.exhausted).not.toBe(true);
+    const second = await connector.getPage(first.next, SIGNAL);
+
+    expect(second.exhausted).toBe(true);
+    expect(second.next).toBeNull();
+  });
+
+  it('keeps going when the bottom cursor moves', async () => {
+    const pages = [
+      envelope([itemEntry(tweetResult('1800000000000000011', 'fine_user', 'one')), bottomCursor('cursor-a')]),
+      envelope([itemEntry(tweetResult('1800000000000000012', 'fine_user', 'two')), bottomCursor('cursor-b')]),
+    ];
+    const session = fakeSession((afterSeq) => captured(pages[afterSeq]!, afterSeq + 1));
+    const connector = createXConnector({ session });
+
+    const first = await connector.getPage(null, SIGNAL);
+    const second = await connector.getPage(first.next, SIGNAL);
+
+    expect(second.exhausted).not.toBe(true);
+    expect(second.next).toMatch(/^1:2:/);
+  });
+
+  it('maps drained to Page.drained and never to exhausted', async () => {
+    const connector = createXConnector({ session: fakeSession(() => ({ drained: true })) });
+
+    const page = await connector.getPage('1:1:abc', SIGNAL);
+
+    expect(page).toMatchObject({ items: [], next: null, drained: true });
+    expect(page.exhausted).not.toBe(true);
+  });
+
+  it('no Bookmarks response in first-response mode is a capture stall, not drained', async () => {
+    const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
+
+    const error = await errorOf(connector.getPage(null, SIGNAL));
+
+    expect(error.kind).toBe('schema_changed');
+    expect(error.message).toContain('capture-no-response');
+  });
+
+  it('a stall after some responses is a network problem that keeps its place', async () => {
+    const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 3 })) });
+
+    const error = await errorOf(connector.getPage('1:3:abc', SIGNAL));
+
+    expect(error.kind).toBe('network');
+    expect(error.message).toContain('capture-stalled');
+  });
+
+  it('restarts from the top in a new epoch and re-reads the same ids (CONN-06)', async () => {
+    const epochA = createXConnector({ session: fakeSession(() => captured(PAGE), { epoch: 11 }) });
+    const before = await epochA.getPage(null, SIGNAL);
+
+    const session = fakeSession(() => captured(PAGE), { epoch: 12 });
+    const epochB = createXConnector({ session });
+    const after = await epochB.getPage(before.next, SIGNAL);
+
+    expect(session.nextCalls).toEqual([0]);
+    expect(after.items.map((item) => item.id)).toEqual(before.items.map((item) => item.id));
+  });
+});
+
+describe('X error mapping', () => {
+  function atStatus(status: number, extra: Record<string, unknown> = {}) {
+    const session = fakeSession(() => ({
+      response: { seq: 1, url: BOOKMARKS_URL, status, text: '{}', ...extra },
+    }));
+    return createXConnector({ session, clock: () => NOW_MS }).getPage(null, SIGNAL);
+  }
+
+  it('429 backs off until the reset time X reported', async () => {
+    const resetEpoch = Math.floor(NOW_MS / 1000) + 600;
+
+    const error = await errorOf(atStatus(429, { rateReset: resetEpoch }));
+
+    expect(error.kind).toBe('rate_limited');
+    expect(error.retryAfterSec).toBe(600);
+  });
+
+  it('429 without a usable reset time leaves the back-off to the engine', async () => {
+    const missing = await errorOf(atStatus(429));
+    const past = await errorOf(atStatus(429, { rateReset: Math.floor(NOW_MS / 1000) - 5 }));
+    const junk = await errorOf(atStatus(429, { rateReset: 'soon' }));
+
+    for (const error of [missing, past, junk]) {
+      expect(error.kind).toBe('rate_limited');
+      expect(error.retryAfterSec).toBeUndefined();
+    }
+  });
+
+  it('401 and 403 mean log in', async () => {
+    expect((await errorOf(atStatus(401))).kind).toBe('auth_required');
+    expect((await errorOf(atStatus(403))).kind).toBe('auth_required');
+  });
+
+  it('a server error is a network problem and any other status is unknown', async () => {
+    expect((await errorOf(atStatus(503))).kind).toBe('network');
+    expect((await errorOf(atStatus(418))).kind).toBe('unknown');
+  });
+
+  it('an authentication error body on a 200 means log in', async () => {
+    const body = JSON.stringify({ errors: [{ code: 32, message: 'Could not authenticate you' }] });
+
+    const error = await errorOf(pageOf(body));
+
+    expect(error.kind).toBe('auth_required');
+  });
+
+  it('a missing envelope or a body that is not JSON is a format change', async () => {
+    expect((await errorOf(pageOf('{"data":{"something_else":{}}}'))).kind).toBe('schema_changed');
+    expect((await errorOf(pageOf('<html>login</html>'))).kind).toBe('schema_changed');
+  });
+
+  it('more than 20% invalid entries is a format change', async () => {
+    const bad = { __typename: 'Tweet', rest_id: 'nope' };
+    const entries = [
+      itemEntry(tweetResult('1800000000000000021', 'fine_user', 'a')),
+      itemEntry(tweetResult('1800000000000000022', 'fine_user', 'b')),
+      itemEntry(tweetResult('1800000000000000023', 'fine_user', 'c')),
+      itemEntry(bad),
+      itemEntry(bad),
+    ];
+
+    const error = await errorOf(pageOf(envelope(entries)));
+
+    expect(error.kind).toBe('schema_changed');
+  });
+
+  it('a non-empty page where nothing could be read is a format change', async () => {
+    const error = await errorOf(pageOf(envelope([itemEntry({ __typename: 'Tweet' }), bottomCursor('c1')])));
+
+    expect(error.kind).toBe('schema_changed');
+  });
+
+  it('a page of only deleted tweets is skipped and counted, not a format change', async () => {
+    const tomb = { __typename: 'TweetTombstone', tombstone: { text: { text: 'deleted' } } };
+    const page = await pageOf(envelope([itemEntry(tomb), itemEntry(tomb), bottomCursor('c1')]));
+
+    expect(page.items).toEqual([]);
+    expect(page.skipped).toBe(2);
+    expect(page.exhausted).not.toBe(true);
   });
 });

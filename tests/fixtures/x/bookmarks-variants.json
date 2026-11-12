@@ -1,0 +1,376 @@
+{
+  "data": {
+    "bookmark_timeline_v2": {
+      "timeline": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-1810000000000000001",
+                "sortIndex": "1810000000000000001",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000001",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "core": {
+                                "screen_name": "plain_user",
+                                "name": "Plain User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "A plain tweet about espresso.",
+                          "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000002",
+                "sortIndex": "1810000000000000002",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000002",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "core": {
+                                "screen_name": "long_user",
+                                "name": "Long User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Truncated preview…",
+                          "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                        },
+                        "note_tweet": {
+                          "note_tweet_results": {
+                            "result": {
+                              "text": "A long synthetic note about agency pricing. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. Packaging fixed-scope retainers beats hourly rates. "
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000003",
+                "sortIndex": "1810000000000000003",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetWithVisibilityResults",
+                        "tweet": {
+                          "__typename": "Tweet",
+                          "rest_id": "1810000000000000003",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "__typename": "User",
+                                "core": {
+                                  "screen_name": "visible_user",
+                                  "name": "Visible User"
+                                }
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "full_text": "Wrapped in visibility results.",
+                            "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000004",
+                "sortIndex": "1810000000000000004",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetTombstone",
+                        "tombstone": {
+                          "text": {
+                            "text": "This Post was deleted by the Post author."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000005",
+                "sortIndex": "1810000000000000005",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetUnavailable",
+                        "reason": "Suspended"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000006",
+                "sortIndex": "1810000000000000006",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetFromTheFuture",
+                        "rest_id": "1810000000000000006"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000007",
+                "sortIndex": "1810000000000000007",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000007",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "core": {
+                                "screen_name": "quoter_user",
+                                "name": "Quoter User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "My take on this:",
+                          "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                        },
+                        "quoted_status_result": {
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "1810000000000000099",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "__typename": "User",
+                                  "core": {
+                                    "screen_name": "quoted_user",
+                                    "name": "Quoted User"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "full_text": "The quoted synthetic thread about pricing.",
+                              "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000008",
+                "sortIndex": "1810000000000000008",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000008",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "core": {
+                                "screen_name": "retweeter_user",
+                                "name": "Retweeter User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "RT @original_user: truncated",
+                          "created_at": "Wed Oct 10 20:19:24 +0000 2018",
+                          "retweeted_status_result": {
+                            "result": {
+                              "__typename": "Tweet",
+                              "rest_id": "1810000000000000088",
+                              "core": {
+                                "user_results": {
+                                  "result": {
+                                    "__typename": "User",
+                                    "core": {
+                                      "screen_name": "original_user",
+                                      "name": "Original User"
+                                    }
+                                  }
+                                }
+                              },
+                              "legacy": {
+                                "full_text": "The full original retweeted text.",
+                                "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000009",
+                "sortIndex": "1810000000000000009",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000009",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "legacy": {
+                                "screen_name": "legacy_user",
+                                "name": "Legacy User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Handle only on the legacy user object.",
+                          "created_at": "Thu Nov 01 08:00:00 +0000 2018"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1810000000000000010",
+                "sortIndex": "1810000000000000010",
+                "content": {
+                  "entryType": "TimelineTimelineItem",
+                  "__typename": "TimelineTimelineItem",
+                  "itemContent": {
+                    "itemType": "TimelineTweet",
+                    "__typename": "TimelineTweet",
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1810000000000000010",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "core": {
+                                "screen_name": "image_user",
+                                "name": "Image User"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "",
+                          "created_at": "Wed Oct 10 20:19:24 +0000 2018"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-top-DAABCgABGVariantsTop",
+                "sortIndex": "0",
+                "content": {
+                  "entryType": "TimelineTimelineCursor",
+                  "__typename": "TimelineTimelineCursor",
+                  "value": "DAABCgABGVariantsTop",
+                  "cursorType": "Top"
+                }
+              },
+              {
+                "entryId": "cursor-bottom-DAABCgABGVariantsBottom",
+                "sortIndex": "0",
+                "content": {
+                  "entryType": "TimelineTimelineCursor",
+                  "__typename": "TimelineTimelineCursor",
+                  "value": "DAABCgABGVariantsBottom",
+                  "cursorType": "Bottom"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
