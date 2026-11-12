@@ -50,6 +50,15 @@ const NoteTweet = z.object({
   note_tweet_results: z.object({ result: z.object({ text: z.string() }).nullish() }).nullish(),
 });
 
+/** A quoted tweet: only its text matters, so every field is optional and a odd one just adds nothing. */
+export const QuotedTweet = z.object({
+  legacy: z.object({ full_text: z.string().optional() }).nullish(),
+  note_tweet: NoteTweet.nullish(),
+});
+
+/** `TweetWithVisibilityResults` wraps the real tweet one level down. */
+export const VisibilityWrapper = z.object({ tweet: z.unknown() });
+
 /** A tweet as it appears in an entry. `legacy.created_at` is the only required date source. */
 export const Tweet = z.object({
   __typename: z.literal('Tweet'),
