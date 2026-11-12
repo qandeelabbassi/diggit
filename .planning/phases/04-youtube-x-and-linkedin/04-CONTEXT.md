@@ -40,6 +40,16 @@ Out of scope here: loading remote thumbnails (Phase 5 Full View decides `img-src
 - Consent stored once with a timestamp; turning LinkedIn off (disconnect) clears it, so turning it on again re-shows the notice.
 - X and YouTube rows become live with the same Connect / Sync now / Disconnect controls as Reddit; each row shows the account name; YouTube shows which lists synced.
 
+### Post-Research Decisions (user, 2026-11-12)
+- Tiered capture for X and LinkedIn (supersedes "inactive background tab + scroll" for deep walks): research showed hidden tabs fire no scroll/IntersectionObserver events. Automatic X syncs read only the first response the page makes on load in an inactive tab (no scrolling). First import (backfill) and "Sync now" open a visible Diggit window that scrolls while the user is present. LinkedIn has no automatic sync, so it always uses the visible path.
+- YouTube may make exactly one read-only POST: `/youtubei/v1/browse` continuation, allow-listed in its own file, with a test proving no other non-GET request exists anywhere. The Reddit/shared transports stay GET-only.
+- YouTube dates: approximate posted date converted from the list's "N units ago" text (request with `hl=en`), `dateKind: 'posted'`.
+- `network` errors do not count toward the 3-strike pause (they keep the existing back-off only). `auth_required`, `schema_changed`, `platform_blocked` and `unknown` count.
+- X automatic cadence stays 30 min (first-response-only read, so cheap).
+- SC5 "its tests pass unchanged" means Reddit's connector tests (`reddit-connector.test.ts`, `sanitize-fixture.test.ts`, `transport-fallback.test.ts`) and `src/connectors/reddit/*` are untouched. Shared runtime/UI tests that assumed X is "Coming soon" (`sync-disconnect.test.ts`, `e2e/platforms.spec.ts`, `e2e/sink.spec.ts`) may be updated.
+- Content scripts are registered with `scripting.registerContentScripts` (not WXT `registration: 'runtime'`, which adds install-time host permissions), with a reaper for orphaned capture tabs/scripts on every SW start.
+- Real-item thumbnails stay hidden (no i.ytimg.com loads) until Phase 5.
+
 ### Claude's Discretion
 - Refactoring the Reddit-specific parts of `src/sync/registry.ts`, `src/sync/runtime.ts`, `src/sync/status.ts`, the Platforms UI and `wxt.config.ts` into a per-platform descriptor (origin, permission, path allow-list, transport kind, cadence) — allowed, since SC5 only forbids changing `src/connectors/reddit/`.
 - Dexie schema additions (e.g. YouTube `lists`, pause state, LinkedIn consent), message names, content-script file layout, fake-server structure for the three platforms.
