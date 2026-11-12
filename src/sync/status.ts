@@ -1,20 +1,33 @@
 import type { ErrorKind } from '@/connectors/types';
-import type { SyncStateRow } from '@/db/db';
+import type { Platform, SyncStateRow } from '@/db/db';
 import { syncedAgo } from '@/lib/dates';
 import { formatCount } from '@/lib/format';
+import { getPlatform } from './registry';
+import { FAILURE_PAUSE_AT } from './store';
 
 /**
  * Pure derivation of a platform row's wording (SYNC-03) from persisted sync state. No `browser.*`:
  * the Platforms sheet reads the Dexie row and a live count, calls this, and renders the result.
  * The count is always an input from Dexie, never computed from a response.
+ *
+ * Every per-platform string lives in `PLATFORM_COPY` (04-UI-SPEC Copywriting Contract). Reddit's
+ * entries reproduce the Phase 2 strings byte for byte; no X, YouTube or LinkedIn string names Reddit.
  */
 
-export type StatusKind = 'not_connected' | 'connecting' | 'declined' | 'syncing' | 'synced' | ErrorKind;
+export type StatusKind =
+  | 'not_connected'
+  | 'connecting'
+  | 'declined'
+  | 'syncing'
+  | 'synced'
+  | 'paused'
+  | ErrorKind;
 
 /**
  * Error kinds that raise the header attention icon (CONTEXT Post-Research Decisions, amending the
  * UI-SPEC default: `platform_blocked` can last hours). `rate_limited` and `network` heal on their
- * own and show only inside the sheet.
+ * own and show only inside the sheet. The `paused` status kind also counts as attention; it is
+ * derived from the failure counter, not stored as an error kind, so it is set on the status itself.
  */
 export const ATTENTION_KINDS: readonly ErrorKind[] = ['auth_required', 'schema_changed', 'unknown', 'platform_blocked'];
 
@@ -31,13 +44,17 @@ export interface StatusContext {
   connecting: boolean;
   /** The last permission request was declined or dismissed. */
   declined: boolean;
+  /** Whose row this is; Reddit when absent. */
+  platform?: Platform;
 }
 
 export interface DerivedStatus {
   kind: StatusKind;
   sentence: string;
   finePrint?: string;
-  /** `u/{accountName}` while connected and the name is known. */
+  /** Shown while a visible capture window is running for the walk. */
+  windowNote?: string;
+  /** `u/{name}` (Reddit), `@{handle}` (X), the bare name (YouTube, LinkedIn), or the fixed fallback label. */
   account?: string;
   actions: StatusAction[];
   /** The single primary (accent) action, if the state has one. */
@@ -46,7 +63,13 @@ export interface DerivedStatus {
   syncNowLabel: string;
   /** Label and disabled flag of the Connect button (only meaningful when `actions` has `connect`). */
   connectLabel: string;
+  /** Accessible name of the Connect button when its visible label names no platform (LinkedIn `Turn on…`). */
+  connectAriaLabel?: string;
   connectDisabled: boolean;
+  /** Label of the login action (`Log in to X`). */
+  loginLabel: string;
+  /** Label of the disconnect action (`Disconnect X`, `Turn off LinkedIn`). */
+  disconnectLabel: string;
   syncing: boolean;
   attention: boolean;
   retryAt?: number;
@@ -66,18 +89,254 @@ function timeOf(t: number): string {
   return clock.format(t).replace(/\u202f/g, ' ');
 }
 
+/** Display names of the platform lists a row can record (YouTube); the row and the partial note share them. */
+export const LIST_LABELS: Record<string, string> = { watch_later: 'Watch Later', liked: 'Liked' };
+
 const FIRST_IMPORT_NOTE = 'The first import can take a few minutes. You can keep searching while it runs.';
-const HIT_CAP_NOTE =
-  'Reddit only lists your most recent 1,000 saves. Diggit keeps everything it has seen, even after Reddit stops listing it.';
-const CONNECT_NOTE =
-  'Diggit will ask Chrome for access to reddit.com. It only reads your saved posts and comments, using the Reddit login you already have.';
+const STILL_SEARCHABLE = 'Items already imported are still searchable.';
+
+type ErrorText = { sentence: string; finePrint?: string };
+
+export interface PlatformCopy {
+  label: string;
+  domain: string;
+  /** What Diggit reads, as a noun phrase: `your bookmarks`. */
+  what: string;
+  /** The account line for a name, or for an unknown one (`undefined`); platforms with a fixed fallback never return undefined. */
+  accountLine(name: string | undefined): string | undefined;
+  loginLabel: string;
+  disconnectVerb: string;
+  connectLabel: string;
+  connectAriaLabel?: string;
+  /** The sentence of a platform that is not connected; `Off` for an opt-in platform. */
+  notConnectedSentence: string;
+  connectNote: string;
+  declined: string;
+  firstImportNote?: string;
+  windowNote?: string;
+  /** Fine print of a synced row (X automatic-sync note, LinkedIn manual-only note). */
+  syncedNote?: string;
+  hitCapNote?: string;
+  /** Fine print of a synced row whose walk stopped early; the list keys are mapped through LIST_LABELS. */
+  partialNote?(lists: string[]): string;
+  /** Shown while LinkedIn is connected, next to Sync all. */
+  syncAllNote?: string;
+  errors: {
+    auth_required: ErrorText;
+    rate_limited(time: string): string;
+    schema_changed: ErrorText;
+    network(time: string): string;
+    platform_blocked(time: string): string;
+    /** A login checkpoint with no retry time. */
+    platform_blocked_untimed: ErrorText;
+    unknown: string;
+  };
+  pausedFinePrint: string;
+  /** One sentence for a Connect that was granted site access but failed afterwards. */
+  connectFailure(kind: ErrorKind | undefined): string;
+  toasts: {
+    connected: string;
+    disconnectedKept: string;
+    disconnectedDeleted(itemsText: string): string;
+    disconnectFailed: string;
+  };
+  disconnectDialog: {
+    title: string;
+    description: string;
+    syncingNote: string;
+    deleteLabel(itemsText: string): string;
+    deleteHelper: string;
+    keep: string;
+    confirm: string;
+    confirmDelete: string;
+  };
+}
+
+interface CopySpec {
+  label: string;
+  domain: string;
+  what: string;
+  connectNote: string;
+  firstImportNote?: string;
+  windowNote?: string;
+  syncedNote?: string;
+  hitCapNote?: string;
+  partialNote?: PlatformCopy['partialNote'];
+  syncAllNote?: string;
+  accountLine: PlatformCopy['accountLine'];
+  authRequired?: string;
+  connectAuthRequired?: string;
+  connectDefault?: string;
+  connectRateLimited?: string;
+  /** Opt-in platform wording: its row says Off, its button Turn on…, its dialog Turn off. */
+  optIn?: boolean;
+  connectedToast: string;
+  deleteHelper: string;
+}
+
+function copyFor(spec: CopySpec): PlatformCopy {
+  const { label, domain, what } = spec;
+  const disconnectVerb = spec.optIn ? `Turn off ${label}` : `Disconnect ${label}`;
+  return {
+    label,
+    domain,
+    what,
+    accountLine: spec.accountLine,
+    loginLabel: `Log in to ${label}`,
+    disconnectVerb,
+    connectLabel: spec.optIn ? 'Turn on…' : `Connect ${label}`,
+    ...(spec.optIn ? { connectAriaLabel: `Turn on ${label}` } : {}),
+    notConnectedSentence: spec.optIn ? 'Off' : 'Not connected',
+    connectNote: spec.connectNote,
+    declined: `Diggit needs access to ${domain} to read ${what}. Nothing was ${spec.optIn ? 'turned on' : 'connected'}.`,
+    ...(spec.firstImportNote ? { firstImportNote: spec.firstImportNote } : {}),
+    ...(spec.windowNote ? { windowNote: spec.windowNote } : {}),
+    ...(spec.syncedNote ? { syncedNote: spec.syncedNote } : {}),
+    ...(spec.hitCapNote ? { hitCapNote: spec.hitCapNote } : {}),
+    ...(spec.partialNote ? { partialNote: spec.partialNote } : {}),
+    ...(spec.syncAllNote ? { syncAllNote: spec.syncAllNote } : {}),
+    errors: {
+      auth_required: {
+        sentence: spec.authRequired ?? `You're logged out of ${label}. Log in, then choose Sync now.`,
+        finePrint: STILL_SEARCHABLE,
+      },
+      rate_limited: (time) => `${label} asked Diggit to slow down. Retrying at ${time}.`,
+      schema_changed: {
+        sentence: `Diggit needs an update for ${label}. Your saved items are safe and nothing was removed.`,
+        finePrint: `${label} changed how it sends ${what}, so Diggit paused syncing it.`,
+      },
+      network: (time) =>
+        `Diggit couldn't reach ${label}. Check your internet connection. It will try again at ${time}.`,
+      platform_blocked: (time) =>
+        `${label} is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at ${time}.`,
+      platform_blocked_untimed: {
+        sentence: `${label} is asking you to confirm it's you, so Diggit stopped. Open ${label}, finish the check, then choose Sync now.`,
+        finePrint: "Diggit won't try again by itself.",
+      },
+      unknown: `Something went wrong while syncing ${label}. Your saved items are safe.`,
+    },
+    pausedFinePrint: `${label} kept failing, so Diggit stopped trying automatically. If you're logged out of ${label}, log in first, then choose Try again. ${STILL_SEARCHABLE}`,
+    connectFailure: (kind) => {
+      switch (kind) {
+        case 'auth_required':
+          return spec.connectAuthRequired ?? `You're logged out of ${label}. Log in, then choose Connect ${label}.`;
+        case 'rate_limited':
+          return (
+            spec.connectRateLimited ?? `${label} asked Diggit to slow down. Try connecting again in a few minutes.`
+          );
+        case 'network':
+          return `Diggit couldn't reach ${label}. Check your internet connection and try again.`;
+        case 'schema_changed':
+          return `Diggit needs an update for ${label}. Choose Check for updates, then try again.`;
+        case 'platform_blocked':
+          return `${label} is blocking requests from Diggit right now. Try again later.`;
+        default:
+          return spec.connectDefault ?? `Diggit couldn't connect ${label}. Try again.`;
+      }
+    },
+    toasts: {
+      connected: spec.connectedToast,
+      disconnectedKept: `${label} ${spec.optIn ? 'turned off' : 'disconnected'}. Your items are still here.`,
+      disconnectedDeleted: (itemsText) => `${label} ${spec.optIn ? 'turned off' : 'disconnected'} and ${itemsText} deleted.`,
+      disconnectFailed: spec.optIn
+        ? `Couldn't finish turning off ${label}. Try again.`
+        : `Couldn't finish disconnecting ${label}. Try again.`,
+    },
+    disconnectDialog: {
+      title: spec.optIn ? `Turn off ${label}?` : `Disconnect ${label}?`,
+      description: `Diggit will stop syncing ${label} and give back its access to ${domain}. Nothing changes on your ${label} account.`,
+      syncingNote: ' The current sync will stop.',
+      deleteLabel: (itemsText) => `Also delete ${label}'s ${itemsText} from Diggit`,
+      deleteHelper: spec.deleteHelper,
+      keep: spec.optIn ? `Keep ${label} on` : `Keep ${label} connected`,
+      confirm: disconnectVerb,
+      confirmDelete: `${disconnectVerb} and delete items`,
+    },
+  };
+}
+
+const X_HANDLE = /^[A-Za-z0-9_]+$/;
+
+/** Every per-platform string, in one place. Reddit's entries are the Phase 2 strings, unchanged. */
+export const PLATFORM_COPY: Record<Platform, PlatformCopy> = {
+  reddit: copyFor({
+    label: 'Reddit',
+    domain: 'reddit.com',
+    what: 'your saves',
+    accountLine: (name) => (name ? `u/${name}` : undefined),
+    connectNote:
+      'Diggit will ask Chrome for access to reddit.com. It only reads your saved posts and comments, using the Reddit login you already have.',
+    firstImportNote: FIRST_IMPORT_NOTE,
+    hitCapNote:
+      'Reddit only lists your most recent 1,000 saves. Diggit keeps everything it has seen, even after Reddit stops listing it.',
+    connectedToast: 'Reddit connected. Importing your saves.',
+    deleteHelper:
+      "This can't be undone. Connecting again re-imports what Reddit still lists, up to your 1,000 most recent saves.",
+  }),
+  x: copyFor({
+    label: 'X',
+    domain: 'x.com',
+    what: 'your bookmarks',
+    // A bare handle gets its @; the fixed fallback label ("X account") and an already-prefixed handle pass through.
+    accountLine: (name) => (name ? (X_HANDLE.test(name) ? `@${name}` : name) : 'X account'),
+    connectNote:
+      'Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have. The first import opens a small window and scrolls through them slowly.',
+    firstImportNote: 'The first import can take several minutes. You can keep searching while it runs.',
+    windowNote: 'Diggit opened a small window on x.com. Keep it open until the import finishes.',
+    syncedNote: 'Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.',
+    authRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
+    connectAuthRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
+    connectedToast: 'X connected. Importing your bookmarks.',
+    deleteHelper: "This can't be undone. Connecting again re-imports your bookmarks.",
+  }),
+  youtube: copyFor({
+    label: 'YouTube',
+    domain: 'youtube.com',
+    what: 'your Watch Later and Liked videos',
+    accountLine: (name) => name || 'YouTube account',
+    connectNote:
+      'Diggit will ask Chrome for access to youtube.com. It only reads your Watch Later and Liked videos, using the YouTube login you already have.',
+    firstImportNote: FIRST_IMPORT_NOTE,
+    partialNote: (lists) =>
+      `Imported the first part of ${lists.map((key) => LIST_LABELS[key] ?? key).join(' and ')}; YouTube didn't allow loading more yet`,
+    authRequired:
+      "You're logged out of YouTube, or it's asking you to accept its terms. Open YouTube, sort that out, then choose Sync now.",
+    connectedToast: 'YouTube connected. Importing your Watch Later and Liked videos.',
+    deleteHelper: "This can't be undone. Connecting again re-imports your Watch Later and Liked videos.",
+  }),
+  linkedin: copyFor({
+    label: 'LinkedIn',
+    domain: 'linkedin.com',
+    what: 'your saved posts',
+    accountLine: (name) => name || 'LinkedIn account',
+    optIn: true,
+    connectNote:
+      "LinkedIn's terms don't allow automated access, so Diggit shows a notice before it turns on. It only reads your saved posts, slowly, when you ask.",
+    windowNote:
+      'Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes.',
+    syncedNote: 'LinkedIn only syncs when you choose Sync now.',
+    syncAllNote: 'Sync all skips LinkedIn. Use its own Sync now.',
+    connectAuthRequired: "You're logged out of LinkedIn. Log in, then turn it on again.",
+    connectRateLimited: 'LinkedIn asked Diggit to slow down. Try turning it on again in a few minutes.',
+    connectDefault: "Diggit couldn't turn on LinkedIn. Try again.",
+    connectedToast: 'LinkedIn turned on. Importing your saved posts.',
+    deleteHelper:
+      "This can't be undone. Turning LinkedIn on again shows the notice first, then re-imports your saved posts.",
+  }),
+};
 
 export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext): DerivedStatus {
+  const platform = ctx.platform ?? 'reddit';
+  const copy = PLATFORM_COPY[platform];
+  const optIn = getPlatform(platform).requiresConsent === true;
   const base = {
     syncNowDisabled: false,
     syncNowLabel: 'Sync now',
-    connectLabel: 'Connect Reddit',
+    connectLabel: copy.connectLabel,
+    ...(copy.connectAriaLabel ? { connectAriaLabel: copy.connectAriaLabel } : {}),
     connectDisabled: false,
+    loginLabel: copy.loginLabel,
+    disconnectLabel: copy.disconnectVerb,
     syncing: false,
     attention: false,
   };
@@ -93,31 +352,35 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
         connectDisabled: true,
       };
     }
+    // An opt-in platform never offers a filled Connect: accent stays off the action that carries account risk.
+    const primary = optIn ? {} : { primary: 'connect' as const };
     if (ctx.declined) {
       return {
         ...base,
         kind: 'declined',
-        sentence: 'Diggit needs access to reddit.com to read your saves. Nothing was connected.',
+        sentence: copy.declined,
         actions: ['connect'],
-        primary: 'connect',
+        ...primary,
       };
     }
     return {
       ...base,
       kind: 'not_connected',
-      sentence: 'Not connected',
-      finePrint: CONNECT_NOTE,
+      sentence: copy.notConnectedSentence,
+      finePrint: copy.connectNote,
       actions: ['connect'],
-      primary: 'connect',
+      ...primary,
     };
   }
 
-  const account = row.accountName ? `u/${row.accountName}` : undefined;
+  const account = copy.accountLine(row.accountName);
   const leased = row.lease !== undefined && row.lease.expiresAt > ctx.now;
   const backingOff = row.backoff !== undefined && row.backoff.until > ctx.now;
 
   // A timed error whose retry time has passed (or never existed) is over: the row reads as its
-  // next state instead of promising a retry at a time that is gone.
+  // next state instead of promising a retry at a time that is gone. The exception is a
+  // platform_blocked with no retry time at all (a login checkpoint): nothing retries it, so it
+  // stays until a committed page clears it.
   let error: ErrorKind | undefined;
   let retryAt: number | undefined;
   if (row.error) {
@@ -126,6 +389,8 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
       if (t !== undefined && t > ctx.now) {
         error = row.error.kind;
         retryAt = t;
+      } else if (t === undefined && row.error.kind === 'platform_blocked') {
+        error = 'platform_blocked';
       }
     } else {
       error = row.error.kind;
@@ -134,10 +399,25 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
 
   const syncing = leased || (row.job !== undefined && error === undefined && !backingOff);
 
+  // Repeated automatic failures stopped this platform (and only this platform) from syncing by itself.
+  if (!syncing && (row.consecutiveFailures ?? 0) >= FAILURE_PAUSE_AT) {
+    return {
+      ...base,
+      kind: 'paused',
+      sentence: 'Paused after repeated errors',
+      finePrint: copy.pausedFinePrint,
+      account,
+      actions: ['syncNow', 'disconnect'],
+      primary: 'syncNow',
+      syncNowLabel: 'Try again',
+      attention: true,
+    };
+  }
+
   if (!syncing && error !== undefined) {
     return {
       ...base,
-      ...errorCopy(error, retryAt),
+      ...errorCopy(copy, error, retryAt),
       kind: error,
       account,
       attention: ATTENTION_KINDS.includes(error),
@@ -148,11 +428,14 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
   }
 
   if (syncing || row.lastSyncedAt === undefined) {
+    const firstImport = !row.firstImportDone && !row.partialImport ? copy.firstImportNote : undefined;
+    const windowNote = row.session?.mode === 'visible-window' ? copy.windowNote : undefined;
     return {
       ...base,
       kind: 'syncing',
       sentence: ctx.count > 0 ? `Syncing… ${items(ctx.count)}` : 'Syncing…',
-      finePrint: row.firstImportDone ? undefined : FIRST_IMPORT_NOTE,
+      ...(firstImport ? { finePrint: firstImport } : {}),
+      ...(windowNote ? { windowNote } : {}),
       account,
       actions: ['syncNow', 'disconnect'],
       syncNowDisabled: true,
@@ -161,11 +444,19 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
     };
   }
 
+  // A walk that stopped early says so plainly (never an error); otherwise the cap note, then the
+  // platform's standing note about how it syncs.
+  const finePrint =
+    row.partialImport && copy.partialNote
+      ? copy.partialNote(row.partialImport.lists)
+      : row.lastFullImport?.outcome === 'hitCap'
+        ? copy.hitCapNote
+        : copy.syncedNote;
   return {
     ...base,
     kind: 'synced',
     sentence: `Synced ${syncedAgo(row.lastSyncedAt, ctx.now)} · ${items(ctx.count)}`,
-    finePrint: row.lastFullImport?.outcome === 'hitCap' ? HIT_CAP_NOTE : undefined,
+    finePrint,
     account,
     actions: ['syncNow', 'disconnect'],
   };
@@ -173,6 +464,7 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
 
 /** UI-SPEC copy, verbatim, for one error kind. `retryAt` is set for the timed kinds. */
 function errorCopy(
+  copy: PlatformCopy,
   kind: ErrorKind,
   retryAt: number | undefined,
 ): Pick<DerivedStatus, 'sentence' | 'finePrint' | 'actions' | 'primary'> {
@@ -180,36 +472,43 @@ function errorCopy(
   switch (kind) {
     case 'auth_required':
       return {
-        sentence: "You're logged out of Reddit. Log in, then choose Sync now.",
-        finePrint: 'Items already imported are still searchable.',
+        sentence: copy.errors.auth_required.sentence,
+        finePrint: copy.errors.auth_required.finePrint,
         actions: ['login', 'syncNow', 'disconnect'],
         primary: 'login',
       };
     case 'rate_limited':
       return {
-        sentence: `Reddit asked Diggit to slow down. Retrying at ${time}.`,
+        sentence: copy.errors.rate_limited(time),
         actions: ['syncNow', 'disconnect'],
       };
     case 'schema_changed':
       return {
-        sentence: 'Diggit needs an update for Reddit. Your saved items are safe and nothing was removed.',
-        finePrint: 'Reddit changed how it sends your saves, so Diggit paused syncing it.',
+        sentence: copy.errors.schema_changed.sentence,
+        finePrint: copy.errors.schema_changed.finePrint,
         actions: ['checkUpdates', 'syncNow', 'disconnect'],
         primary: 'checkUpdates',
       };
     case 'network':
       return {
-        sentence: `Diggit couldn't reach Reddit. Check your internet connection. It will try again at ${time}.`,
+        sentence: copy.errors.network(time),
         actions: ['syncNow', 'disconnect'],
       };
     case 'platform_blocked':
+      if (retryAt === undefined) {
+        return {
+          sentence: copy.errors.platform_blocked_untimed.sentence,
+          finePrint: copy.errors.platform_blocked_untimed.finePrint,
+          actions: ['syncNow', 'disconnect'],
+        };
+      }
       return {
-        sentence: `Reddit is blocking requests from Diggit right now, so syncing is paused. Diggit will try again at ${time}.`,
+        sentence: copy.errors.platform_blocked(time),
         actions: ['syncNow', 'disconnect'],
       };
     case 'unknown':
       return {
-        sentence: 'Something went wrong while syncing Reddit. Your saved items are safe.',
+        sentence: copy.errors.unknown,
         actions: ['syncNow', 'disconnect'],
       };
   }
@@ -219,19 +518,22 @@ function errorCopy(
  * One sentence for a Connect that was granted site access but failed afterwards (the account
  * lookup was refused). `kind` is the error the failed attempt just recorded, if any.
  */
-export function connectFailureMessage(kind: ErrorKind | undefined): string {
-  switch (kind) {
-    case 'auth_required':
-      return "You're logged out of Reddit. Log in, then choose Connect Reddit.";
-    case 'rate_limited':
-      return 'Reddit asked Diggit to slow down. Try connecting again in a few minutes.';
-    case 'network':
-      return "Diggit couldn't reach Reddit. Check your internet connection and try again.";
-    case 'schema_changed':
-      return 'Diggit needs an update for Reddit. Choose Check for updates, then try again.';
-    case 'platform_blocked':
-      return 'Reddit is blocking requests from Diggit right now. Try again later.';
-    default:
-      return "Diggit couldn't connect Reddit. Try again.";
-  }
+export function connectFailureMessage(kind: ErrorKind | undefined, platform: Platform = 'reddit'): string {
+  return PLATFORM_COPY[platform].connectFailure(kind);
+}
+
+const conjunction = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+
+/**
+ * The importing wording of the app shell, naming the platforms whose first import is running.
+ * `labels` come in PLATFORMS order. With Reddit alone the strings are the Phase 2 literals.
+ */
+export function importingCopy(labels: string[]): { placeholder: string; status: string; suffix: string } {
+  const names = conjunction.format(labels);
+  const redditOnly = labels.length === 1 && labels[0] === 'Reddit';
+  return {
+    placeholder: `Importing from ${names}…`,
+    status: redditOnly ? 'Importing your Reddit saves' : `Importing your saves from ${names}`,
+    suffix: ` · Still importing from ${names}`,
+  };
 }

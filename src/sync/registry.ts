@@ -24,15 +24,95 @@ export const REDDIT_PATHS: RegExp[] = [
   /^\/user\/[A-Za-z0-9_-]{3,20}\/saved\.json$/,
 ];
 
+/** How a platform's requests are sent: the service worker, a page of the platform itself, or captured from a window. */
+export type PlatformTransport = 'sw-fetch' | 'in-page' | 'capture';
+
+/**
+ * Everything the sync layer knows about one platform: the single source for origin, permission,
+ * path allow-list, transport kind, cadence, pacing, budget, cap hint, consent and login URL. The
+ * `REDDIT_*` constants above stay exported because Reddit's own untouched tests import them.
+ */
 export interface PlatformInfo {
   id: Platform;
   label: string;
   available: boolean;
+  /** The host access the Connect button asks Chrome for, inside the click handler. */
+  permissionOrigin: string;
+  /** The one origin the connector talks to in production. */
+  apiOrigin: string;
+  /** Paths the transport may request. Anything else is blocked. */
+  paths: RegExp[];
+  transport: PlatformTransport;
+  /** False: alarms, startup and Sync all leave the platform alone; only its own Sync now runs it. */
+  autoSync: boolean;
+  /** Gap between requests, jittered between minMs and maxMs (engine default 2-5 s). */
+  pacing?: { minMs: number; maxMs: number };
+  /** Wall-clock budget of one slice (engine default 25 s). */
+  budgetMs?: number;
+  /** Where the platform's listing is capped (pages, items), or null when it is not. Undefined: engine default. */
+  capHint?: { pages: number; items: number } | null;
+  /** True when turning the platform on needs an explicit in-product consent first. */
+  requiresConsent?: boolean;
+  loginUrl: string;
 }
 
 export const PLATFORMS: PlatformInfo[] = [
-  { id: 'reddit', label: 'Reddit', available: true },
-  { id: 'x', label: 'X', available: false },
-  { id: 'youtube', label: 'YouTube', available: false },
-  { id: 'linkedin', label: 'LinkedIn', available: false },
+  {
+    id: 'reddit',
+    label: 'Reddit',
+    available: true,
+    permissionOrigin: REDDIT_PERMISSION_ORIGIN,
+    apiOrigin: REDDIT_API_ORIGIN,
+    paths: REDDIT_PATHS,
+    transport: 'sw-fetch',
+    autoSync: true,
+    loginUrl: 'https://www.reddit.com/login',
+  },
+  {
+    id: 'x',
+    label: 'X',
+    available: false,
+    permissionOrigin: 'https://x.com/*',
+    apiOrigin: 'https://x.com',
+    paths: [],
+    transport: 'capture',
+    autoSync: true,
+    pacing: { minMs: 5000, maxMs: 10_000 },
+    budgetMs: 120_000,
+    capHint: null,
+    loginUrl: 'https://x.com/i/flow/login',
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    available: false,
+    permissionOrigin: 'https://www.youtube.com/*',
+    apiOrigin: 'https://www.youtube.com',
+    paths: [],
+    transport: 'in-page',
+    autoSync: true,
+    budgetMs: 120_000,
+    loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube',
+  },
+  {
+    id: 'linkedin',
+    label: 'LinkedIn',
+    available: false,
+    permissionOrigin: 'https://www.linkedin.com/*',
+    apiOrigin: 'https://www.linkedin.com',
+    paths: [],
+    transport: 'capture',
+    autoSync: false,
+    requiresConsent: true,
+    pacing: { minMs: 5000, maxMs: 10_000 },
+    capHint: null,
+    loginUrl: 'https://www.linkedin.com/login',
+  },
 ];
+
+/** The descriptor of a platform; throws for an id that has none, so a bad id cannot be silently skipped. */
+export function getPlatform(id: Platform): PlatformInfo {
+  const info = PLATFORMS.find((candidate) => candidate.id === id);
+  if (!info) throw new Error(`No connector for ${id}`);
+  return info;
+}

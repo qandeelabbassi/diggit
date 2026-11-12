@@ -8,6 +8,12 @@ const UNKNOWN_STOP_AT = 3;
 /** 403s needed (with at least two user-initiated runs among them) to call it a block. */
 const BLOCK_AFTER_403S = 3;
 const BLOCK_AFTER_USER_RUNS = 2;
+/**
+ * After this many consecutive automatic failed runs of a kind that needs the user (auth_required,
+ * schema_changed, platform_blocked, unknown) only that platform stops auto-syncing (SYNC-04).
+ * `rate_limited` and `network` never count: they heal on their own.
+ */
+export const FAILURE_PAUSE_AT = 3;
 
 export type SyncJob = NonNullable<SyncStateRow['job']>;
 
@@ -75,10 +81,16 @@ function toRow(
       lastSeenAt: now,
       stillListed: true,
       savedOrder,
+      ...(incoming.media ? { media: incoming.media } : {}),
+      ...(incoming.lists ? { lists: unionLists(undefined, incoming.lists)! } : {}),
     };
   }
+  const lists = unionLists(existing.lists, incoming.lists);
   return {
     ...existing,
+    // Media and lists never degrade: a page without them keeps what is stored; lists are a set union.
+    ...(incoming.media ? { media: incoming.media } : {}),
+    ...(lists ? { lists } : {}),
     author: incoming.author ?? existing.author,
     context: incoming.context ?? existing.context,
     title: incoming.title ?? existing.title,
@@ -151,6 +163,22 @@ export interface FinishJob {
   outcome: NonNullable<SyncStateRow['lastFullImport']>['outcome'];
   /** True only for a complete backfill walk that saw at least one item. */
   markUnlisted: boolean;
+  /**
+   * A first-response read with nothing more this run: only `lastSyncedAt` is recorded and the job is
+   * cleared, whatever the job mode. `firstImportDone`, `lastFullImport` and `partialImport` stay as they were.
+   */
+  drained?: boolean;
+  /**
+   * The platform let Diggit read only the top of these lists this run. The job is cleared and
+   * `partialImport` recorded; `firstImportDone` and `lastFullImport` stay as they were.
+   */
+  partial?: { lists: string[] };
+}
+
+/** The ordered set union of two lists: stored order first, new entries appended. */
+function unionLists(stored: string[] | undefined, incoming: string[] | undefined): string[] | undefined {
+  if (!stored && !incoming) return undefined;
+  return [...new Set([...(stored ?? []), ...(incoming ?? [])])];
 }
 
 /**
@@ -199,6 +227,21 @@ export async function startJob(
 }
 
 /**
+ * Ends a capture walk whose window or tab was closed, in ONE rw transaction: the job and session are
+ * cleared and `lastSyncedAt` set. No error is recorded and no counter or import marker moves, so the
+ * next Sync now simply starts again from the top. Writes nothing unless the platform is connected
+ * with a job. Returns whether it wrote.
+ */
+export async function endCaptureWalk(platform: Platform, now: number): Promise<boolean> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected || !existing.job) return false;
+    await db.syncState.put({ ...existing, job: undefined, session: undefined, lastSyncedAt: now });
+    return true;
+  });
+}
+
+/**
  * Writes one page, advances the job cursor and bumps meta.seq in ONE rw
  * transaction: all of it commits or none of it does.
  *
@@ -240,6 +283,10 @@ export async function commitPage(
     // A finishing commit also closes the job, so the last page, the unlisting of items that fell
     // off a complete walk and the end-of-job bookkeeping all commit together or not at all.
     if (finish?.markUnlisted) await markUnlisted(platform, job.startedAt);
+    // The lists seen so far: the ordered set union of the row's and every tag on this page's items.
+    // Left as it was (undefined for Reddit) when no item carries a tag.
+    const taggedLists = page.items.flatMap((item) => item.lists ?? []);
+    const lists = taggedLists.length > 0 ? unionLists(current.lists, taggedLists) : current.lists;
     await db.syncState.put({
       ...current,
       platform,
@@ -247,11 +294,19 @@ export async function commitPage(
       ...(finish
         ? {
             lastSyncedAt: finish.at,
-            ...(job.mode === 'backfill'
+            ...(job.mode === 'backfill' && !finish.drained && !finish.partial
               ? { firstImportDone: true, lastFullImport: { at: finish.at, outcome: finish.outcome } }
               : {}),
+            // A partial finish records which lists stopped early; any walk that ends clears the note.
+            // A drained read proves nothing about recovery, so it leaves the note as it was.
+            ...(finish.partial
+              ? { partialImport: { at: finish.at, lists: finish.partial.lists } }
+              : finish.drained
+                ? {}
+                : { partialImport: undefined }),
           }
         : {}),
+      ...(lists ? { lists } : {}),
       lease,
       // Children skipped as unknown or invalid, summed over the walk (the first page starts the count).
       skipped: (job.pageIndex === 0 ? 0 : current.skipped) + page.skipped,
@@ -262,6 +317,8 @@ export async function commitPage(
       consecutive403: undefined,
       consecutive403UserRuns: undefined,
       consecutiveUnknown: undefined,
+      // A committed page also ends the run of consecutive failures (SYNC-04), atomically with the page.
+      consecutiveFailures: undefined,
       failedVersion: undefined,
     });
     await bumpSeq();
@@ -371,7 +428,11 @@ export async function recordError(
 
     const attempts = (existing?.backoff?.attempts ?? 0) + 1;
     let consecutiveUnknown: number | undefined;
-    if (effective === 'platform_blocked') {
+    if (kind === 'platform_blocked') {
+      // Raised directly by a capture connector for a login checkpoint: no retry time, so nothing
+      // retries it by itself until a person starts a run and a page commits (04-UI-SPEC open item 3).
+      backoff = undefined;
+    } else if (effective === 'platform_blocked') {
       const blockedAttempts = alreadyBlocked ? attempts : 1;
       backoff = { attempts: blockedAttempts, until: opts.now + blockedDelay(blockedAttempts) };
     } else if (effective === 'rate_limited' || effective === 'network') {
@@ -386,6 +447,22 @@ export async function recordError(
       failedVersion = opts.version;
     }
 
+    // Only kinds that need the user count toward the pause; network and rate_limited heal on their
+    // own and leave the count as it was. A user-initiated run starts the count afresh.
+    const counted =
+      effective === 'auth_required' ||
+      effective === 'schema_changed' ||
+      effective === 'platform_blocked' ||
+      effective === 'unknown';
+    // The same format failure repeated under the version that already pinned it is one event, not a
+    // new consecutive failure: the row stays exactly as it was (SYNC-05 idempotence).
+    const repeatedFormatFailure =
+      effective === 'schema_changed' && existing?.failedVersion === opts.version && !opts.userInitiated;
+    const consecutiveFailures =
+      counted && !repeatedFormatFailure
+        ? (opts.userInitiated ? 0 : (existing?.consecutiveFailures ?? 0)) + 1
+        : existing?.consecutiveFailures;
+
     const next: SyncStateRow = {
       connected: false,
       firstImportDone: false,
@@ -397,6 +474,7 @@ export async function recordError(
       consecutive403,
       consecutive403UserRuns: userRuns,
       consecutiveUnknown,
+      consecutiveFailures,
       failedVersion,
     };
     await db.syncState.put(next);
@@ -410,6 +488,9 @@ export async function recordError(
  */
 export function isAutoRetryStopped(row: SyncStateRow, version: string): boolean {
   if (row.failedVersion !== undefined && row.failedVersion === version) return true;
+  if ((row.consecutiveFailures ?? 0) >= FAILURE_PAUSE_AT) return true;
+  // A login checkpoint has no retry time: only a person starting a run (and a committed page) lifts it.
+  if (row.error?.kind === 'platform_blocked' && row.error.retryAt === undefined) return true;
   return row.error?.kind === 'unknown' && (row.consecutiveUnknown ?? 0) >= UNKNOWN_STOP_AT;
 }
 
@@ -422,8 +503,13 @@ export const IDLE_MARKERS = {
   consecutive403: undefined,
   consecutive403UserRuns: undefined,
   consecutiveUnknown: undefined,
+  consecutiveFailures: undefined,
   failedVersion: undefined,
   lastRequestAt: undefined,
+  session: undefined,
+  consentAt: undefined,
+  lists: undefined,
+  partialImport: undefined,
 } satisfies Partial<SyncStateRow>;
 
 /**

@@ -758,3 +758,170 @@ describe('a disconnect that lands mid-request (WR-04)', () => {
     expect(row.job).toBeUndefined();
   });
 });
+
+/** A connector that answers each cursor with a prepared page (`null` cursor is the key 'top'). */
+function byCursor(pages: Record<string, Page>, requests: Array<string | null> = []): Connector {
+  return {
+    platform: 'reddit',
+    account: async () => ({ name: 'tester' }),
+    getPage: async (cursor): Promise<Page> => {
+      requests.push(cursor);
+      const found = pages[cursor ?? 'top'];
+      if (!found) throw new Error(`no prepared page for ${cursor}`);
+      return found;
+    },
+  };
+}
+
+const pageOf = (numbers: number[], over: Partial<Page> = {}): Page => ({
+  items: numbers.map(item),
+  next: null,
+  childCount: numbers.length,
+  skipped: 0,
+  ...over,
+});
+
+describe('engine options for capture and two-list platforms (SYNC-08)', () => {
+  it('capHint null: a 15-page walk ending with next null is reachedEnd, not hitCap', async () => {
+    await runSlice(deps(listOf(range(0, 1500), [], { size: 100 }), { ...big, capHint: null }));
+    expect((await getSyncState('reddit'))?.lastFullImport?.outcome).toBe('reachedEnd');
+  });
+
+  it('capHint undefined keeps the 10 pages / 900 items default', async () => {
+    await runSlice(deps(listOf(range(0, 1000), [], { size: 100 }), big));
+    expect((await getSyncState('reddit'))?.lastFullImport?.outcome).toBe('hitCap');
+  });
+
+  it('an empty page with exhausted true past the start ends the job done, with no restart from the top', async () => {
+    const requests: Array<string | null> = [];
+    const connector = byCursor(
+      {
+        top: pageOf(range(0, 3), { next: '100' }),
+        '100': pageOf([], { next: '200', exhausted: true }),
+      },
+      requests,
+    );
+    expect((await runSlice(deps(connector, big))).status).toBe('done');
+    expect(requests).toEqual([null, '100']);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastFullImport?.outcome).toBe('reachedEnd');
+  });
+
+  it('requestTimeoutMs overrides the 20 s default for the slice', async () => {
+    const hang: Connector = {
+      platform: 'reddit',
+      account: async () => ({ name: 'tester' }),
+      getPage: (_cursor, signal) =>
+        new Promise<Page>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+    };
+    const result = await runSlice(deps(hang, { ...big, requestTimeoutMs: 20 }));
+    expect(result.status).toBe('error');
+    expect((await getSyncState('reddit'))?.error?.kind).toBe('network');
+  });
+});
+
+describe('a drained first-response read (04-UI-SPEC open item 4)', () => {
+  it('in an incremental job: the job is cleared, nothing is unlisted, the history is unchanged, the next run starts at the top', async () => {
+    await importAll();
+    await seedRealItem(9001);
+    const before = (await getSyncState('reddit'))!;
+    const requests: Array<string | null> = [];
+    const drained = byCursor({ top: pageOf([1000, 1001], { next: '100', drained: true }) }, requests);
+
+    expect((await runSlice(deps(drained, { ...big, startIfIdle: {} }))).status).toBe('done');
+    expect(requests).toEqual([null]);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.lastFullImport).toEqual(before.lastFullImport);
+    expect(row.firstImportDone).toBe(true);
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+
+    const again: Array<string | null> = [];
+    await runSlice(deps(listOf(range(0, 5), again), { ...big, startIfIdle: {} }));
+    expect(again[0]).toBeNull();
+  });
+
+  it('in a backfill job: the items commit and the run returns done, never more; the import stays unfinished', async () => {
+    await seedRealItem(9001);
+    const requests: Array<string | null> = [];
+    const drained = byCursor({ top: pageOf(range(0, 5), { next: '100', drained: true }) }, requests);
+
+    const result = await runSlice(deps(drained, big));
+    expect(result.status).toBe('done');
+    expect(requests).toEqual([null]);
+    expect(await realIds()).toHaveLength(6);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.firstImportDone).toBe(false);
+    expect(row.lastFullImport).toBeUndefined();
+    expect(row.lastSyncedAt).toBeDefined();
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+  });
+});
+
+describe('a partial page ends the walk honestly (Page.partial)', () => {
+  it('backfill at pageIndex 1: items commit, partialImport is recorded, nothing is finished, unlisted or counted as a failure', async () => {
+    await seedRealItem(9001);
+    await upsertSyncState('reddit', { consecutiveFailures: 2 });
+    const requests: Array<string | null> = [];
+    const connector = byCursor(
+      {
+        top: pageOf(range(0, 3), { next: '100' }),
+        '100': pageOf(range(3, 5), { next: '200', partial: { lists: ['watch_later'] } }),
+      },
+      requests,
+    );
+
+    expect((await runSlice(deps(connector, big))).status).toBe('done');
+    expect(requests).toEqual([null, '100']);
+    expect(await realIds()).toHaveLength(6);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.lastSyncedAt).toBeDefined();
+    expect(row.partialImport?.lists).toEqual(['watch_later']);
+    expect(row.partialImport?.at).toBeDefined();
+    expect(row.firstImportDone).toBe(false);
+    expect(row.lastFullImport).toBeUndefined();
+    expect(row.error).toBeUndefined();
+    expect(row.consecutiveFailures).toBeUndefined();
+    expect((await db.items.get('reddit:t3_9001'))?.stillListed).toBe(true);
+  });
+
+  it('a partial page with no items does not run the empty-page restart', async () => {
+    const requests: Array<string | null> = [];
+    const connector = byCursor(
+      {
+        top: pageOf(range(0, 3), { next: '100' }),
+        '100': pageOf([], { next: null, partial: { lists: ['watch_later'] } }),
+      },
+      requests,
+    );
+    expect((await runSlice(deps(connector, big))).status).toBe('done');
+    expect(requests).toEqual([null, '100']);
+    expect((await getSyncState('reddit'))?.partialImport?.lists).toEqual(['watch_later']);
+  });
+
+  it('the next slice starts a new backfill from the top, and reaching the end clears partialImport', async () => {
+    await upsertSyncState('reddit', { job: undefined, partialImport: { at: 5, lists: ['watch_later'] } });
+    const requests: Array<string | null> = [];
+    await runSlice(deps(listOf(range(0, 150), requests), { ...big, startIfIdle: {} }));
+    expect(requests).toEqual([null, '100']);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.partialImport).toBeUndefined();
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastFullImport).toBeDefined();
+  });
+
+  it('in an incremental job: the same commit, and lastFullImport stays as it was', async () => {
+    await importAll();
+    const before = (await getSyncState('reddit'))!.lastFullImport;
+    const connector = byCursor({ top: pageOf([1000], { next: '100', partial: { lists: ['liked'] } }) });
+    expect((await runSlice(deps(connector, { ...big, startIfIdle: {} }))).status).toBe('done');
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.partialImport?.lists).toEqual(['liked']);
+    expect(row.lastFullImport).toEqual(before);
+  });
+});

@@ -1,14 +1,15 @@
 import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import type { Platform } from '@/db/db';
-import { runSlice, type SliceResult } from './engine';
+import { runSlice, type SliceResult, type SliceStatus } from './engine';
 import {
+  getPlatform,
   PLATFORMS,
   REDDIT_API_ORIGIN,
   REDDIT_PATHS,
-  REDDIT_PERMISSION_ORIGIN,
   REDDIT_TAB_FALLBACK,
   REDDIT_TRANSPORT,
+  type PlatformInfo,
 } from './registry';
 import {
   disconnectPlatform,
@@ -61,6 +62,23 @@ export async function resolveRedditOrigin(): Promise<string> {
   return typeof stored === 'string' && stored !== '' ? stored : REDDIT_API_ORIGIN;
 }
 
+/** The storage key a non-production build reads to point a platform at its local fake server. */
+export function e2eOriginKey(platform: Platform): string {
+  return platform === 'reddit' ? E2E_ORIGIN_KEY : `e2e.${platform}Origin`;
+}
+
+/**
+ * The origin a platform's connector talks to: production and the live-account spike build always use
+ * the descriptor's origin; other modes may override it through `browser.storage.local`.
+ */
+export async function resolveOrigin(platform: Platform): Promise<string> {
+  const { apiOrigin } = getPlatform(platform);
+  if (import.meta.env.MODE === 'production' || import.meta.env.MODE === 'spike') return apiOrigin;
+  const key = e2eOriginKey(platform);
+  const stored = (await browser.storage.local.get(key))[key];
+  return typeof stored === 'string' && stored !== '' ? stored : apiOrigin;
+}
+
 /**
  * Production uses `REDDIT_TRANSPORT`. Other builds read `e2e.transport` so the e2e engine specs
  * stay on the fake server (service-worker fetch) whatever production is set to.
@@ -81,11 +99,32 @@ export function createRedditTransport(kind: TransportKind, origin: string): Tran
   return createFetchTransport(allow);
 }
 
-async function buildConnector(platform: Platform): Promise<{ connector: Connector; origin: string }> {
-  if (platform !== 'reddit') throw new Error(`No connector for ${platform}`);
-  const origin = await resolveRedditOrigin();
-  const transport = createRedditTransport(await resolveTransportKind(), origin);
-  return { connector: createRedditConnector({ origin, transport }), origin };
+/** What a platform factory returns: the connector, its origin, and an optional end-of-slice cleanup. */
+export interface ConnectorHandle {
+  connector: Connector;
+  origin: string;
+  /** Called once when the slice ends, whatever the outcome (for example to close a capture window). */
+  dispose?: (status: SliceStatus) => void | Promise<void>;
+}
+
+export type ConnectorFactory = () => Promise<ConnectorHandle> | ConnectorHandle;
+
+/**
+ * One factory per platform. A new platform is one entry here plus its connector; nothing else in the
+ * sync layer names a platform. Tests replace entries with stubs.
+ */
+export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
+  reddit: async () => {
+    const origin = await resolveRedditOrigin();
+    const transport = createRedditTransport(await resolveTransportKind(), origin);
+    return { connector: createRedditConnector({ origin, transport }), origin };
+  },
+};
+
+async function buildConnector(platform: Platform): Promise<ConnectorHandle> {
+  const factory = connectorFactories[platform];
+  if (!factory) throw new Error(`No connector for ${platform}`);
+  return factory();
 }
 
 /**
@@ -94,7 +133,9 @@ async function buildConnector(platform: Platform): Promise<{ connector: Connecto
  * so the caller gets its reply immediately. The UI watches Dexie for progress.
  */
 export async function connectPlatform(platform: Platform): Promise<{ ok: boolean }> {
-  if (platform !== 'reddit') return { ok: false };
+  const info = PLATFORMS.find((candidate) => candidate.id === platform);
+  // A platform whose plan has not flipped `available` yet cannot be connected outside tests.
+  if (!info || (!info.available && import.meta.env.MODE !== 'test')) return { ok: false };
   const { connector, origin } = await buildConnector(platform);
   const granted = await browser.permissions.contains({ origins: [`${origin}/*`] });
   if (!granted) return { ok: false };
@@ -150,11 +191,14 @@ function runInBackground(platform: Platform, opts: { userInitiated?: boolean }):
 /**
  * Starts a slice for each eligible platform without awaiting it, and returns the started list.
  * Eligibility comes from Dexie only: connected, not syncing (a live lease of this service worker)
- * and not backing off. 'all' resolves in PLATFORMS order. The engine's lease still guards against
- * a racing second start.
+ * and not backing off. 'all' resolves in PLATFORMS order and leaves out platforms whose descriptor
+ * has autoSync false (one Sync all click never opens an unattended LinkedIn window); naming such a
+ * platform runs it. The engine's lease still guards against a racing second start.
  */
 export async function requestRun(target: Platform | 'all'): Promise<Platform[]> {
-  const wanted = PLATFORMS.filter((info) => info.available && (target === 'all' || info.id === target));
+  const wanted = PLATFORMS.filter(
+    (info) => info.available && (target === 'all' ? info.autoSync : info.id === target),
+  );
   const started: Platform[] = [];
   for (const info of wanted) {
     const row = await getSyncState(info.id);
@@ -227,42 +271,71 @@ async function runPlatformSlice(
   platform: Platform,
   opts: { budgetMs?: number; signal: AbortSignal; userInitiated?: boolean; forceBackfill?: boolean },
 ): Promise<SliceResult> {
-  const { connector } = await buildConnector(platform);
-  const pacing = await resolvePacing();
-  const failpoint = await resolveFailpoint();
-  // Armed BEFORE the slice: if Chrome kills the service worker mid-slice, nothing after this line
-  // runs, and without a pending alarm the job would wait for the 30-minute sync alarm.
-  await browser.alarms.create(RESUME_ALARM, { delayInMinutes: SLICE_SAFETY_ALARM_MIN });
-  const result = await runSlice({
-    connector,
-    platform,
-    now: Date.now,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    random: Math.random,
-    holder: crypto.randomUUID(),
-    swId: SW_ID,
-    signal: opts.signal,
-    version: currentVersion(),
-    userInitiated: opts.userInitiated ?? false,
-    startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
-    ...(opts.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {}),
-    ...(pacing ? { pacing } : {}),
-    ...(failpoint ? { failpoint } : {}),
-  }).catch((error: unknown): SliceResult => ({ status: 'error', error }));
-  // The engine already persisted the error; this only schedules the wake-up.
-  const row = await getSyncState(platform);
-  const backoffUntil = row?.backoff?.until;
-  if (backoffUntil !== undefined && backoffUntil > Date.now() && result.status !== 'done') {
-    // One-shot resume exactly when the back-off ends (alarms are the only wake-up that survives).
-    await browser.alarms.create(RESUME_ALARM, { when: backoffUntil });
-  } else if (result.status === 'more' || result.status === 'leased') {
-    await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
-  } else if (otherSlicesRunning() === 0) {
-    // A clean end needs no wake-up. The alarm name is shared, so it is cleared only when no other
-    // slice in this service worker is relying on it.
-    await browser.alarms.clear(RESUME_ALARM);
+  const info = getPlatform(platform);
+  // Building the connector is inside this platform's own try: a factory that throws is recorded on
+  // this platform's row only and never reaches another platform's slice (SYNC-04).
+  let handle: ConnectorHandle;
+  try {
+    handle = await buildConnector(platform);
+  } catch (error) {
+    await recordError(platform, toErrorKind(error), {
+      ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
+      userInitiated: opts.userInitiated ?? false,
+      version: currentVersion(),
+      now: Date.now(),
+      random: Math.random,
+      onlyIfConnected: true,
+    }).catch(() => undefined);
+    return { status: 'error', error };
   }
-  return result;
+  let ended: SliceStatus = 'error';
+  try {
+    // The non-production override wins over the descriptor's pacing.
+    const pacing = (await resolvePacing()) ?? info.pacing;
+    const budgetMs = opts.budgetMs ?? info.budgetMs;
+    const failpoint = await resolveFailpoint();
+    // Armed BEFORE the slice: if Chrome kills the service worker mid-slice, nothing after this line
+    // runs, and without a pending alarm the job would wait for the 30-minute sync alarm.
+    await browser.alarms.create(RESUME_ALARM, { delayInMinutes: SLICE_SAFETY_ALARM_MIN });
+    const result = await runSlice({
+      connector: handle.connector,
+      platform,
+      now: Date.now,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      random: Math.random,
+      holder: crypto.randomUUID(),
+      swId: SW_ID,
+      signal: opts.signal,
+      version: currentVersion(),
+      userInitiated: opts.userInitiated ?? false,
+      startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
+      ...(budgetMs !== undefined ? { budgetMs } : {}),
+      ...(pacing ? { pacing } : {}),
+      ...(info.capHint !== undefined ? { capHint: info.capHint } : {}),
+      ...(failpoint ? { failpoint } : {}),
+    }).catch((error: unknown): SliceResult => ({ status: 'error', error }));
+    ended = result.status;
+    // The engine already persisted the error; this only schedules the wake-up.
+    const row = await getSyncState(platform);
+    const backoffUntil = row?.backoff?.until;
+    if (backoffUntil !== undefined && backoffUntil > Date.now() && result.status !== 'done') {
+      // One-shot resume exactly when the back-off ends (alarms are the only wake-up that survives).
+      await browser.alarms.create(RESUME_ALARM, { when: backoffUntil });
+    } else if (result.status === 'more' || result.status === 'leased') {
+      await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
+    } else if (otherSlicesRunning() === 0) {
+      // A clean end needs no wake-up. The alarm name is shared, so it is cleared only when no other
+      // slice in this service worker is relying on it.
+      await browser.alarms.clear(RESUME_ALARM);
+    }
+    return result;
+  } finally {
+    try {
+      await handle.dispose?.(ended);
+    } catch (error) {
+      console.error('Diggit: connector cleanup failed', error instanceof Error ? error.name : 'unknown');
+    }
+  }
 }
 
 /**
@@ -272,11 +345,12 @@ async function runPlatformSlice(
  * is already gone, or one `remove` refuses, does not fail the disconnect.
  */
 export async function disconnect(platform: Platform, deleteData: boolean): Promise<{ deleted: number }> {
-  if (platform !== 'reddit') throw new Error(`No connector for ${platform}`);
+  // Throws "No connector for <id>" for an id without a descriptor, before anything is touched.
+  const info = getPlatform(platform);
   (await resolveFailpoint())?.('disconnect');
   abortRunning(platform);
   const { deleted } = await disconnectPlatform(platform, { deleteData });
-  await revokeAccess();
+  await revokeAccess(info.permissionOrigin);
   return { deleted };
 }
 
@@ -296,16 +370,18 @@ export async function markDisconnected(platform: Platform): Promise<boolean> {
  * items stay. A stale event for access that has been granted again since is ignored.
  */
 export async function handleAccessRemoved(removed: { origins?: string[] }): Promise<void> {
-  if (!removed.origins?.some((origin) => origin === REDDIT_PERMISSION_ORIGIN)) return;
-  if (await browser.permissions.contains({ origins: [REDDIT_PERMISSION_ORIGIN] })) return;
-  await markDisconnected('reddit');
+  for (const info of PLATFORMS) {
+    if (!removed.origins?.some((origin) => origin === info.permissionOrigin)) continue;
+    if (await browser.permissions.contains({ origins: [info.permissionOrigin] })) continue;
+    await markDisconnected(info.id);
+  }
 }
 
-async function revokeAccess(): Promise<void> {
+async function revokeAccess(permissionOrigin: string): Promise<void> {
   // E2E builds hold localhost as a REQUIRED host permission, which `remove` rejects.
   if (import.meta.env.MODE === 'e2e') return;
   try {
-    await browser.permissions.remove({ origins: [REDDIT_PERMISSION_ORIGIN] });
+    await browser.permissions.remove({ origins: [permissionOrigin] });
   } catch {
     // Already revoked (for example from chrome://extensions): nothing left to give back.
   }
@@ -333,24 +409,44 @@ let resuming: Promise<void> | null = null;
  */
 export function resumeIfNeeded(): Promise<void> {
   resuming ??= (async () => {
-    for (const info of PLATFORMS) {
-      if (!info.available) continue;
-      const row = await getSyncState(info.id);
-      const at = Date.now();
-      if (!row?.connected) continue;
-      // Idle: only a finished import that has gone stale starts a new (incremental) job.
-      if (!row.job && !(row.lastFullImport && at - (row.lastSyncedAt ?? 0) >= INCREMENTAL_MIN_AGE_MS)) continue;
-      if (row.backoff && row.backoff.until > at) continue;
-      // The format changed under this extension version: wait for an update (a manual sync still tries).
-      if (isAutoRetryStopped(row, currentVersion())) continue;
-      if (hasLiveLease(row, at)) {
-        await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
-        continue;
-      }
-      await runPlatform(info.id);
-    }
+    // Every platform runs on its own: a throw (reading its row, building its connector, its slice)
+    // is caught here and never reaches another platform's slice (SYNC-04).
+    await Promise.allSettled(
+      PLATFORMS.map(async (info) => {
+        try {
+          await resumePlatform(info);
+        } catch (error) {
+          console.error('Diggit: sync resume failed', info.id, error instanceof Error ? error.name : 'unknown');
+        }
+      }),
+    );
   })().finally(() => {
     resuming = null;
   });
   return resuming;
+}
+
+async function resumePlatform(info: PlatformInfo): Promise<void> {
+  if (!info.available) return;
+  const row = await getSyncState(info.id);
+  const at = Date.now();
+  if (!row?.connected) return;
+  if (!row.job) {
+    // Idle: a finished import that has gone stale starts a new (incremental) job. A capture platform
+    // also checks its newest items when its first import never finished (its automatic tier is a
+    // cheap first-response read). A manual-only platform (autoSync false) never starts by itself.
+    const stale = at - (row.lastSyncedAt ?? 0) >= INCREMENTAL_MIN_AGE_MS;
+    const staleImport = row.lastFullImport !== undefined && stale;
+    const captureCheck = info.transport === 'capture' && row.lastFullImport === undefined && stale;
+    if (!info.autoSync || !(staleImport || captureCheck)) return;
+  }
+  if (row.backoff && row.backoff.until > at) return;
+  // The format changed under this extension version, the platform paused after repeated failures or
+  // is waiting on a checkpoint: wait for the user (a manual sync still tries).
+  if (isAutoRetryStopped(row, currentVersion())) return;
+  if (hasLiveLease(row, at)) {
+    await browser.alarms.create(RESUME_ALARM, { delayInMinutes: 0.5 });
+    return;
+  }
+  await runPlatform(info.id);
 }

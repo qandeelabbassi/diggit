@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncStateRow } from '@/db/db';
 import { ATTENTION_KINDS, connectFailureMessage, deriveStatus, type StatusContext } from '@/sync/status';
+// Phase 4 additions, kept on their own lines so the Phase 2 imports above stay untouched.
+import type { Platform } from '@/db/db';
+import { importingCopy, LIST_LABELS, PLATFORM_COPY } from '@/sync/status';
 
 const NOW = new Date(2026, 10, 1, 12, 0, 0).getTime();
 const MIN = 60_000;
@@ -388,5 +391,266 @@ describe('connectFailureMessage (a granted Connect that failed)', () => {
       connectFailureMessage(undefined),
     ];
     expect(new Set(messages).size).toBe(4);
+  });
+});
+
+// Phase 4: wording is a per-platform lookup. Reddit's strings above stay byte-identical; these cases
+// cover X, YouTube and LinkedIn (04-UI-SPEC Copywriting Contract).
+const px = (platform: Platform, over: Partial<SyncStateRow> = {}) => row({ platform, accountName: 'ada', ...over });
+
+describe('deriveStatus: untimed platform_blocked (a login checkpoint)', () => {
+  it('X: names the check, promises no retry, keeps Sync now enabled and not primary', () => {
+    const s = deriveStatus(
+      px('x', { error: { kind: 'platform_blocked', at: NOW - MIN }, job }),
+      ctx({ platform: 'x', count: 9 }),
+    );
+    expect(s.kind).toBe('platform_blocked');
+    expect(s.sentence).toBe(
+      "X is asking you to confirm it's you, so Diggit stopped. Open X, finish the check, then choose Sync now.",
+    );
+    expect(s.finePrint).toBe("Diggit won't try again by itself.");
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.primary).toBeUndefined();
+    expect(s.attention).toBe(true);
+    expect(s.retryAt).toBeUndefined();
+  });
+
+  it('a retry time that has passed still yields the next state', () => {
+    const s = deriveStatus(
+      px('x', { error: { kind: 'platform_blocked', at: NOW - 2 * MIN, retryAt: NOW - MIN } }),
+      ctx({ platform: 'x' }),
+    );
+    expect(s.kind).toBe('synced');
+  });
+});
+
+describe('deriveStatus: LinkedIn is opt-in', () => {
+  it('reads Off with an outline Turn on… (no primary action) and the terms note', () => {
+    const s = deriveStatus(undefined, ctx({ platform: 'linkedin' }));
+    expect(s.kind).toBe('not_connected');
+    expect(s.sentence).toBe('Off');
+    expect(s.connectLabel).toBe('Turn on…');
+    expect(s.connectAriaLabel).toBe('Turn on LinkedIn');
+    expect(s.actions).toEqual(['connect']);
+    expect(s.primary).toBeUndefined();
+    expect(s.finePrint).toBe(
+      "LinkedIn's terms don't allow automated access, so Diggit shows a notice before it turns on. It only reads your saved posts, slowly, when you ask.",
+    );
+  });
+
+  it('declined says nothing was turned on', () => {
+    const s = deriveStatus(undefined, ctx({ platform: 'linkedin', declined: true }));
+    expect(s.sentence).toBe('Diggit needs access to linkedin.com to read your saved posts. Nothing was turned on.');
+    expect(s.primary).toBeUndefined();
+  });
+
+  it('synced says it only syncs when asked; syncing shows its window note and no first-import note', () => {
+    expect(deriveStatus(px('linkedin'), ctx({ platform: 'linkedin', count: 4 })).finePrint).toBe(
+      'LinkedIn only syncs when you choose Sync now.',
+    );
+    const syncing = deriveStatus(
+      px('linkedin', {
+        job,
+        firstImportDone: false,
+        lastSyncedAt: undefined,
+        session: { tabId: 1, epoch: 1, startedAt: NOW, mode: 'visible-window' },
+      }),
+      ctx({ platform: 'linkedin' }),
+    );
+    expect(syncing.kind).toBe('syncing');
+    expect(syncing.finePrint).toBeUndefined();
+    expect(syncing.windowNote).toBe(
+      'Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes.',
+    );
+  });
+
+  it('carries the Sync all note and its own disconnect wording', () => {
+    expect(PLATFORM_COPY.linkedin.syncAllNote).toBe('Sync all skips LinkedIn. Use its own Sync now.');
+    expect(deriveStatus(px('linkedin'), ctx({ platform: 'linkedin' })).disconnectLabel).toBe('Turn off LinkedIn');
+  });
+});
+
+describe('deriveStatus: X and YouTube rows', () => {
+  it('X syncing in a visible window shows the window note and the several-minutes first-import note', () => {
+    const s = deriveStatus(
+      px('x', {
+        job,
+        firstImportDone: false,
+        lastSyncedAt: undefined,
+        session: { tabId: 1, epoch: 1, startedAt: NOW, mode: 'visible-window' },
+      }),
+      ctx({ platform: 'x' }),
+    );
+    expect(s.windowNote).toBe('Diggit opened a small window on x.com. Keep it open until the import finishes.');
+    expect(s.finePrint).toBe('The first import can take several minutes. You can keep searching while it runs.');
+  });
+
+  it('an automatic X run (no window) has no window note', () => {
+    const s = deriveStatus(px('x', { job }), ctx({ platform: 'x' }));
+    expect(s.windowNote).toBeUndefined();
+  });
+
+  it('X synced explains the automatic tier', () => {
+    expect(deriveStatus(px('x'), ctx({ platform: 'x' })).finePrint).toBe(
+      'Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.',
+    );
+  });
+
+  it('X auth_required says Log in to X and names no Reddit wording', () => {
+    const s = deriveStatus(px('x', { error: { kind: 'auth_required', at: NOW - MIN }, job }), ctx({ platform: 'x' }));
+    expect(s.sentence).toBe("You're logged out of X. Log in at x.com, then choose Sync now.");
+    expect(s.loginLabel).toBe('Log in to X');
+    expect(JSON.stringify(s)).not.toMatch(/Reddit|1,000 saves|u\//);
+  });
+
+  it('YouTube auth_required covers a logout and the consent redirect in one sentence', () => {
+    const s = deriveStatus(
+      px('youtube', { error: { kind: 'auth_required', at: NOW - MIN }, job }),
+      ctx({ platform: 'youtube' }),
+    );
+    expect(s.sentence).toBe(
+      "You're logged out of YouTube, or it's asking you to accept its terms. Open YouTube, sort that out, then choose Sync now.",
+    );
+  });
+
+  it('YouTube syncing with a partialImport shows no first-import note', () => {
+    const s = deriveStatus(
+      px('youtube', { job, firstImportDone: false, partialImport: { at: NOW, lists: ['watch_later'] } }),
+      ctx({ platform: 'youtube' }),
+    );
+    expect(s.kind).toBe('syncing');
+    expect(s.finePrint).toBeUndefined();
+  });
+
+  it.each([
+    [['watch_later'], 'Imported the first part of Watch Later; YouTube didn\'t allow loading more yet'],
+    [['watch_later', 'liked'], 'Imported the first part of Watch Later and Liked; YouTube didn\'t allow loading more yet'],
+  ])('YouTube partial %j reads as synced with the honest note, never an error or a pause', (lists, note) => {
+    const s = deriveStatus(
+      px('youtube', { firstImportDone: false, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists } }),
+      ctx({ platform: 'youtube', count: 30 }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.attention).toBe(false);
+    expect(s.finePrint).toBe(note);
+  });
+
+  it('exports the list labels the YouTube row reuses', () => {
+    expect(LIST_LABELS).toEqual({ watch_later: 'Watch Later', liked: 'Liked' });
+  });
+});
+
+describe('deriveStatus: paused after repeated errors', () => {
+  it('derives paused from the failure counter when no job is live', () => {
+    const s = deriveStatus(
+      px('youtube', { job: undefined, consecutiveFailures: 3, error: { kind: 'auth_required', at: NOW - MIN } }),
+      ctx({ platform: 'youtube', count: 12 }),
+    );
+    expect(s.kind).toBe('paused');
+    expect(s.sentence).toBe('Paused after repeated errors');
+    expect(s.finePrint).toBe(
+      "YouTube kept failing, so Diggit stopped trying automatically. If you're logged out of YouTube, log in first, then choose Try again. Items already imported are still searchable.",
+    );
+    expect(s.actions).toEqual(['syncNow', 'disconnect']);
+    expect(s.primary).toBe('syncNow');
+    expect(s.syncNowLabel).toBe('Try again');
+    expect(s.syncNowDisabled).toBe(false);
+    expect(s.attention).toBe(true);
+  });
+
+  it('two failures are not a pause', () => {
+    const s = deriveStatus(px('youtube', { consecutiveFailures: 2 }), ctx({ platform: 'youtube' }));
+    expect(s.kind).toBe('synced');
+  });
+});
+
+describe('deriveStatus: the account line per platform', () => {
+  it.each([
+    ['reddit', 'ada', 'u/ada'],
+    ['x', 'ada', '@ada'],
+    ['x', '@ada', '@ada'],
+    ['x', 'X account', 'X account'],
+    ['youtube', 'Ada Channel', 'Ada Channel'],
+    ['linkedin', 'Ada Lovelace', 'Ada Lovelace'],
+  ] as const)('%s "%s" reads %s', (platform, name, expected) => {
+    expect(deriveStatus(px(platform, { accountName: name }), ctx({ platform })).account).toBe(expected);
+  });
+
+  it.each([
+    ['x', 'X account'],
+    ['youtube', 'YouTube account'],
+    ['linkedin', 'LinkedIn account'],
+  ] as const)('an unknown %s account name shows the fixed label', (platform, label) => {
+    const s = deriveStatus(px(platform, { accountName: undefined }), ctx({ platform }));
+    expect(s.account).toBe(label);
+  });
+});
+
+describe('importingCopy', () => {
+  it('with Reddit alone is byte-identical to Phase 2', () => {
+    expect(importingCopy(['Reddit'])).toEqual({
+      placeholder: 'Importing from Reddit…',
+      status: 'Importing your Reddit saves',
+      suffix: ' · Still importing from Reddit',
+    });
+  });
+
+  it('names several platforms with a long conjunction list', () => {
+    expect(importingCopy(['Reddit', 'X'])).toEqual({
+      placeholder: 'Importing from Reddit and X…',
+      status: 'Importing your saves from Reddit and X',
+      suffix: ' · Still importing from Reddit and X',
+    });
+    expect(importingCopy(['Reddit', 'X', 'YouTube']).placeholder).toBe('Importing from Reddit, X, and YouTube…');
+  });
+});
+
+describe('no Reddit wording leaks into X, YouTube or LinkedIn (04-UI-SPEC Enforcement)', () => {
+  const platforms = ['x', 'youtube', 'linkedin'] as const;
+  const FORBIDDEN = /Reddit|1,000 saves|u\//;
+
+  it.each(platforms)('%s: every string reachable from PLATFORM_COPY and deriveStatus is clean', (platform) => {
+    const strings: string[] = [];
+    const walk = (value: unknown): void => {
+      if (typeof value === 'string') strings.push(value);
+      else if (typeof value === 'function') {
+        for (const arg of ['10:00 AM', 'Watch Later', '3 items', ['watch_later', 'liked']]) {
+          try {
+            const out = (value as (a: unknown) => unknown)(arg);
+            walk(out);
+          } catch {
+            // A helper that does not take this argument shape is skipped.
+          }
+        }
+      } else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+    };
+    walk(PLATFORM_COPY[platform]);
+    for (const kind of ALL_KINDS) strings.push(connectFailureMessage(kind, platform));
+    strings.push(connectFailureMessage(undefined, platform));
+    for (const kind of ALL_KINDS) {
+      const s = deriveStatus(
+        px(platform, { job, error: { kind, at: NOW - MIN, retryAt: RETRY } }),
+        ctx({ platform, count: 5 }),
+      );
+      walk(s);
+    }
+    walk(deriveStatus(undefined, ctx({ platform })));
+    walk(deriveStatus(undefined, ctx({ platform, declined: true })));
+    walk(deriveStatus(px(platform, { consecutiveFailures: 3 }), ctx({ platform })));
+    walk(deriveStatus(px(platform, { lastFullImport: { at: 1, outcome: 'hitCap' } }), ctx({ platform })));
+    expect(strings.length).toBeGreaterThan(30);
+    expect(strings.filter((text) => FORBIDDEN.test(text))).toEqual([]);
+  });
+
+  it('X and LinkedIn connect failures name Sync now or turning on again, not Connect', () => {
+    expect(connectFailureMessage('auth_required', 'x')).toBe("You're logged out of X. Log in at x.com, then choose Sync now.");
+    expect(connectFailureMessage('auth_required', 'linkedin')).toBe(
+      "You're logged out of LinkedIn. Log in, then turn it on again.",
+    );
+  });
+
+  it('Reddit keeps its Phase 2 connect failure strings', () => {
+    expect(connectFailureMessage('auth_required')).toBe("You're logged out of Reddit. Log in, then choose Connect Reddit.");
+    expect(connectFailureMessage(undefined, 'reddit')).toBe("Diggit couldn't connect Reddit. Try again.");
   });
 });

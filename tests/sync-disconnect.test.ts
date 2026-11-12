@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
-import { db } from '@/db/db';
+import { db, type Platform } from '@/db/db';
 import { REDDIT_PERMISSION_ORIGIN } from '@/sync/registry';
 import { disconnect, handleAccessRemoved } from '@/sync/runtime';
 import { getSyncState, upsertSyncState } from '@/sync/store';
@@ -55,7 +55,7 @@ describe('disconnect (CONN-01)', () => {
 
   it('refuses a platform that has no connector', async () => {
     stubRemove('true');
-    await expect(disconnect('x', true)).rejects.toThrow('No connector for x');
+    await expect(disconnect('nope' as Platform, true)).rejects.toThrow('No connector for nope');
     expect(await db.items.count()).toBe(1);
   });
 });
