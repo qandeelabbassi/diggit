@@ -59,7 +59,7 @@ const PAGE_TWEETS = (
       };
     };
   }
-).data.bookmark_timeline_v2.timeline.instructions[0].entries
+).data.bookmark_timeline_v2.timeline.instructions[0]!.entries
   .filter((entry) => entry.content.entryType === 'TimelineTimelineItem')
   .map((entry) => entry.content.itemContent!.tweet_results.result);
 
@@ -73,8 +73,8 @@ describe('createXConnector: one captured Bookmarks response', () => {
     expect(session.nextCalls).toEqual([0]);
     expect(page.items).toHaveLength(20);
     expect(PAGE_TWEETS).toHaveLength(20);
-    const first = page.items[0];
-    const source = PAGE_TWEETS[0];
+    const first = page.items[0]!;
+    const source = PAGE_TWEETS[0]!;
     const handle = source.core.user_results.result.core.screen_name;
     expect(first.id).toBe(`x:${source.rest_id}`);
     expect(first.platform).toBe('x');
