@@ -62,6 +62,23 @@ export async function resolveRedditOrigin(): Promise<string> {
   return typeof stored === 'string' && stored !== '' ? stored : REDDIT_API_ORIGIN;
 }
 
+/** The storage key a non-production build reads to point a platform at its local fake server. */
+export function e2eOriginKey(platform: Platform): string {
+  return platform === 'reddit' ? E2E_ORIGIN_KEY : `e2e.${platform}Origin`;
+}
+
+/**
+ * The origin a platform's connector talks to: production and the live-account spike build always use
+ * the descriptor's origin; other modes may override it through `browser.storage.local`.
+ */
+export async function resolveOrigin(platform: Platform): Promise<string> {
+  const { apiOrigin } = getPlatform(platform);
+  if (import.meta.env.MODE === 'production' || import.meta.env.MODE === 'spike') return apiOrigin;
+  const key = e2eOriginKey(platform);
+  const stored = (await browser.storage.local.get(key))[key];
+  return typeof stored === 'string' && stored !== '' ? stored : apiOrigin;
+}
+
 /**
  * Production uses `REDDIT_TRANSPORT`. Other builds read `e2e.transport` so the e2e engine specs
  * stay on the fake server (service-worker fetch) whatever production is set to.
