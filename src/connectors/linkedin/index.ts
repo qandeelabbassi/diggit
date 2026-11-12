@@ -1,0 +1,190 @@
+import {
+  ConnectorError,
+  type CapturedResponse,
+  type CaptureSession,
+  type Connector,
+  type NormalizedItem,
+  type Page,
+} from '@/connectors/types';
+import { classifyCaptured } from './classify';
+import { normalizeCandidate, type Candidate } from './normalize';
+import { DomCard, LinkedInPage, type LinkedInPageType } from './schema';
+
+/**
+ * Where saved posts are read from: 'dom' reads the rendered saved-post cards (no patching of the
+ * page, so nothing for LinkedIn to fingerprint), 'json' reads the responses the page loads for
+ * itself through the MAIN-world hook. LinkedIn publishes no data contract, so spike S3 decides;
+ * flipping this one constant is the whole switch, both readers are built and tested.
+ */
+export const LINKEDIN_SOURCE: 'json' | 'dom' = 'dom';
+
+/** What the row shows when the page gave no readable member name. Fixed, so the row never alternates. */
+const FALLBACK_ACCOUNT = 'LinkedIn account';
+const NAME_READ = /^[^\p{Cc}\p{Cf}]{1,100}$/u;
+const CURSOR = /^(\d+):(\d+)$/;
+
+/** Share of failed entries above which the whole page is `schema_changed`. */
+const MAX_FAILED_SHARE = 0.2;
+
+export interface LinkedInConnectorOptions {
+  /** Observes what the saved-posts page shows or loads; the connector never requests anything. */
+  session: CaptureSession;
+  /** Epoch milliseconds; injected so first-seen dates are testable. */
+  clock?: () => number;
+}
+
+/**
+ * Runs inside the linkedin.com page (ISOLATED world) as an account extractor, so it must stay
+ * self-contained: no imports, no closure variables. It reads the member name from the global nav
+ * "Me" menu and returns it, or null. It only reads. Spike S3 confirms the selector; until then an
+ * unmatched one just keeps the fixed row label.
+ */
+export function linkedinAccountExtract(): string | null {
+  const photo = document.querySelector('img.global-nav__me-photo');
+  const alt = photo?.getAttribute('alt');
+  if (typeof alt === 'string' && alt.trim() !== '') return alt.trim();
+  const label = document.querySelector('.global-nav__me .t-12');
+  const text = label?.textContent?.replace(/\s+/g, ' ').trim();
+  return text !== undefined && text !== '' ? text : null;
+}
+
+interface ParsedPage {
+  items: NormalizedItem[];
+  childCount: number;
+  skipped: number;
+  invalid: number;
+  /** An end the page content itself proves. */
+  exhausted: boolean;
+}
+
+/** One reduced entry: a candidate, or null when the entry could not be read at all. */
+interface Reduced {
+  entries: (Candidate | null)[];
+  exhausted: boolean;
+}
+
+function reduce(page: LinkedInPageType): Reduced {
+  const entries = page.cards.map((raw): Candidate | null => {
+    const card = DomCard.safeParse(raw);
+    return card.success ? card.data : null;
+  });
+  const marked = page.endMarker === true || (page.emptyState === true && entries.length === 0);
+  // Nothing on the page and no marker saying the list is over: LinkedIn changed its markup (or the
+  // page never rendered), which must not read as a user with nothing saved.
+  if (entries.length === 0 && !marked) {
+    throw new ConnectorError('schema_changed', 'LinkedIn saved posts page shows no cards and no end marker');
+  }
+  return { entries, exhausted: marked };
+}
+
+function parsePage(json: unknown, now: number): ParsedPage {
+  const envelope = LinkedInPage.safeParse(json);
+  if (!envelope.success) {
+    throw new ConnectorError('schema_changed', 'LinkedIn saved posts page has an unexpected shape');
+  }
+  const { entries, exhausted } = reduce(envelope.data);
+  const items: NormalizedItem[] = [];
+  const seen = new Set<string>();
+  let skipped = 0;
+  let invalid = 0;
+  for (const candidate of entries) {
+    if (candidate === null) {
+      skipped += 1;
+      invalid += 1;
+      continue;
+    }
+    const result = normalizeCandidate(candidate, now);
+    if (!result.ok) {
+      skipped += 1;
+      if (result.reason === 'invalid') invalid += 1;
+      continue;
+    }
+    if (seen.has(result.item.id)) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(result.item.id);
+    items.push(result.item);
+  }
+  return { items, childCount: entries.length, skipped, invalid, exhausted };
+}
+
+export function createLinkedInConnector(options: LinkedInConnectorOptions): Connector {
+  const { session } = options;
+  const clock = options.clock ?? (() => Date.now());
+  let opened: Promise<{ epoch: number; account?: string | null }> | null = null;
+
+  /** One open per connector; a failed open is forgotten so the next call can try again. */
+  function ensureOpen(signal: AbortSignal): Promise<{ epoch: number; account?: string | null }> {
+    if (opened === null) {
+      opened = session.open(signal).catch((error: unknown) => {
+        opened = null;
+        throw error;
+      });
+    }
+    return opened;
+  }
+
+  async function account(signal: AbortSignal): Promise<{ name: string }> {
+    const { account: read } = await ensureOpen(signal);
+    const name = typeof read === 'string' ? read.trim() : '';
+    return { name: NAME_READ.test(name) ? name : FALLBACK_ACCOUNT };
+  }
+
+  async function getPage(cursor: string | null, signal: AbortSignal): Promise<Page> {
+    const { epoch } = await ensureOpen(signal);
+    const decoded = cursor === null ? null : CURSOR.exec(cursor);
+    // A cursor from another epoch means the capture tab is gone: start again from the top.
+    const sameEpoch = decoded !== null && Number(decoded[1]) === epoch;
+    const afterSeq = sameEpoch ? Number(decoded[2]) : 0;
+
+    const result = await session.next(afterSeq, signal);
+    // The first-response tier has nothing more this run. Never an end of list.
+    if ('drained' in result) return { items: [], next: null, childCount: 0, skipped: 0, drained: true };
+    if ('stalled' in result) {
+      // Nothing seen at all is a changed or missing saved-posts page: a format change, so it counts
+      // toward the 3-strike pause. A stall after some pages is a temporary problem.
+      if (result.captured === 0) {
+        throw new ConnectorError('schema_changed', 'LinkedIn capture-no-response: no saved posts were read');
+      }
+      throw new ConnectorError('network', 'LinkedIn capture-stalled: no further saved posts were read');
+    }
+
+    const response: CapturedResponse = result.response;
+    const verdict = classifyCaptured({ status: response.status, url: response.url });
+    if (verdict.kind !== 'ok') {
+      throw new ConnectorError(verdict.kind, `LinkedIn responded with status ${response.status}`, {
+        status: response.status,
+      });
+    }
+
+    let json: unknown;
+    try {
+      json = JSON.parse(response.text) as unknown;
+    } catch {
+      throw new ConnectorError('schema_changed', 'LinkedIn returned a saved posts body that is not valid JSON', {
+        status: response.status,
+      });
+    }
+
+    const parsed = parsePage(json, clock());
+    // One odd entry must not brick sync, but a page where entries mostly fail to parse is a
+    // format change, not noise (SYNC-05). A page where nothing at all parsed is never "0 new items".
+    if (parsed.invalid > 0 && parsed.invalid / parsed.childCount > MAX_FAILED_SHARE) {
+      throw new ConnectorError('schema_changed', 'Too many LinkedIn entries failed to parse');
+    }
+    if (parsed.childCount > 0 && parsed.items.length === 0 && parsed.invalid > 0) {
+      throw new ConnectorError('schema_changed', 'No LinkedIn entry on the page could be read');
+    }
+
+    return {
+      items: parsed.items,
+      next: parsed.exhausted ? null : `${epoch}:${response.seq}`,
+      childCount: parsed.childCount,
+      skipped: parsed.skipped,
+      ...(parsed.exhausted ? { exhausted: true } : {}),
+    };
+  }
+
+  return { platform: 'linkedin', account, getPage };
+}
