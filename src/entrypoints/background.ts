@@ -179,6 +179,8 @@ export default defineBackground(() => {
         await upsertSyncState('x', {
           connected: true,
           job: { id: 'probe', mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
+          // X is a live platform now: a back-off keeps the service worker's own resume pass off this seeded row.
+          backoff: { attempts: 0, until: Date.now() + 3_600_000 },
         });
       }
       captureProbe = createCaptureSession({
@@ -233,6 +235,8 @@ export default defineBackground(() => {
         connected: true,
         job: { id: 'orphan', mode: 'backfill', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: Date.now() },
         session: { tabId: tab.id!, epoch: 1, startedAt: Date.now(), mode: 'first-response' },
+        // Keeps the service worker's own resume pass off this seeded row (X is a live platform now).
+        backoff: { attempts: 0, until: Date.now() + 3_600_000 },
       });
       await browser.scripting.unregisterContentScripts({ ids: ['diggit-capture-x'] }).catch(() => undefined);
       await browser.scripting.registerContentScripts([

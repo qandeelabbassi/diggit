@@ -83,8 +83,20 @@ const manifest = JSON.parse(read(path.join(OUT, 'manifest.json')));
 const permissions = [...(manifest.permissions ?? [])].sort().join(',');
 if (permissions !== 'alarms,offscreen,scripting,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
 if ('host_permissions' in manifest) fail('manifest has "host_permissions" (production must hold no install-time host access)');
+// X's only host is x.com (user decision 2026-11-12): no host pattern anywhere in the manifest may name the
+// old domain. Checked per field so the message names the offending pattern (T-04-26).
+const OLD_X_DOMAIN = 'twitter' + '.com';
+const hostPatterns = [
+  ...(manifest.host_permissions ?? []),
+  ...(manifest.optional_host_permissions ?? []),
+  ...(manifest.content_scripts ?? []).flatMap((script) => script.matches ?? []),
+  ...(manifest.web_accessible_resources ?? []).flatMap((entry) => entry.matches ?? []),
+];
+for (const pattern of hostPatterns) {
+  if (String(pattern).includes(OLD_X_DOMAIN)) fail(`manifest host pattern "${pattern}" names ${OLD_X_DOMAIN}; x.com is X's only host`);
+}
 const optionalHosts = JSON.stringify(manifest.optional_host_permissions ?? null);
-const EXPECTED_OPTIONAL_HOSTS = ['https://www.reddit.com/*', 'https://www.youtube.com/*'];
+const EXPECTED_OPTIONAL_HOSTS = ['https://www.reddit.com/*', 'https://www.youtube.com/*', 'https://x.com/*'];
 if (optionalHosts !== JSON.stringify(EXPECTED_OPTIONAL_HOSTS)) {
   fail(`optional_host_permissions are ${optionalHosts}, expected ${JSON.stringify(EXPECTED_OPTIONAL_HOSTS)}`);
 }
@@ -95,7 +107,7 @@ const manifestText = JSON.stringify(manifest);
 for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'localhost', '127.0.0.1']) {
   if (manifestText.includes(forbidden)) fail(`manifest contains ${forbidden}`);
 }
-pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com and youtube.com only as optional hosts; no host_permissions, cookies or <all_urls>');
+pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com, youtube.com and x.com only as optional hosts (no twitter.com anywhere); no host_permissions, cookies or <all_urls>');
 
 // 3b. CSP: wasm compilation allowed, no remote script source (T-03-06). Exact string, so a loosened policy fails.
 const csp = JSON.stringify(manifest.content_security_policy ?? null);
@@ -162,6 +174,18 @@ for (const file of offscreenChunks) {
   if (read(file).includes('search.debug')) fail(`${rel(file)} registers the search.debug message`);
 }
 pass('no test hooks, no ?e2e= flag and no debug message in any built script');
+
+// 4a. Diggit never forges X's client signals (T-04-15): the transaction-id header name is never set, read or
+// replayed, and no GraphQL query id is hard-coded (the page's own id is only ever matched by shape). The needle
+// is built by concatenation so this script stays free of the literal.
+const TRANSACTION_HEADER = 'x-client-' + 'transaction-id';
+const QUERY_ID_PATH = /\/graphql\/[A-Za-z0-9_-]+\/Bookmarks/;
+for (const file of jsFiles) {
+  const text = read(file);
+  if (text.toLowerCase().includes(TRANSACTION_HEADER)) fail(`${rel(file)} names the X transaction-id header`);
+  if (QUERY_ID_PATH.test(text)) fail(`${rel(file)} hard-codes a GraphQL query id before /Bookmarks`);
+}
+pass('no X transaction-id header and no hard-coded GraphQL query id in any built script');
 
 // 4b. The embed worker is exempt from the network-call scan below: the bundled transformers.js legitimately
 // contains fetch(, XMLHttpRequest and its default huggingface.co / jsDelivr URLs as dead defaults, so a text scan

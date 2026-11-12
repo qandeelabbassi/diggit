@@ -1,6 +1,8 @@
 import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import { createYouTubeConnector } from '@/connectors/youtube';
+import { createXConnector, xAccountExtract } from '@/connectors/x';
+import type { CaptureMode } from '@/connectors/types';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult, type SliceStatus } from './engine';
 import {
@@ -21,6 +23,12 @@ import {
   recordError,
   upsertSyncState,
 } from './store';
+import {
+  acquireCaptureLock,
+  closeCaptureSession,
+  createCaptureSession,
+  releaseCaptureLock,
+} from './capture-session';
 import { createFallbackTransport } from './transport-fallback';
 import { createFetchTransport } from './transport-fetch';
 import { createTabTransport } from './transport-tab';
@@ -35,6 +43,14 @@ export const E2E_TRANSPORT_KEY = 'e2e.transport';
 /** Non-production storage keys: request pacing override (ms) and a named failpoint to throw at. */
 export const E2E_PACING_KEY = 'e2e.pacingMs';
 export const E2E_FAILPOINT_KEY = 'e2e.failpoint';
+/** Non-production storage key: how long a capture session waits for a response before it reports a stall (ms). */
+export const E2E_STALL_KEY = 'e2e.captureStallMs';
+
+async function resolveStallMs(defaultMs: number): Promise<number> {
+  if (import.meta.env.MODE === 'production') return defaultMs;
+  const stored = (await browser.storage.local.get(E2E_STALL_KEY))[E2E_STALL_KEY];
+  return typeof stored === 'number' && stored > 0 ? stored : defaultMs;
+}
 
 /** A Connect that gets no answer from the platform in this long fails as a network error. */
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -109,7 +125,69 @@ export interface ConnectorHandle {
   dispose?: (status: SliceStatus) => void | Promise<void>;
 }
 
-export type ConnectorFactory = () => Promise<ConnectorHandle> | ConnectorHandle;
+/** What a factory may know about the run it builds for: whether a person started it (Connect, Sync now, Try again, Sync all). */
+export interface FactoryContext {
+  userInitiated?: boolean;
+  /** Wall-clock budget of the slice; a user-started run waits for the capture lock at most this long. */
+  budgetMs?: number;
+}
+
+export type ConnectorFactory = (ctx?: FactoryContext) => Promise<ConnectorHandle> | ConnectorHandle;
+
+/**
+ * Thrown by a capture factory when another platform holds the capture lock. It is not a failure: the
+ * runtime ends the run without a lease, a slice, an error, a status change or a strike (04-CONTEXT).
+ */
+export class CaptureLockBusy extends Error {
+  constructor(readonly platform: Platform) {
+    super(`capture-lock-busy:${platform}`);
+    this.name = 'CaptureLockBusy';
+  }
+}
+
+/** How often a user-started run re-checks the capture lock while another platform holds it. */
+export const CAPTURE_LOCK_POLL_MS = 2000;
+
+/**
+ * Takes the process-wide capture lock for a platform. An automatic run that finds it held is skipped
+ * (throws CaptureLockBusy, never an error); a user-started run polls until the lock is free or the
+ * slice budget is spent. Shared by every capture platform's factory (X here, LinkedIn in 04-09).
+ */
+export async function takeCaptureLock(
+  platform: Platform,
+  opts: { userInitiated?: boolean; budgetMs?: number; pollMs?: number } = {},
+): Promise<void> {
+  if (acquireCaptureLock(platform)) return;
+  if (!opts.userInitiated) throw new CaptureLockBusy(platform);
+  const pollMs = opts.pollMs ?? CAPTURE_LOCK_POLL_MS;
+  const deadline = Date.now() + (opts.budgetMs ?? 120_000);
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    if (acquireCaptureLock(platform)) return;
+  }
+  throw new CaptureLockBusy(platform);
+}
+
+/**
+ * The capture tier of one run (04-UI-SPEC open item 4). A visible window opens only when a person
+ * started the run, or when the run re-attaches to a visible-window session that a person started and
+ * whose tab is still open. Every other automatic run is a first-response read in an inactive tab, so
+ * Diggit never opens a window by itself.
+ */
+export async function chooseCaptureMode(platform: Platform, userInitiated: boolean): Promise<CaptureMode> {
+  if (userInitiated) return 'visible-window';
+  const stored = (await getSyncState(platform))?.session;
+  if (stored?.mode !== 'visible-window') return 'first-response';
+  const alive = await browser.tabs.get(stored.tabId).then(
+    () => true,
+    () => false,
+  );
+  return alive ? 'visible-window' : 'first-response';
+}
+
+/** x.com's login flow and checkpoint pages; the fake X server serves the same paths. */
+const X_LOGIN_PATTERNS = [/\/i\/flow\/login/, /\/login(?:[/?#]|$)/];
+const X_BLOCKED_PATTERNS = [/\/account\/access/, /\/i\/flow\/(?:consent|verify|challenge)/];
 
 /**
  * One factory per platform. A new platform is one entry here plus its connector; nothing else in the
@@ -127,12 +205,50 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
     const transport = createYouTubeTabTransport({ origin, abortSlice: () => abortRunning('youtube') });
     return { connector: createYouTubeConnector({ origin, transport }), origin, dispose: () => transport.dispose() };
   },
+  // X is read from the page's own responses (04-04 capture session). The tier comes from who started the run.
+  x: async (ctx) => {
+    const userInitiated = ctx?.userInitiated === true;
+    const origin = await resolveOrigin('x');
+    const mode = await chooseCaptureMode('x', userInitiated);
+    const stallMs = await resolveStallMs(mode === 'visible-window' ? 30_000 : 20_000);
+    await takeCaptureLock('x', { userInitiated, budgetMs: ctx?.budgetMs ?? getPlatform('x').budgetMs });
+    try {
+      const session = createCaptureSession({
+        platform: 'x',
+        origin,
+        listUrl: `${origin}/i/bookmarks`,
+        hookFile: 'capture/x-hook.js',
+        scriptId: 'diggit-capture-x',
+        matches: [`${origin}/i/bookmarks*`.replace(/:\d+(?=\/)/, '')],
+        mode,
+        loginPatterns: X_LOGIN_PATTERNS,
+        blockedPatterns: X_BLOCKED_PATTERNS,
+        stallMs,
+        accountExtractor: xAccountExtract,
+        abortSlice: () => abortRunning('x'),
+      });
+      return {
+        connector: createXConnector({ session }),
+        origin,
+        dispose: async (status) => {
+          try {
+            await session.dispose(status);
+          } finally {
+            releaseCaptureLock('x');
+          }
+        },
+      };
+    } catch (error) {
+      releaseCaptureLock('x');
+      throw error;
+    }
+  },
 };
 
-async function buildConnector(platform: Platform): Promise<ConnectorHandle> {
+async function buildConnector(platform: Platform, ctx?: FactoryContext): Promise<ConnectorHandle> {
   const factory = connectorFactories[platform];
   if (!factory) throw new Error(`No connector for ${platform}`);
-  return factory();
+  return factory(ctx);
 }
 
 /**
@@ -144,7 +260,14 @@ export async function connectPlatform(platform: Platform): Promise<{ ok: boolean
   const info = PLATFORMS.find((candidate) => candidate.id === platform);
   // A platform whose plan has not flipped `available` yet cannot be connected outside tests.
   if (!info || (!info.available && import.meta.env.MODE !== 'test')) return { ok: false };
-  const handle = await buildConnector(platform);
+  let handle: ConnectorHandle;
+  try {
+    handle = await buildConnector(platform, { userInitiated: true, budgetMs: info.budgetMs });
+  } catch (error) {
+    // The capture lock stayed busy for the whole wait: nothing was started and nothing is an error.
+    if (error instanceof CaptureLockBusy) return { ok: false };
+    throw error;
+  }
   const { connector, origin } = handle;
   // The connector may hold a tab (YouTube) while it reads the account; this attempt is over once it answers.
   const release = () =>
@@ -296,8 +419,14 @@ async function runPlatformSlice(
   // this platform's row only and never reaches another platform's slice (SYNC-04).
   let handle: ConnectorHandle;
   try {
-    handle = await buildConnector(platform);
+    const waitBudgetMs = opts.budgetMs ?? info.budgetMs;
+    handle = await buildConnector(platform, {
+      userInitiated: opts.userInitiated ?? false,
+      ...(waitBudgetMs !== undefined ? { budgetMs: waitBudgetMs } : {}),
+    });
   } catch (error) {
+    // Another platform holds the capture lock: not a failure, so no lease, slice, error, status change or strike.
+    if (error instanceof CaptureLockBusy) return { status: 'leased' };
     await recordError(platform, toErrorKind(error), {
       ...(error instanceof ConnectorError && error.status !== undefined ? { status: error.status } : {}),
       userInitiated: opts.userInitiated ?? false,
@@ -369,6 +498,8 @@ export async function disconnect(platform: Platform, deleteData: boolean): Promi
   const info = getPlatform(platform);
   (await resolveFailpoint())?.('disconnect');
   abortRunning(platform);
+  // Before the row is wiped (the stored session is read first): no capture tab or window outlives a disconnect.
+  await closeCaptureSession(platform).catch(() => undefined);
   const { deleted } = await disconnectPlatform(platform, { deleteData });
   await revokeAccess(info.permissionOrigin);
   return { deleted };

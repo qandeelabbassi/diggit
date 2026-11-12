@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { startFakeX, X_COOKIE } from './fake-x-server';
 import { startFakeReddit, FAKE_ACCOUNT, SESSION_COOKIE, type FakeReddit, type SavedChild } from './fake-reddit-server';
 import { expect, openApp, test as base } from './fixtures';
 
@@ -79,7 +80,7 @@ test('declined prompt keeps Connect Reddit and says nothing was connected', asyn
   expect(reddit.requests()).toHaveLength(0);
 });
 
-test('nothing connected: Sync all is disabled with its note, other platforms are Coming soon', async ({
+test('nothing connected: Sync all is disabled with its note, only LinkedIn is Coming soon', async ({
   sw,
   context,
   reddit,
@@ -91,13 +92,40 @@ test('nothing connected: Sync all is disabled with its note, other platforms are
   await openSheet(page);
   await expect(page.getByRole('button', { name: 'Sync all' })).toBeDisabled();
   await expect(page.getByText('Connect a platform to sync it.')).toBeVisible();
-  // YouTube is live (a Connect row); X and LinkedIn stay Coming soon until their connectors ship.
+  // YouTube and X are live (Connect rows); LinkedIn stays Coming soon until its connector ships.
   const youtube = page.getByTestId('platform-youtube');
   await expect(youtube).toContainText('Not connected');
   await expect(youtube.getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
   await expect(youtube).not.toContainText('Coming soon');
-  for (const id of ['x', 'linkedin']) {
-    await expect(page.getByTestId(`platform-${id}`)).toContainText('Coming soon');
+  const x = page.getByTestId('platform-x');
+  await expect(x).toContainText('Not connected');
+  await expect(x).toContainText('Diggit will ask Chrome for access to x.com. It only reads your bookmarks');
+  await expect(x.getByRole('button', { name: 'Connect X' })).toBeEnabled();
+  await expect(x).not.toContainText('Coming soon');
+  await expect(page.getByTestId('platform-linkedin')).toContainText('Coming soon');
+});
+
+test('connecting X shows its toast, and the synced row carries the automatic-sync note', async ({ sw, context, reddit, snapshot }) => {
+  test.setTimeout(120_000);
+  expect(snapshot).toHaveLength(250);
+  const fake = await startFakeX();
+  fake.setLayout({ pages: 1, emptyTail: true });
+  try {
+    await prepare(sw, context, reddit);
+    await context.addCookies([
+      { name: X_COOKIE, value: 'e2e', domain: fake.host, path: '/', expires: Math.floor(Date.now() / 1000) + 86_400 },
+    ]);
+    await hook(sw, 'setPlatformOrigin', 'x', fake.origin);
+    const page = await openApp(sw, context);
+    await openSheet(page);
+    const x = page.getByTestId('platform-x');
+    await x.getByRole('button', { name: 'Connect X' }).click();
+    await expect(page.getByText('X connected. Importing your bookmarks.')).toBeVisible();
+    await expect(x).toContainText(/Synced just now · 20 items/, { timeout: 90_000 });
+    await expect(x).toContainText('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');
+    fake.assertReadOnly();
+  } finally {
+    await fake.close();
   }
 });
 

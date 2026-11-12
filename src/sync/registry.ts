@@ -78,10 +78,10 @@ export const PLATFORMS: PlatformInfo[] = [
   {
     id: 'x',
     label: 'X',
-    available: false,
+    available: true,
     permissionOrigin: 'https://x.com/*',
     apiOrigin: 'https://x.com',
-    paths: [],
+    paths: [/^\/i\/bookmarks$/],
     transport: 'capture',
     autoSync: true,
     pacing: { minMs: 5000, maxMs: 10_000 },
