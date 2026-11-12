@@ -56,6 +56,7 @@ test('connect YouTube from the sheet: a Watch Later video is found in search', a
   await expect(row).toContainText('Not connected');
 
   await row.getByRole('button', { name: 'Connect YouTube' }).click();
+  await expect(page.getByText('YouTube connected. Importing your Watch Later and Liked videos.')).toBeVisible();
   await expect(row).toContainText(/Synced just now · \d+ items/, { timeout: 60_000 });
 
   await page.keyboard.press('Escape');
@@ -113,7 +114,11 @@ test('both lists import through the one continuation POST, and a shared video is
   await prepare(sw, context, youtube);
   const page = await openApp(sw, context);
   const expectedIds = EXPECT_FULL_CONTINUATION ? ALL_IDS : [...FIRST_PAGE_IDS].sort();
-  await connectAndSettle(page, expectedIds.length);
+  const row = await connectAndSettle(page, expectedIds.length);
+
+  // The row names the account and the lists actually seen; a video in both lists is one search row.
+  await expect(row).toContainText('Synthetic Viewer');
+  await expect(row).toContainText('Lists: Watch Later, Liked');
 
   expect([...(await call<string[]>(sw, 'itemIds', 'youtube'))].sort()).toEqual(expectedIds);
   // The video saved in both lists is stored once, tagged with both.
@@ -147,6 +152,10 @@ test('a refused continuation imports the first part, stays Synced, never pauses 
   // The first-page videos of both lists are searchable; the page-2-only video is not.
   expect([...(await call<string[]>(sw, 'itemIds', 'youtube'))].sort()).toEqual([...FIRST_PAGE_IDS].sort());
   await expect(row).toContainText('Imported the first part of Watch Later');
+  // The Lists line comes first, then the state note.
+  const rowText = (await row.innerText()).replace(/\s+/g, ' ');
+  expect(rowText.indexOf('Lists: Watch Later, Liked')).toBeGreaterThan(-1);
+  expect(rowText.indexOf('Lists: Watch Later, Liked')).toBeLessThan(rowText.indexOf('Imported the first part'));
   await expect(row).not.toContainText('Log in to YouTube');
   await expect(row).not.toContainText('The first import can take');
   await expect(page.getByText(/importing (your saves )?from YouTube/i)).toHaveCount(0);
@@ -190,6 +199,51 @@ test('a refused continuation imports the first part, stays Synced, never pauses 
   await page.keyboard.press('Escape');
   await search(page, 'Zero downtime');
   await expect(page.getByTestId('item-row').first()).toContainText('Zero downtime database migrations');
+});
+
+test('logged out of YouTube: only the YouTube row asks to log in, with the terms-aware sentence', async ({ sw, context, youtube }) => {
+  test.setTimeout(90_000);
+  await prepare(sw, context, youtube);
+  const page = await openApp(sw, context);
+  const row = await connectAndSettle(page, ALL_IDS.length);
+  await expect(page.getByTestId('platform-reddit')).toContainText('Not connected');
+
+  // The session ends (or YouTube redirects to its consent page): the list page now bounces.
+  await context.clearCookies();
+  await row.getByRole('button', { name: 'Sync now for YouTube' }).click();
+
+  await expect(row).toContainText(
+    "You're logged out of YouTube, or it's asking you to accept its terms. Open YouTube, sort that out, then choose Sync now.",
+    { timeout: 30_000 },
+  );
+  await expect(row.getByRole('button', { name: 'Log in to YouTube' })).toBeVisible();
+  // Reddit is a different platform with its own state.
+  await expect(page.getByTestId('platform-reddit')).toContainText('Not connected');
+  await expect(page.getByTestId('platform-reddit')).not.toContainText('logged out');
+  // Items already imported are still searchable.
+  await page.keyboard.press('Escape');
+  await search(page, 'Sourdough');
+  await expect(page.getByTestId('item-row').first()).toContainText('Sourdough starter basics');
+});
+
+test('YouTube syncs on the alarm path like Reddit: a due alarm runs a second sync', async ({ sw, context, youtube }) => {
+  test.setTimeout(90_000);
+  await prepare(sw, context, youtube);
+  const page = await openApp(sw, context);
+  await connectAndSettle(page, ALL_IDS.length);
+  const listGets = () => youtube.requests().filter((r) => r.method === 'GET' && r.path === '/playlist').length;
+  const before = listGets();
+  const firstSync = (await call<{ lastSyncedAt: number }>(sw, 'syncState', 'youtube')).lastSyncedAt;
+
+  // The last sync is now 26 minutes old, so the platform is due; the real onAlarm listener starts the run.
+  await call(sw, 'ageSync', 'youtube', 26 * 60_000);
+  await call(sw, 'fireAlarm', 'diggit-resume');
+  await expect.poll(listGets, { timeout: 30_000 }).toBe(before + 2);
+  await expect
+    .poll(async () => (await call<{ lastSyncedAt: number }>(sw, 'syncState', 'youtube')).lastSyncedAt, { timeout: 30_000 })
+    .toBeGreaterThan(firstSync - 26 * 60_000 + 60_000);
+  // Nothing new on either list: the incremental walk stops on a first page it already knows, so no second POST.
+  expect(posts(youtube)).toHaveLength(1);
 });
 
 test('a session cookie the page cannot read makes no POST at all and the same honest note shows', async ({ sw, context, youtube }) => {

@@ -162,7 +162,10 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await states.nth(i).locator('[data-slot="button"].bg-primary').count()).toBeLessThanOrEqual(1);
     }
     await expect(page.getByTestId('platform-x')).toContainText('Coming soon');
-    await expect(page.getByTestId('platform-youtube')).toContainText('Coming soon');
+    // YouTube is live: a Connect row with nothing connected, not a Coming soon badge.
+    await expect(page.getByTestId('platform-youtube')).toContainText('Not connected');
+    await expect(page.getByTestId('platform-youtube').getByRole('button', { name: 'Connect YouTube' })).toBeEnabled();
+    await expect(page.getByTestId('platform-youtube')).not.toContainText('Coming soon');
     await expect(page.getByTestId('platform-linkedin')).toContainText('Coming soon');
 
     // Reddit result rows: 128px, badge and date always visible, long meta truncates, no `undefined`.

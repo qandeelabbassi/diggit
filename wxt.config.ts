@@ -26,14 +26,16 @@ export default defineConfig({
       'alarms',
       'scripting',
     ],
-    // Reddit access is requested at connect time, never at install (least privilege).
-    optional_host_permissions: ['https://www.reddit.com/*'],
+    // Reddit and YouTube access is requested at connect time, never at install (least privilege). The YouTube
+    // grant covers the inactive Diggit tab on youtube.com and the page-origin requests that tab makes; it adds
+    // nothing to connect-src, because those requests are made by the YouTube page itself, not by an extension page.
+    optional_host_permissions: ['https://www.reddit.com/*', 'https://www.youtube.com/*'],
     // The e2e build cannot click the native permission prompt, so it holds the local fake server's
     // hosts up front. A match pattern without a port matches every port, so the fake server's
     // random port (see e2e/fake-reddit-server.ts) is covered by these two entries.
     ...(mode === 'e2e' ? { host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'] } : {}),
-    // The spike build holds Reddit up front (the probe cannot click the native prompt either).
-    ...(mode === 'spike' ? { host_permissions: ['https://www.reddit.com/*'] } : {}),
+    // The spike build holds Reddit and YouTube up front (the probe cannot click the native prompt either).
+    ...(mode === 'spike' ? { host_permissions: ['https://www.reddit.com/*', 'https://www.youtube.com/*'] } : {}),
     // ORT compiles WebAssembly, which the default extension CSP blocks. `wasm-unsafe-eval` allows WASM
     // compilation only (no eval of strings); there is no remote script source, so ORT's CDN default fails closed.
     // `connect-src` is the platform-level network restriction (WR-06): the extension, the service worker, the

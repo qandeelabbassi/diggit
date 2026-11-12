@@ -6,7 +6,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/co
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { SyncStateRow } from '@/db/db';
 import type { PlatformInfo } from '@/sync/registry';
-import { ALERT_KINDS, deriveStatus, type StatusAction } from '@/sync/status';
+import { ALERT_KINDS, deriveStatus, LIST_LABELS, type StatusAction } from '@/sync/status';
 
 export interface PlatformRowProps {
   info: PlatformInfo;
@@ -65,6 +65,12 @@ export function PlatformRow({
 
   const status = deriveStatus(row, { now, count, connecting, declined, platform: info.id });
   const showAlert = ALERT_KINDS.includes(status.kind);
+  // The first Meta line of a platform with lists (YouTube): only the lists actually seen, in the order seen.
+  // Absent until a page has been committed, and before any state note so the row shows at most three Meta lines.
+  const lists =
+    row?.lists && row.lists.length > 0
+      ? `Lists: ${row.lists.map((key) => LIST_LABELS[key] ?? key).join(', ')}`
+      : undefined;
   const sentence = (
     <span className="inline-flex items-start gap-2">
       {showAlert && <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />}
@@ -140,6 +146,7 @@ export function PlatformRow({
             sentence
           )}
         </ItemDescription>
+        {lists && <p className="text-xs text-muted-foreground">{lists}</p>}
         {status.finePrint && <p className="text-xs text-muted-foreground">{status.finePrint}</p>}
         {status.windowNote && <p className="text-xs text-muted-foreground">{status.windowNote}</p>}
       </ItemContent>

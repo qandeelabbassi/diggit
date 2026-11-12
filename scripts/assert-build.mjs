@@ -84,8 +84,9 @@ const permissions = [...(manifest.permissions ?? [])].sort().join(',');
 if (permissions !== 'alarms,offscreen,scripting,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
 if ('host_permissions' in manifest) fail('manifest has "host_permissions" (production must hold no install-time host access)');
 const optionalHosts = JSON.stringify(manifest.optional_host_permissions ?? null);
-if (optionalHosts !== JSON.stringify(['https://www.reddit.com/*'])) {
-  fail(`optional_host_permissions are ${optionalHosts}, expected ["https://www.reddit.com/*"]`);
+const EXPECTED_OPTIONAL_HOSTS = ['https://www.reddit.com/*', 'https://www.youtube.com/*'];
+if (optionalHosts !== JSON.stringify(EXPECTED_OPTIONAL_HOSTS)) {
+  fail(`optional_host_permissions are ${optionalHosts}, expected ${JSON.stringify(EXPECTED_OPTIONAL_HOSTS)}`);
 }
 for (const key of ['content_scripts', 'externally_connectable', 'web_accessible_resources']) {
   if (key in manifest) fail(`manifest has "${key}"`);
@@ -94,7 +95,7 @@ const manifestText = JSON.stringify(manifest);
 for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'localhost', '127.0.0.1']) {
   if (manifestText.includes(forbidden)) fail(`manifest contains ${forbidden}`);
 }
-pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com only as an optional host; no host_permissions, cookies or <all_urls>');
+pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com and youtube.com only as optional hosts; no host_permissions, cookies or <all_urls>');
 
 // 3b. CSP: wasm compilation allowed, no remote script source (T-03-06). Exact string, so a loosened policy fails.
 const csp = JSON.stringify(manifest.content_security_policy ?? null);
