@@ -442,18 +442,25 @@ export interface PlatformInfo {
 
 **Needs user confirmation before becoming locked:** A3, A10, A14 and the policy items in Open Questions 1-4.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Hidden tab vs visible window for X/LinkedIn deep walks**
    - Known: hidden/occluded tabs fire no scroll/IO events (local test); headless CI cannot show it; CONTEXT says inactive background tab, never steals focus.
    - Unclear: whether real x.com/linkedin.com paginate in a hidden tab (A14).
    - Recommendation: user-run spike S2 (a headed Chrome with the spike build, their own account); if it stalls, adopt tiered modes: incremental in a hidden tab (first response only), deep walks in a visible window with clear progress copy. This changes the "never steals focus" decision for Connect/Sync now only; needs explicit sign-off.
+   - **RESOLVED:** user adopted tiered capture — 04-CONTEXT.md Post-Research Decisions, "Tiered capture for X and LinkedIn". Spike S2 (plans 04-10/04-11) still records the live mode table.
 2. **YouTube continuation is a POST.** CONTEXT: "GET-only / observe-only" and also "youtubei continuation requests". Recommendation: allow exactly one read-only POST (`/youtubei/v1/browse`, body keys limited to `context`+`continuation`) in a dedicated `transport-youtube.ts`, enforced by a unit test, a fake-server write-trap, and an ESLint carve-out for that one file; document it as a deliberate exception to "no method field". Confirm with the user.
+   - **RESOLVED:** 04-CONTEXT.md Post-Research Decisions, "YouTube may make exactly one read-only POST" (implemented in plan 04-06).
 3. **YouTube dates.** No absolute date is exposed. Recommendation: approximate `posted` from "N units ago" with `hl=en`; fallback first-seen with `dateKind:'saved'`. Alternative: always first-seen `saved` (honest but everything backfilled shows "today"). Confirm.
+   - **RESOLVED:** 04-CONTEXT.md Post-Research Decisions, "YouTube dates: approximate posted date ... dateKind: 'posted'" (plan 04-03 Task 3).
 4. **`network` failures counting toward the 3-strike pause** (CONTEXT says any kind but rate-limit). Overnight Wi-Fi loss pauses everything. Keep per CONTEXT, or exclude `network`? Confirm.
+   - **RESOLVED:** 04-CONTEXT.md Post-Research Decisions, "`network` errors do not count toward the 3-strike pause" (plan 04-01 Task 1).
 5. **X every 30 minutes opens a real tab** (page load, tab-strip flicker, repeated hits on x.com). Descriptor makes cadence a number; confirm 30 min stays, or use a longer X interval.
+   - **RESOLVED:** 04-CONTEXT.md Post-Research Decisions, "X automatic cadence stays 30 min (first-response-only read, so cheap)" (plan 04-07).
 6. **LinkedIn data contract is unknown.** Network capture or DOM cards. Decided by S3; build the connector against a synthetic fixture first.
+   - **RESOLVED (deferred to spike S3):** the connector accepts both sources against synthetic fixtures with `LINKEDIN_SOURCE = 'dom'` as the default (plan 04-08); spike S3 (04-10) decides the value and 04-11 applies it. If S3 cannot run, the synthetic-fixture connector ships and the live transport is an open issue (04-CONTEXT.md "If a live spike cannot read a platform: do not stop the phase").
 7. **SC5 scope.** Interpreting "its tests pass unchanged" as the Reddit connector's tests (`reddit-connector`, `sanitize-fixture`, `transport-fallback`). The shared-runtime test line in `sync-disconnect.test.ts` that uses `'x'` as the "no connector" example, and the two e2e "Coming soon" assertions, must be edited. Confirm that is acceptable.
+   - **RESOLVED:** 04-CONTEXT.md Post-Research Decisions, "SC5 'its tests pass unchanged' means Reddit's connector tests ... Shared runtime/UI tests that assumed X is 'Coming soon' ... may be updated".
 
 ## Spikes for the plan (live-account items are a user checkpoint, like Phase 2's 02-05)
 

@@ -156,31 +156,36 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: 9 plans
+**Plans**: 12 plans
 
 Plans:
 **Wave 1**
-- [ ] 04-01-PLAN.md — Shared seams: platform descriptor registry, per-platform dispatch, parallel resume, 3-strike pause, engine options, lists merge, per-platform status copy, SC5 check
+- [ ] 04-01-PLAN.md — Shared seams: platform descriptor registry, per-platform dispatch, parallel resume, 3-strike pause (reset by a committed page), engine options (exhausted/drained), lists merge + syncState.lists, per-platform status copy, env-gated SC5 check
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 04-02-PLAN.md — Platforms UI generalisation: per-row state, paused + Try again, generic disconnect/attention, no remote thumbnails
 - [ ] 04-03-PLAN.md — YouTube connector (pure): both lists per page, lockup + legacy shapes, placeholders, relative dates
-- [ ] 04-04-PLAN.md — Capture session: MAIN-world hook via registerContentScripts, tiered modes, stall ≠ end, reaper (spike S4)
+- [ ] 04-04-PLAN.md — Capture session: MAIN-world hook via registerContentScripts, tiered modes, drained/stalled never an end, reaper (spike S4)
+- [ ] 04-05-PLAN.md — X connector (pure): Bookmarks parse, variants, error mapping, authoritative end vs drained/stalled
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 04-05-PLAN.md — YouTube end to end: in-page tab transport, single allow-listed browse POST, live row with lists
+- [ ] 04-06-PLAN.md — YouTube end to end: in-page tab transport, single allow-listed browse POST, live row with lists
+- [ ] 04-08-PLAN.md — LinkedIn connector (pure): JSON-or-cards sources, card extractor, hook, URN dates, mixed types
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 04-06-PLAN.md — X end to end: Bookmarks connector, tiered capture (visible deep walk, first-response auto), live row
+- [ ] 04-07-PLAN.md — X end to end: runtime tier choice (visible deep walk, first-response auto), manifest/build gates, live row
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 04-07-PLAN.md — LinkedIn opt-in: risk-notice consent, JSON-or-DOM connector, manual-only visible sync, no-trace gates
+- [ ] 04-09-PLAN.md — LinkedIn opt-in: risk-notice consent, manual-only visible sync (LINKEDIN_SOURCE dom), no-trace gates, live row
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 04-08-PLAN.md — Live spikes S1/S2/S3 in the user's Chrome (checkpoint), sanitised fixtures, 04-SPIKE.md open issues
+- [ ] 04-10-PLAN.md — Live spike prep: sanitiser, spike probes, runbook, user-run S1/S2/S3 (checkpoint)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 04-09-PLAN.md — Isolation e2e (X logged out, others sync, pause X only), platform invariant, phase gate + live UAT
+- [ ] 04-11-PLAN.md — Apply spike outcomes: sanitised live fixtures, schema fixes, LINKEDIN_SOURCE, 04-SPIKE.md open issues
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 04-12-PLAN.md — Isolation e2e (X logged out, others sync, pause X only), platform invariant, phase gate + live UAT
 
 ### Phase 5: Full View and Settings
 

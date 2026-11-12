@@ -53,6 +53,7 @@ Out of scope here: loading remote thumbnails (Phase 5 Full View decides `img-src
 ### Claude's Discretion
 - Refactoring the Reddit-specific parts of `src/sync/registry.ts`, `src/sync/runtime.ts`, `src/sync/status.ts`, the Platforms UI and `wxt.config.ts` into a per-platform descriptor (origin, permission, path allow-list, transport kind, cadence) — allowed, since SC5 only forbids changing `src/connectors/reddit/`.
 - Dexie schema additions (e.g. YouTube `lists`, pause state, LinkedIn consent), message names, content-script file layout, fake-server structure for the three platforms.
+- File layout decision (planner, plan revision 2026-11-12; SYNC-08 deviation recorded): each platform's pure parsing (schema, normalize, classify, and LinkedIn's saved-post card extractor `dom-extract.ts`) lives in `src/connectors/<platform>/`, but three kinds of platform wiring sit outside it because the connector ESLint boundary forbids `browser`/`chrome`/network globals and `@/sync`/`@/db` imports there: (1) the shared capture infrastructure `src/sync/capture-session.ts` (used by X and LinkedIn); (2) `src/sync/transport-youtube.ts`, which drives a youtube.com tab via `scripting`/`tabs`; (3) the MAIN-world hook scripts `public/capture/x-hook.js` and `public/capture/linkedin-hook.js`, which must be plain packaged files for `scripting.registerContentScripts`. Per-platform factories in `src/sync/runtime.ts` and descriptors in `src/sync/registry.ts` remain the only other per-platform touch points.
 
 </decisions>
 
