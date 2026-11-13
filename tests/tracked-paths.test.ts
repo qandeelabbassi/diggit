@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 // Personal data and large assets must never be committed (T-03-14): the user's exported library and queries live
 // in eval/local, the candidate models in eval/models, the shipped model and ORT runtime in public/models and
 // public/ort, and spike recordings in spikes. `pnpm check` runs this file, so a tracked path fails the gate.
-const PRIVATE_DIRS = ['eval/local', 'eval/models', 'public/models', 'public/ort', 'spikes'];
+const PRIVATE_DIRS = ['eval/local', 'eval/models', 'public/models', 'public/ort', 'spikes', 'spike/raw'];
 const ROOT = process.cwd();
 
 function git(args: string[]): string {
