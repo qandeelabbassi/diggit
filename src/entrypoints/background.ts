@@ -25,7 +25,7 @@ import {
   resumeIfNeeded,
   runPlatform,
 } from '@/sync/runtime';
-import { probeReddit } from '@/sync/spike-probe';
+import { probeLinkedIn, probeLinkedInDiagnostics, probeReddit, probeX, probeYouTube, spikeBundle } from '@/sync/spike-probe';
 
 /** Test builds only: when true the offscreen document starts without the on-device model. */
 const E2E_EMBED_OFF_KEY = 'e2e.embeddingOff';
@@ -277,6 +277,11 @@ export default defineBackground(() => {
       fireAlarm,
       setTransport,
       probeReddit,
+      probeYouTube,
+      probeX,
+      probeLinkedIn,
+      probeLinkedInDiagnostics,
+      spikeBundle,
       setPacing,
       failAt,
       alarm: (name: string) => browser.alarms.get(name),

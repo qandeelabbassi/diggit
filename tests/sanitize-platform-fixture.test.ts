@@ -203,3 +203,35 @@ describe('file paths', () => {
     expect(execFileSync('git', ['check-ignore', probe], { cwd: process.cwd(), encoding: 'utf8' }).trim()).toBe(probe);
   });
 });
+
+describe('probe summaries carry structure only', () => {
+  it('X: counts tweets and cursors, and the report holds none of the item text', async () => {
+    const { summarizeXResponse } = await import('@/sync/spike-probe');
+    const text = fixtureText('x', 'bookmarks-page.json');
+    const summary = summarizeXResponse({
+      seq: 1,
+      status: 200,
+      text,
+      url: 'https://x.com/i/api/graphql/abc/Bookmarks?variables=%7B%22secret%22%3A1%7D',
+    });
+    expect(summary.isJson).toBe(true);
+    expect(summary.tweetResults).toBeGreaterThan(0);
+    expect(summary.path).toBe('/i/api/graphql/abc/Bookmarks');
+    const serialised = JSON.stringify(summary);
+    expect(serialised).not.toContain('sourdough');
+    expect(serialised).not.toContain('secret');
+  });
+
+  it('LinkedIn: blanks urns in the path and never echoes text', async () => {
+    const { summarizeLinkedInResponse } = await import('@/sync/spike-probe');
+    const text = fixtureText('linkedin', 'saved-json.json');
+    const summary = summarizeLinkedInResponse({
+      seq: 1,
+      status: 200,
+      text,
+      url: 'https://www.linkedin.com/voyager/api/x/urn:li:member:12345?q=1',
+    });
+    expect(summary.path).toBe('/voyager/api/x/urn');
+    expect(JSON.stringify(summary)).not.toContain('Pricing');
+  });
+});
