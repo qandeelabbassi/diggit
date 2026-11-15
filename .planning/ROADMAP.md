@@ -156,7 +156,7 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: 10/15 plans executed
+**Plans**: 10/16 plans executed
 
 Plans:
 **Wave 1**
@@ -191,9 +191,12 @@ Plans:
 - [ ] 04-11c-PLAN.md — LinkedIn "Show more results" click loop (end, two idle clicks, 5,000 cap), stall note, messaging ignored
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 04-11d-PLAN.md — Account names, consent + privacy notes for the one click, UI-SPEC addendum, 04-SPIKE.md, user live check (checkpoint)
+- [ ] 04-11d-PLAN.md — Account names: X profile-link fallback in a 600px window, LinkedIn and YouTube extra sources, fixed fallbacks
 
 **Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 04-11e-PLAN.md — Consent + privacy notes for the one click, UI-SPEC addendum with supersessions, 04-SPIKE.md, user live check (checkpoint)
+
+**Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 04-12-PLAN.md — Isolation e2e (X logged out, others sync, pause X only), platform invariant, phase gate + live UAT
 
 ### Phase 5: Full View and Settings

@@ -76,8 +76,10 @@ must_haves:
 <objective>
 Make an X Sync now read past the first batch, and report a stall honestly. Each capture step now scrolls the last loaded post into view, so X's own page asks for its next page. Diggit stays observe-only. The capture also covers bookmarks served under x.com/i/history. A walk that stops loading after some items is a partial import with its own note, not a network error.
 
-Purpose: CONN-02 on real accounts. The 04-10 live run (S2) showed X never requested page 2 in any mode, and the stall after 20 items was shown as "couldn't reach X. Check your internet connection" (04-10-SPIKE-RESULTS.md). SYNC-04: the stall is reported clearly on that platform and is not counted as a failure. This implements user replan items 1 and 3 (X part). It supersedes the 04-CONTEXT planner choice and the 04-UI-SPEC line 162 rule that mapped a capture stall after a response to `network`; 04-11d records the copy change in the UI-SPEC addendum.
+Purpose: CONN-02 on real accounts. The 04-10 live run (S2) showed X never requested page 2 in any mode, and the stall after 20 items was shown as "couldn't reach X. Check your internet connection" (04-10-SPIKE-RESULTS.md). SYNC-04: the stall is reported clearly on that platform and is not counted as a failure. This implements user replan items 1 and 3 (X part).
+Superseded (user, 2026-11-15): the 04-CONTEXT planner choice (revision 3) "A scroll stall after at least one response (`captured > 0`, deep walk only, always user-started) stays `network` / `capture-stalled`", and the matching 04-UI-SPEC line 162 rule. A stall after a captured batch is now a partial import with its own note and no strike. 04-11e records both supersessions in the UI-SPEC addendum.
 Output: the advance seam in the capture session, xScrollLastIntoView, /i/history matching, the partial-stall page and its note, fake X tall rows plus redirect plus stop-paging modes, and e2e and unit coverage.
+Scope note (checker revision 1): 13 files and about 110k tokens, above the 10-file and 100k guides. This is one X slice: capture session, connector, store and status, each with its own test file. Splitting it would separate the stall note from the walk it reports and leave a tracer without its far end. Natural reduction applied: the one-viewport scroll step leaves the response path here rather than being kept alongside the new step.
 </objective>
 
 <execution_context>
@@ -95,7 +97,8 @@ Output: the advance seam in the capture session, xScrollLastIntoView, /i/history
   <name>Task 1 (tracer): X Sync now pages past the first batch by scrolling the last loaded post into view, also under x.com/i/history</name>
   <files>src/sync/capture-session.ts, src/connectors/x/index.ts, src/sync/runtime.ts, e2e/fake-x-server.ts, e2e/x.spec.ts, tests/capture-session.test.ts, tests/x-connector.test.ts</files>
   <read_first>.planning/phases/04-youtube-x-and-linkedin/04-10-SPIKE-RESULTS.md (S2), src/sync/capture-session.ts (CaptureSpec, scrollStepInPage, the response path of next(), DOM_RESCROLL_MS), src/connectors/x/index.ts (xAccountExtract: the pattern for a self-contained injected function), src/sync/runtime.ts (X capture spec factory and its matches), e2e/fake-x-server.ts (page script, layout, load-on-scroll threshold), e2e/x.spec.ts (helpers prepare, call, stateOf, bookmarkRequests), tests/capture-session.test.ts (fake tabs/windows/scripting harness)</read_first>
-  <action>capture-session.ts: add an optional `advance` field to CaptureSpec. It is a self-contained function (no closure variables, no imports, because scripting.executeScript serialises it) run with world ISOLATED in the capture tab. In the response path of next() for a visible-window session, when the buffer holds no new response, run spec.advance instead of scrollStepInPage. Run it on the first empty poll, then again every ADVANCE_RETRY_MS (2_500, the DOM_RESCROLL_MS value) until a response arrives or stallMs passes. If spec.advance is not set, keep the current one-viewport step exactly as it is. A first-response session never runs either step. A failed executeScript (the tab is navigating) is ignored for that step, the same as the scroll step today.
+  <action>capture-session.ts: add an optional `advance` field to CaptureSpec. It is a self-contained function (no closure variables, no imports, because scripting.executeScript serialises it) run with world ISOLATED in the capture tab. In the response path of next() for a visible-window session, when the buffer holds no new response, run spec.advance instead of scrollStepInPage. Run it on the first empty poll, then again every ADVANCE_RETRY_MS until a response arrives or stallMs passes. ADVANCE_RETRY_MS is its own constant (2_500), because 04-11c deletes DOM_RESCROLL_MS.
+Remove the one-viewport scrollStepInPage call from the response path (user: "replace the one-viewport scroll step"). A visible-window response-path session without advance no longer scrolls: it waits, then stalls after stallMs. The only such session is LinkedIn's json source. It is inactive (LINKEDIN_SOURCE is 'dom'), and S3 showed scrolling loads nothing there. The scrollStepInPage function itself stays only for the dom rescroll, which 04-11c replaces and deletes. A first-response session never runs advance. A failed executeScript (the tab is navigating) is ignored for that step, the same as the scroll step today.
 
 x/index.ts: export xScrollLastIntoView(). It is self-contained. It takes the last element matching [data-testid="cellInnerDiv"] in document order and calls scrollIntoView with block 'end' on it. If there is none, it does the same with the last article[data-testid="tweet"]. If there is neither, it scrolls document.scrollingElement to its scrollHeight. It only scrolls: no fetch, no XMLHttpRequest, no click, no event dispatch, no header. X's own page sees the last post and requests its next page; Diggit observes that response through the existing hook (per the prohibition on forging X headers or calling the Bookmarks endpoint).
 
@@ -117,7 +120,7 @@ Existing cases must keep passing unchanged.
 
 tests/capture-session.test.ts:
 - With advance set, the harness sees executeScript called with that function in world ISOLATED. It runs again after 2.5 s of fake time and the one-viewport step never runs.
-- Without advance, the old step still runs.
+- Without advance, a visible-window session runs no scroll step and stalls after stallMs.
 - A first-response session runs neither step.
 
 tests/x-connector.test.ts:
@@ -134,6 +137,8 @@ tests/x-connector.test.ts:
     - grep -c "cellInnerDiv" e2e/fake-x-server.ts returns >= 1 (baseline 0)
     - grep -c "past the first" e2e/x.spec.ts returns >= 1 (baseline 0)
     - grep -c "xScrollLastIntoView" tests/x-connector.test.ts returns >= 1 (baseline 0)
+    - grep -c "scrollStepInPage" src/sync/capture-session.ts returns 2 (baseline 3: the definition and the dom rescroll call stay until 04-11c; the response-path call is gone)
+    - grep -c "ADVANCE_RETRY_MS" src/sync/capture-session.ts returns >= 2 (baseline 0)
     - pnpm exec playwright test e2e/x.spec.ts passes, including every case that existed before this task
   </acceptance_criteria>
   <done>An X Sync now walks the whole fake list through 400px rows by scrolling the last post into view, the redirect to /i/history is captured, and Diggit still sends no X request of its own.</done>
@@ -167,7 +172,7 @@ status.ts:
 - Add walkNote(label, reason, count). For 'stalled' it returns `Imported your newest ${items(count)}; ${label} didn't load more`, with no trailing period, matching the YouTube partial note style.
 - In deriveStatus, the synced fine print order becomes: walkNote when partialImport.reason is set, then the existing partialNote, then hitCapNote, then syncedNote. The X row passes label 'X'.
 
-This supersedes 04-UI-SPEC line 162 and the 04-CONTEXT planner choice "a scroll stall after at least one response stays network / capture-stalled" (user decision 2026-11-15). 04-11d records it in the UI-SPEC addendum.
+Superseded (user, 2026-11-15): 04-UI-SPEC line 162 and the 04-CONTEXT planner choice (revision 3) "A scroll stall after at least one response ... stays network / capture-stalled". 04-11e records both in the UI-SPEC addendum.
 
 fake-x-server.ts: add stopPagingAfter(pages: number | null). The page script stops requesting after that many pages and never shows an end of list.
 
@@ -196,7 +201,7 @@ Update the existing tests/x-connector.test.ts case that expected 'capture-stalle
 </tasks>
 
 ## Artifacts this phase produces
-- `CaptureSpec.advance` seam in `src/sync/capture-session.ts` (visible-window only, re-run every 2.5 s)
+- `CaptureSpec.advance` seam in `src/sync/capture-session.ts` (visible-window only, re-run every 2.5 s); the one-viewport step removed from the response path
 - `xScrollLastIntoView` in `src/connectors/x/index.ts`; X capture matches `/i/bookmarks*` and `/i/history*` in `src/sync/runtime.ts`
 - `Page.partial.reason` and `partialImport.reason` (`'stalled'`), `walkNote` in `src/sync/status.ts`
 - Fake X: `cellInnerDiv` 400px rows, `historyRedirect`, `stopPagingAfter`; new e2e cases in `e2e/x.spec.ts`

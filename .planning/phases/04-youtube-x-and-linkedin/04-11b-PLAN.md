@@ -30,6 +30,7 @@ estimate:
 must_haves:
   truths:
     - "Automatic X runs never scroll, never open a window and never resume a backfill: each one replaces any job with a fresh newest-page read in an inactive tab, commits that one page and stops (one Bookmarks request, zero windows created)"
+    - "An automatic (newestOnly) run never clears partialImport (window_closed, stalled or overflow) and never sets firstImportDone, even when its newest page is the end of the list: it always finishes as a drained read (test 'an exhausted newest page keeps the window-closed note' in tests/capture-walk.test.ts)"
     - "A Sync now while firstImportDone is false walks the whole list in the visible window to the end: pages it already fully knew before committing them go by with a 0.5 s gap instead of the 5-10 s pacing, and normal pacing returns at the first page that holds a new item"
     - "ORDERING (correctness trap): a Sync now stops at the first already-known item only when firstImportDone is true, lastFullImport is set and no incomplete-import reason is recorded; with firstImportDone false it never stops early, even when lastFullImport is set (the reconnect case) and even when every item on a page is known. This is proven by the dedicated test 'Sync now stops at the first known item only once firstImportDone is true' in tests/capture-walk.test.ts"
     - "Closing the capture window during a walk that skipped nothing yet unread (a backfill, or an incremental walk past its first page) leaves 'Imported N items; the window was closed. Sync now to continue' on the row; automatic runs keep that note; only a manual run that reaches the end of the list clears it"
@@ -81,10 +82,16 @@ Make incremental and interrupted imports correct for the capture platforms (X no
 - Sync now walks to the end until the first import is complete, skipping known pages quickly.
 - Only after that does a Sync now stop at the first known item.
 - An interrupted walk keeps an honest note until a manual run reaches the end.
-This plan also adds the two switches the 04-11d live check decides: X_PAGING (the newest-page-only fallback) and CAPTURE_WINDOW_MINIMIZABLE (window-note wording, with an estimated time).
+This plan also adds the two switches the 04-11e live check decides: X_PAGING (the newest-page-only fallback) and CAPTURE_WINDOW_MINIMIZABLE (window-note wording, with an estimated time).
 
 Purpose: CONN-02 and CONN-05 must import the whole saved list and keep it current without silently skipping items. This implements user replan item 4 in full. The ordering rule (stop-at-known only after firstImportDone) is the correctness trap the user called out. It is enforced in startJob and has its own test.
+Superseded (user, 2026-11-15): 04-CONTEXT "Post-Research Decisions (plan revision 3)": "X and LinkedIn first imports restart from the top of the list after an interruption ... instead of resuming mid-list". The walk still starts again at the top (cursor null; items still dedupe on their ids, and firstImportDone stays false until one walk completes). What changes:
+- Pages already stored go by with a 0.5 s gap instead of the full pacing, so the walk effectively resumes where it stopped.
+- The row shows the window-closed note until a manual run reaches the end.
+- Automatic runs never continue the walk.
+The re-attach rule for a live session tab after a service-worker restart is unchanged. 04-11e records this supersession in the UI-SPEC addendum.
 Output: store and engine walk state machine, window-closed note, overflow handling, the two switches with both wordings, the engine-level and browser-level 50/+5/51 scenario.
+Scope note (checker revision 1): 13 files and about 125k tokens, above the 10-file and 100k guides. The walk order is one state machine across capture session, store, engine and runtime, and its tracer must reach the row text. The two switches share status.ts, runtime.ts and x.spec.ts with that slice, so moving them out would remove only registry.ts while splitting the scenario test from the code it proves.
 </objective>
 
 <execution_context>
@@ -118,7 +125,7 @@ capture-session.ts:
 engine.ts:
 - Add SliceDeps.newestOnly. When true, the slice starts with startNewestRead instead of startJob and calls getPage once.
 - The partial and drained paths behave as today.
-- Otherwise it commits that page and returns done. The finish is a normal reachedEnd (markUnlisted false) when the page is exhausted or next is null. In every other case it is a drained finish, so partialImport, firstImportDone and lastFullImport stay as they were.
+- Otherwise it commits that page and returns done, always with a drained finish, even when the page is exhausted or next is null. commitPage clears partialImport on every finish that is neither partial nor drained, so a normal finish here would erase a window_closed, stalled or overflow note. The drained finish also keeps firstImportDone and lastFullImport as they were and marks nothing unlisted.
 
 runtime.ts:
 - ConnectorHandle gains captureMode, set by the X and LinkedIn factories from the mode they chose.
@@ -170,6 +177,7 @@ Tests:
       - A Sync now slice: the recorded waits before pages 1 to 5 are each 500 ms, items 51 to 55 commit on page 5, the wait before page 6 is 4000 ms, the walk reaches the end with 105 items, firstImportDone is true and the note is cleared.
       - 2 more items are added on top. A Sync now makes one getPage call and the store holds 107 items.
     - Overflow: firstImportDone true, a newestOnly slice whose page has 10 items, none known, not exhausted: partialImport reason 'overflow' is written. A newestOnly slice when a 'window_closed' note exists keeps 'window_closed'. The next Sync now is a backfill that walks to the end and clears it.
+    - 'an exhausted newest page keeps the window-closed note': partialImport reason 'window_closed', firstImportDone false, and a newestOnly slice whose only page is exhausted (the whole list fits in it). After the slice, partialImport is still 'window_closed', firstImportDone is still false, lastFullImport is unchanged and no item is marked stillListed false. The same holds for 'stalled' and 'overflow' notes.
     - anyKnown([]) is false; anyKnown with one stored item among new ones is true.
     - Reddit-shaped deps (no fastSkipKnown, no stopAtFirstKnown): an incremental walk still stops only on an all-known page, and pacing is unchanged.
   </behavior>
@@ -203,6 +211,7 @@ tests/sync-store.test.ts:
   <acceptance_criteria>
     - grep -c "only once firstImportDone is true" tests/capture-walk.test.ts returns 1 (file absent at HEAD)
     - grep -c "interrupted at 50" tests/capture-walk.test.ts returns >= 1
+    - grep -c "an exhausted newest page keeps the window-closed note" tests/capture-walk.test.ts returns 1
     - grep -c "anyKnown" src/sync/store.ts returns >= 1 (baseline 0)
     - grep -c "fastSkipKnown" src/sync/engine.ts returns >= 1 and grep -c "stopAtFirstKnown" src/sync/engine.ts returns >= 1 (baseline 0 each)
     - grep -c "firstImportDone === true" src/sync/store.ts returns >= 1
@@ -231,7 +240,7 @@ x.spec.ts: add 'interrupted at 50: an automatic run adds 5 and keeps the note, S
 
 Change the window-note assertion near line 271 to check the two parts both wordings share: "Diggit opened a small window on x.com." and "until the import finishes".
 
-registry.ts: export const X_PAGING: 'scroll-last' | 'newest-only' = 'scroll-last'. Comment: 04-11d sets it from the live check, and 'newest-only' is the fallback when X paging is not confirmed (user replan item 1).
+registry.ts: export const X_PAGING: 'scroll-last' | 'newest-only' = 'scroll-last'. Comment: 04-11e sets it from the live check, and 'newest-only' is the fallback when X paging is not confirmed (user replan item 1).
 
 runtime.ts: chooseCaptureMode gains a paging parameter defaulting to X_PAGING. For platform 'x' with 'newest-only' it returns 'first-response' even for a user-started run, so every X run is a newest-page read with no window. Everything else is unchanged.
 
@@ -243,8 +252,8 @@ status.ts:
   - connectNote reads "Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have."
   - firstImportNote is FIRST_IMPORT_NOTE
   - syncedNote reads "Diggit reads your newest bookmarks each time it syncs. X doesn't let it load older ones yet."
-- Export CAPTURE_WINDOW_MINIMIZABLE: Record of 'x' | 'linkedin' to boolean, set to { x: false, linkedin: false }. This is the single switch for the window-note wording, set by the 04-11d live check.
-- Export IMPORT_MINUTES_PER_100 set to { x: 1, linkedin: 2 }, estimates from the pacing (X: 5-10 s per 20 plus capture time; LinkedIn: 5-10 s pacing plus a 2-4 s click wait per 10), also set from the 04-11d measurement.
+- Export CAPTURE_WINDOW_MINIMIZABLE: Record of 'x' | 'linkedin' to boolean, set to { x: false, linkedin: false }. This is the single switch for the window-note wording, set by the 04-11e live check.
+- Export IMPORT_MINUTES_PER_100 set to { x: 1, linkedin: 2 }, estimates from the pacing (X: 5-10 s per 20 plus capture time; LinkedIn: 5-10 s pacing plus a 2-4 s click wait per 10), also set from the 04-11e measurement.
 - Export windowNoteFor(platform, minimizable, minutesPer100). The minutes phrase is "about a minute" for 1 and "about N minutes" otherwise.
   - X keep-open: "Diggit opened a small window on x.com. Keep it open until the import finishes. It takes about a minute per 100 bookmarks."
   - X minimizable: "Diggit opened a small window on x.com. You can minimize it, but keep it open until the import finishes. It takes about a minute per 100 bookmarks."
@@ -258,7 +267,7 @@ x.spec.ts:
 - Add 'newest-only: Sync now reads the newest page in an inactive tab and opens no window', which runs only when EXPECT_X_PAGING is false. It asserts one Bookmarks request, zero windows and the newest-only syncedNote.
 
 tests/status.test.ts:
-- Change the two window-note expectations near lines 462 and 484 so they compare against windowNoteFor called with CAPTURE_WINDOW_MINIMIZABLE and IMPORT_MINUTES_PER_100. That way 04-11d can flip a constant without editing a test.
+- Change the two window-note expectations near lines 462 and 484 so they compare against windowNoteFor called with CAPTURE_WINDOW_MINIMIZABLE and IMPORT_MINUTES_PER_100. That way 04-11e can flip a constant without editing a test.
 - Pin all four exact strings above through explicit windowNoteFor arguments.
 - Add the minutes phrase for 1 and 2, and xCopyFor('newest-only') (no windowNote, the syncedNote text).
 
@@ -273,6 +282,7 @@ tests/capture-walk.test.ts: chooseCaptureMode for x returns 'visible-window' for
     - grep -cE "const EXPECT_X_PAGING = true" e2e/x.spec.ts returns 1 (baseline 0)
     - grep -c "CAPTURE_WINDOW_MINIMIZABLE" src/sync/status.ts returns >= 2 and grep -c "You can minimize it" src/sync/status.ts returns >= 1 (baseline 0 each)
     - grep -c "IMPORT_MINUTES_PER_100" src/sync/status.ts returns >= 2 (baseline 0)
+    - tests/status.test.ts pins both CAPTURE_WINDOW_MINIMIZABLE wordings for both platforms: grep -c "You can minimize it, but keep it open until" tests/status.test.ts returns >= 2 and grep -cE "(Keep it open until the import finishes|Keep it open until it finishes)\. It takes about" tests/status.test.ts returns >= 2 (baseline 0 each)
     - grep -c "holdFrom" e2e/fake-x-server.ts returns >= 1 (baseline 0)
     - pnpm exec playwright test e2e/x.spec.ts e2e/linkedin.spec.ts passes
   </acceptance_criteria>
