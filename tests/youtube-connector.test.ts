@@ -188,6 +188,59 @@ describe('account', () => {
     expect(await connector.account(signal)).toEqual({ name: 'YouTube account' });
   });
 
+  /** A first page with no header owner and a synthetic playlist sidebar naming `title` as the video owner. */
+  function sidebarPage(title: string | null) {
+    const owner = title === null ? {} : { videoOwnerRenderer: { title: { runs: [{ text: title }] } } };
+    return {
+      contents: { twoColumnBrowseResultsRenderer: {} },
+      sidebar: {
+        playlistSidebarRenderer: {
+          items: [{ playlistSidebarPrimaryInfoRenderer: {} }, { playlistSidebarSecondaryInfoRenderer: { videoOwner: owner } }],
+        },
+      },
+    };
+  }
+
+  it('falls back to the sidebar video owner when the header has no owner text', async () => {
+    const { connector } = connect({ first: () => ({ initialData: sidebarPage('Sample Owner') }) });
+    expect(await connector.account(signal)).toEqual({ name: 'Sample Owner' });
+  });
+
+  it('lets the header owner text win over the sidebar owner', async () => {
+    const initialData = {
+      ...(WL_FIRST.initialData as Record<string, unknown>),
+      ...sidebarPage('Sample Owner'),
+      header: (WL_FIRST.initialData as { header: unknown }).header,
+    };
+    const { connector } = connect({ first: () => ({ initialData }) });
+    expect(await connector.account(signal)).toEqual({ name: 'Synthetic Viewer' });
+  });
+
+  it('trims the sidebar owner name and accepts exactly 100 characters', async () => {
+    const hundred = 'a'.repeat(100);
+    const { connector } = connect({ first: () => ({ initialData: sidebarPage(`  ${hundred}  `) }) });
+    expect(await connector.account(signal)).toEqual({ name: hundred });
+  });
+
+  it('keeps the fixed label when the name is empty, 101 characters or holds a control or format character', async () => {
+    const unreadable = ['', '   ', 'a'.repeat(101), 'bad\u0000name', 'bad\u0007name', 'bad​name', 'bad‮name'];
+    for (const title of unreadable) {
+      const { connector } = connect({ first: () => ({ initialData: sidebarPage(title) }) });
+      expect(await connector.account(signal)).toEqual({ name: 'YouTube account' });
+    }
+  });
+
+  it('keeps the fixed label when the header owner text is unreadable', async () => {
+    const header = { playlistHeaderRenderer: { ownerText: { runs: [{ text: 'bad\u0000name' }] } } };
+    const { connector } = connect({ first: () => ({ initialData: { ...sidebarPage('Sample Owner'), header } }) });
+    expect(await connector.account(signal)).toEqual({ name: 'YouTube account' });
+  });
+
+  it('keeps the fixed label when the sidebar has no video owner', async () => {
+    const { connector } = connect({ first: () => ({ initialData: sidebarPage(null) }) });
+    expect(await connector.account(signal)).toEqual({ name: 'YouTube account' });
+  });
+
   it('reuses the first page it read for the next getPage instead of fetching it again', async () => {
     const { connector, calls } = connect();
     await connector.account(signal);

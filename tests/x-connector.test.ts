@@ -158,6 +158,58 @@ describe('xAccountExtract', () => {
       doc.document = original;
     }
   });
+
+  describe('with a profile link fallback', () => {
+    /** A page with an optional switcher text and an optional profile-link href. */
+    function withPage<T>(page: { switcher?: string; href?: string }, run: () => T): T {
+      const doc = globalThis as unknown as { document?: unknown };
+      const original = doc.document;
+      doc.document = {
+        querySelector: (selector: string) => {
+          if (selector.includes('SideNav_AccountSwitcher_Button')) {
+            return page.switcher === undefined ? null : { textContent: page.switcher };
+          }
+          if (selector.includes('AppTabBar_Profile_Link')) {
+            return page.href === undefined ? null : { textContent: 'Profile', getAttribute: (name: string) => (name === 'href' ? page.href : null) };
+          }
+          return null;
+        },
+      };
+      try {
+        return run();
+      } finally {
+        doc.document = original;
+      }
+    }
+
+    it('lets the switcher win over the profile link', () => {
+      expect(withPage({ switcher: 'Alice\n@alice_1', href: '/someone_else' }, xAccountExtract)).toBe('@alice_1');
+    });
+
+    it('reads the handle from the profile link when the switcher shows none', () => {
+      expect(withPage({ href: '/alice_1' }, xAccountExtract)).toBe('@alice_1');
+      expect(withPage({ switcher: 'Alice Example', href: '/alice_1' }, xAccountExtract)).toBe('@alice_1');
+    });
+
+    it('rejects reserved routes such as /home and /i', () => {
+      expect(withPage({ href: '/home' }, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '/i' }, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '/i/bookmarks' }, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '/Settings' }, xAccountExtract)).toBeNull();
+    });
+
+    it('rejects a 16-character handle and characters outside [A-Za-z0-9_]', () => {
+      expect(withPage({ href: '/abcdefghijklmnop' }, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '/abcdefghijklmno' }, xAccountExtract)).toBe('@abcdefghijklmno');
+      expect(withPage({ href: '/bad-handle' }, xAccountExtract)).toBeNull();
+    });
+
+    it('returns null for a missing or empty href', () => {
+      expect(withPage({}, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '' }, xAccountExtract)).toBeNull();
+      expect(withPage({ href: '/' }, xAccountExtract)).toBeNull();
+    });
+  });
 });
 
 describe('xScrollLastIntoView', () => {

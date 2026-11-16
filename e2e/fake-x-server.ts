@@ -53,6 +53,8 @@ export interface FakeX {
   historyRedirect(on: boolean): void;
   /** The page script stops requesting after this many pages and never shows an end of list (null: keeps paging). */
   stopPagingAfter(pages: number | null): void;
+  /** Which account element the page renders (default 'profile-link', handle @diggit_fake); 'none' renders neither. */
+  accountNav(mode: FakeXAccountNav): void;
   /** Bookmarks responses answer 429 with an x-rate-limit-reset header 15 minutes ahead. */
   rateLimit(on: boolean): void;
   /** Throws on any non-GET request, any write trap, or any path off the allowed set. */
@@ -115,7 +117,7 @@ function bookmarksPage(pageIndex: number, layout: FakeXLayout, fresh: number) {
  */
 const PAGE = `<!doctype html>
 <html><head><title>Fake X bookmarks</title><style>body{margin:0}.t{min-height:400px;border-bottom:1px solid #ccc;font:14px sans-serif}</style></head>
-<body><div data-testid="SideNav_AccountSwitcher_Button">fake account @fakeuser</div><div id="list"></div>
+<body><!--ACCOUNT_NAV--><div id="list"></div>
 <script>
 (function () {
   var opId = 'q' + Math.random().toString(36).slice(2, 10);
@@ -169,12 +171,22 @@ const PAGE = `<!doctype html>
 })();
 </script></body></html>`;
 
+/** Which account element the fake page renders: the real side nav has a switcher and a profile link. */
+export type FakeXAccountNav = 'profile-link' | 'switcher' | 'none';
+
+const ACCOUNT_NAV_HTML: Record<FakeXAccountNav, string> = {
+  'profile-link': '<a data-testid="AppTabBar_Profile_Link" href="/diggit_fake">Profile</a>',
+  switcher: '<div data-testid="SideNav_AccountSwitcher_Button">fake account @diggit_fake</div>',
+  none: '',
+};
+
 export async function startFakeX(): Promise<FakeX> {
   const log: LoggedRequest[] = [];
   let noBookmarks = false;
   let limited = false;
   let redirectToHistory = false;
   let stopAfter: number | null = null;
+  let accountNav: FakeXAccountNav = 'profile-link';
   let newOnTop = 0;
   let holdFromPage: number | null = null;
   const held: Array<() => void> = [];
@@ -206,7 +218,10 @@ export async function startFakeX(): Promise<FakeX> {
         res.end();
         return;
       }
-      let html = noBookmarks ? PAGE.replace("location.search.indexOf('mode=nobookmarks') !== -1", 'true') : PAGE;
+      let html = (noBookmarks ? PAGE.replace("location.search.indexOf('mode=nobookmarks') !== -1", 'true') : PAGE).replace(
+        '<!--ACCOUNT_NAV-->',
+        ACCOUNT_NAV_HTML[accountNav],
+      );
       if (stopAfter !== null) html = html.replace('var stopAfter = null;', `var stopAfter = ${stopAfter};`);
       res.writeHead(200, { 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'no-store' });
       res.end(html);
@@ -289,6 +304,9 @@ export async function startFakeX(): Promise<FakeX> {
     },
     stopPagingAfter: (pages) => {
       stopAfter = pages;
+    },
+    accountNav: (mode) => {
+      accountNav = mode;
     },
     assertReadOnly: () => {
       for (const entry of log) {

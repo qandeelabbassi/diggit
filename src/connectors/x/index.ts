@@ -35,12 +35,21 @@ export interface XConnectorOptions {
 /**
  * Runs inside the x.com page (ISOLATED world) as an account extractor, so it must stay
  * self-contained: no imports, no closure variables. It reads the side-nav account switcher text
- * and returns the first @handle in it, or null. It creates no nodes and sets no attributes.
+ * and returns the first @handle in it. When the switcher shows none, it falls back to the first path
+ * segment of the side-nav profile link (/handle), rejecting X's reserved routes and anything that is
+ * not 1-15 characters of [A-Za-z0-9_]. It returns null when neither gives a handle. It creates no
+ * nodes and sets no attributes.
  */
 export function xAccountExtract(): string | null {
-  const node = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-  const match = /@([A-Za-z0-9_]{1,15})/.exec(node?.textContent ?? '');
-  return match ? `@${match[1]}` : null;
+  const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+  const match = /@([A-Za-z0-9_]{1,15})/.exec(switcher?.textContent ?? '');
+  if (match) return `@${match[1]}`;
+  const link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+  const href = link?.getAttribute('href') ?? '';
+  const segment = /^(?:https?:\/\/[^/]+)?\/([^/?#]+)/.exec(href.trim())?.[1] ?? '';
+  const reserved = ['home', 'explore', 'notifications', 'messages', 'i', 'settings', 'search', 'compose', 'bookmarks', 'history'];
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(segment) || reserved.includes(segment.toLowerCase())) return null;
+  return `@${segment}`;
 }
 
 /**

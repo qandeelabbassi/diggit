@@ -11,6 +11,7 @@ import {
   Cursor,
   findContinuationToken,
   findEntries,
+  findKeys,
   findText,
   isBrowseEnvelope,
   isFirstPageEnvelope,
@@ -61,6 +62,8 @@ export interface YouTubeConnectorOptions {
 
 /** Shown when the page does not name the owner; the same string every time, so the account never alternates. */
 const FALLBACK_ACCOUNT = 'YouTube account';
+/** A readable account name: 1-100 characters, none of them a control or format character. */
+const ACCOUNT_NAME_READ = /^[^\p{Cc}\p{Cf}]{1,100}$/u;
 
 /** Share of failed entries above which the whole page is `schema_changed`. */
 const MAX_FAILED_SHARE = 0.2;
@@ -147,8 +150,16 @@ export function createYouTubeConnector(options: YouTubeConnectorOptions): Connec
     if (accountName === null) {
       const result = await readFirst('WL', signal);
       heldFirst = { list: 'WL', result };
-      const header = (result.initialData as { header?: unknown }).header;
-      accountName = findText(header, 'ownerText') || FALLBACK_ACCOUNT;
+      const { header, sidebar } = result.initialData as { header?: unknown; sidebar?: unknown };
+      // The header's owner text wins. Without it, the playlist sidebar names the owner, the signed-in user.
+      let name = findText(header, 'ownerText');
+      if (name === '') {
+        for (const { value } of findKeys(sidebar, ['videoOwnerRenderer'])) {
+          name = findText(value, 'title');
+          if (name !== '') break;
+        }
+      }
+      accountName = ACCOUNT_NAME_READ.test(name) ? name : FALLBACK_ACCOUNT;
     }
     return { name: accountName };
   }
