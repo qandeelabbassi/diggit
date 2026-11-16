@@ -156,7 +156,7 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: 13/16 plans executed
+**Plans**: 14/16 plans executed
 
 Plans:
 **Wave 1**
@@ -191,7 +191,7 @@ Plans:
 - [x] 04-11c-PLAN.md — LinkedIn "Show more results" click loop (end, two idle clicks, 5,000 cap), stall note, messaging ignored
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 04-11d-PLAN.md — Account names: X profile-link fallback in a 600px window, LinkedIn and YouTube extra sources, fixed fallbacks
+- [x] 04-11d-PLAN.md — Account names: X profile-link fallback in a 600px window, LinkedIn and YouTube extra sources, fixed fallbacks
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 04-11e-PLAN.md — Consent + privacy notes for the one click, UI-SPEC addendum with supersessions, 04-SPIKE.md, user live check (checkpoint)
@@ -269,7 +269,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
 | 3. Half-Memory Search | 10/10 | In Progress | - |
-| 4. YouTube, X and LinkedIn | 13/16 | In Progress | - |
+| 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
 | 6. Quick Search Palette | 0/TBD | Not started | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
