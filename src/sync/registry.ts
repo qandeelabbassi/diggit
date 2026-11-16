@@ -63,6 +63,14 @@ export interface PlatformInfo {
   loginUrl: string;
 }
 
+/**
+ * How X is read (user replan item 1). 'scroll-last' is the visible-window walk: a user-started run opens a
+ * small window and scrolls the last post into view so X's own page requests the next one. 'newest-only' is
+ * the fallback for when X paging is not confirmed: every X run, Sync now included, is a newest-page read in
+ * an inactive tab with no window, and the row says so. 04-11e sets this from the live check.
+ */
+export const X_PAGING: 'scroll-last' | 'newest-only' = 'scroll-last';
+
 export const PLATFORMS: PlatformInfo[] = [
   {
     id: 'reddit',

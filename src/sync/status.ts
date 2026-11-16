@@ -2,7 +2,7 @@ import type { ErrorKind } from '@/connectors/types';
 import type { Platform, SyncStateRow } from '@/db/db';
 import { syncedAgo } from '@/lib/dates';
 import { formatCount } from '@/lib/format';
-import { getPlatform } from './registry';
+import { getPlatform, X_PAGING } from './registry';
 import { FAILURE_PAUSE_AT } from './store';
 
 /**
@@ -291,6 +291,73 @@ function copyFor(spec: CopySpec): PlatformCopy {
 
 const X_HANDLE = /^[A-Za-z0-9_]+$/;
 
+/**
+ * The one switch for the capture-window note wording (04-11e decides it from the live check): true tells the
+ * person they may minimize the window, false only that it must stay open. Both wordings are written below.
+ */
+export const CAPTURE_WINDOW_MINIMIZABLE: Record<'x' | 'linkedin', boolean> = { x: false, linkedin: false };
+
+/**
+ * Estimated minutes to import 100 items through the capture window, from the pacing (X: 5-10 s per 20 plus
+ * capture time; LinkedIn: 5-10 s pacing plus a 2-4 s click wait per 10). 04-11e sets them from a live measurement.
+ */
+export const IMPORT_MINUTES_PER_100: Record<'x' | 'linkedin', number> = { x: 1, linkedin: 2 };
+
+/** `about a minute` for 1, `about N minutes` otherwise. */
+function aboutMinutes(minutes: number): string {
+  return minutes === 1 ? 'about a minute' : `about ${minutes} minutes`;
+}
+
+/**
+ * The note shown while a capture window is open: what it is, whether it may be minimized, and an estimated
+ * time per 100 items. Pure: the caller passes the two constants above, so a test can pin every variant.
+ */
+export function windowNoteFor(platform: 'x' | 'linkedin', minimizable: boolean, minutesPer100: number): string {
+  const time = `It takes ${aboutMinutes(minutesPer100)} per 100 ${platform === 'x' ? 'bookmarks' : 'saved posts'}.`;
+  if (platform === 'x') {
+    const keep = minimizable ? 'You can minimize it, but keep it open until the import finishes.' : 'Keep it open until the import finishes.';
+    return `Diggit opened a small window on x.com. ${keep} ${time}`;
+  }
+  const keep = minimizable ? 'You can minimize it, but keep it open until it finishes.' : 'Keep it open until it finishes.';
+  return `Diggit opened a small window on linkedin.com to read your saved posts slowly. ${keep} ${time}`;
+}
+
+/**
+ * X's copy for a paging mode. 'scroll-last' (shipped) walks the whole list in a visible window;
+ * 'newest-only' (the fallback while X paging is not confirmed) reads the newest page in an inactive tab with
+ * no window, so it drops the window note and says honestly that older bookmarks are not loaded.
+ */
+export function xCopyFor(paging: typeof X_PAGING): PlatformCopy {
+  const base = {
+    label: 'X',
+    domain: 'x.com',
+    what: 'your bookmarks',
+    // A bare handle gets its @; the fixed fallback label ("X account") and an already-prefixed handle pass through.
+    accountLine: (name: string | undefined) => (name ? (X_HANDLE.test(name) ? `@${name}` : name) : 'X account'),
+    authRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
+    connectAuthRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
+    connectedToast: 'X connected. Importing your bookmarks.',
+    deleteHelper: "This can't be undone. Connecting again re-imports your bookmarks.",
+  };
+  if (paging === 'newest-only') {
+    return copyFor({
+      ...base,
+      connectNote:
+        'Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have.',
+      firstImportNote: FIRST_IMPORT_NOTE,
+      syncedNote: "Diggit reads your newest bookmarks each time it syncs. X doesn't let it load older ones yet.",
+    });
+  }
+  return copyFor({
+    ...base,
+    connectNote:
+      'Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have. The first import opens a small window and scrolls through them slowly.',
+    firstImportNote: 'The first import can take several minutes. You can keep searching while it runs.',
+    windowNote: windowNoteFor('x', CAPTURE_WINDOW_MINIMIZABLE.x, IMPORT_MINUTES_PER_100.x),
+    syncedNote: 'Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.',
+  });
+}
+
 /** Every per-platform string, in one place. Reddit's entries are the Phase 2 strings, unchanged. */
 export const PLATFORM_COPY: Record<Platform, PlatformCopy> = {
   reddit: copyFor({
@@ -307,22 +374,7 @@ export const PLATFORM_COPY: Record<Platform, PlatformCopy> = {
     deleteHelper:
       "This can't be undone. Connecting again re-imports what Reddit still lists, up to your 1,000 most recent saves.",
   }),
-  x: copyFor({
-    label: 'X',
-    domain: 'x.com',
-    what: 'your bookmarks',
-    // A bare handle gets its @; the fixed fallback label ("X account") and an already-prefixed handle pass through.
-    accountLine: (name) => (name ? (X_HANDLE.test(name) ? `@${name}` : name) : 'X account'),
-    connectNote:
-      'Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have. The first import opens a small window and scrolls through them slowly.',
-    firstImportNote: 'The first import can take several minutes. You can keep searching while it runs.',
-    windowNote: 'Diggit opened a small window on x.com. Keep it open until the import finishes.',
-    syncedNote: 'Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.',
-    authRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
-    connectAuthRequired: "You're logged out of X. Log in at x.com, then choose Sync now.",
-    connectedToast: 'X connected. Importing your bookmarks.',
-    deleteHelper: "This can't be undone. Connecting again re-imports your bookmarks.",
-  }),
+  x: xCopyFor(X_PAGING),
   youtube: copyFor({
     label: 'YouTube',
     domain: 'youtube.com',
@@ -346,8 +398,7 @@ export const PLATFORM_COPY: Record<Platform, PlatformCopy> = {
     optIn: true,
     connectNote:
       "LinkedIn's terms don't allow automated access, so Diggit shows a notice before it turns on. It only reads your saved posts, slowly, when you ask.",
-    windowNote:
-      'Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes.',
+    windowNote: windowNoteFor('linkedin', CAPTURE_WINDOW_MINIMIZABLE.linkedin, IMPORT_MINUTES_PER_100.linkedin),
     syncedNote: 'LinkedIn only syncs when you choose Sync now.',
     syncAllNote: 'Sync all skips LinkedIn. Use its own Sync now.',
     connectAuthRequired: "You're logged out of LinkedIn. Log in, then turn it on again.",

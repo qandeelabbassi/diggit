@@ -14,6 +14,7 @@ import {
   REDDIT_PATHS,
   REDDIT_TAB_FALLBACK,
   REDDIT_TRANSPORT,
+  X_PAGING,
   type PlatformInfo,
 } from './registry';
 import {
@@ -179,9 +180,15 @@ export async function takeCaptureLock(
  * The capture tier of one run (04-UI-SPEC open item 4). A visible window opens only when a person
  * started the run, or when the run re-attaches to a visible-window session that a person started and
  * whose tab is still open. Every other automatic run is a first-response read in an inactive tab, so
- * Diggit never opens a window by itself.
+ * Diggit never opens a window by itself. With X_PAGING 'newest-only' (the fallback while X paging is not
+ * confirmed) every X run is a first-response read, a user-started one included.
  */
-export async function chooseCaptureMode(platform: Platform, userInitiated: boolean): Promise<CaptureMode> {
+export async function chooseCaptureMode(
+  platform: Platform,
+  userInitiated: boolean,
+  paging: typeof X_PAGING = X_PAGING,
+): Promise<CaptureMode> {
+  if (platform === 'x' && paging === 'newest-only') return 'first-response';
   if (userInitiated) return 'visible-window';
   const stored = (await getSyncState(platform))?.session;
   if (stored?.mode !== 'visible-window') return 'first-response';

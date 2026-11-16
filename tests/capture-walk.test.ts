@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Connector, NormalizedItem, Page } from '@/connectors/types';
 import { db } from '@/db/db';
 import { KNOWN_PAGE_GAP_MS, runSlice, type SliceDeps } from '@/sync/engine';
+import { chooseCaptureMode } from '@/sync/runtime';
 import { anyKnown, endCaptureWalk, getSyncState, startJob, upsertSyncState } from '@/sync/store';
 
 /**
@@ -404,5 +405,21 @@ describe('Reddit-shaped deps (no fastSkipKnown, no stopAtFirstKnown)', () => {
     expect((await slice(list, clock)).status).toBe('done');
     expect(list.requests).toHaveLength(3);
     expect(clock.waits).toEqual([PACING, PACING]);
+  });
+});
+
+describe('chooseCaptureMode and the X paging switch', () => {
+  it("a user-started X run is a visible window with 'scroll-last' and a first-response read with 'newest-only'", async () => {
+    expect(await chooseCaptureMode('x', true, 'scroll-last')).toBe('visible-window');
+    expect(await chooseCaptureMode('x', true, 'newest-only')).toBe('first-response');
+  });
+
+  it('an automatic X run is a first-response read in both modes when no visible session is stored', async () => {
+    expect(await chooseCaptureMode('x', false, 'scroll-last')).toBe('first-response');
+    expect(await chooseCaptureMode('x', false, 'newest-only')).toBe('first-response');
+  });
+
+  it("the switch is X's only: LinkedIn stays a visible window for a user-started run", async () => {
+    expect(await chooseCaptureMode('linkedin', true, 'newest-only')).toBe('visible-window');
   });
 });
