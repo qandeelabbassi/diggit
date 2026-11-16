@@ -120,6 +120,7 @@ test('Turn on… shows the notice; accepting imports saved posts that search fin
     "LinkedIn's terms don't allow automated access.",
     'LinkedIn may restrict accounts it believes are automated.',
     'Diggit only reads your saved posts, slowly, when you ask.',
+    'It reads them in a small LinkedIn window, where it clicks only the "Show more results" button to load more.',
     'You can turn it off any time.',
   ]);
   await expect(dialog.getByRole('button', { name: 'Keep LinkedIn off' })).toBeFocused();
