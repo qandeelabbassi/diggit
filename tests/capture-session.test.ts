@@ -223,18 +223,79 @@ describe('visible-window mode', () => {
     expect(row?.session?.windowId).toBeDefined();
   });
 
-  it('scrolls one step per call when nothing is buffered and reports a stall with the captured count', async () => {
-    const { session, tab } = await openSession({ mode: 'visible-window' }, [entry(1)]);
-    onScroll = (tabId) => {
-      if (scrolls.length === 1) buffers.get(tabId)!.push(entry(2));
-    };
+  it('without an advance step it runs no scroll step and stalls after stallMs with the captured count', async () => {
+    const { session } = await openSession({ mode: 'visible-window' }, [entry(1)]);
     expect(await session.next(0, signal())).toEqual({ response: entry(1) });
+    const started = Date.now();
+    expect(await session.next(1, signal())).toEqual({ stalled: true, captured: 1 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(50);
     expect(scrolls).toEqual([]);
-    expect(await session.next(1, signal())).toEqual({ response: entry(2) });
-    expect(scrolls).toEqual([tab.id]);
-    const stalled = await session.next(2, signal());
-    expect(stalled).toEqual({ stalled: true, captured: 2 });
-    expect(scrolls).toHaveLength(2);
+  });
+
+  describe('advance step', () => {
+    const advancesOf = (advance: () => void) =>
+      (browser.scripting.executeScript as unknown as { mock: { calls: Array<[{ func: unknown; world?: string; target: { tabId: number } }]> } }).mock.calls
+        .map(([injection]) => injection)
+        .filter((injection) => injection.func === advance);
+
+    it('runs the spec advance in the ISOLATED world on the first empty poll, never the one-viewport step', async () => {
+      const advance = vi.fn();
+      const { session, tab } = await openSession({ mode: 'visible-window', advance }, [entry(1)]);
+      expect(await session.next(0, signal())).toEqual({ response: entry(1) });
+      expect(advance).not.toHaveBeenCalled();
+      advance.mockImplementation(() => {
+        buffers.get(tab.id)!.push(entry(2));
+      });
+      expect(await session.next(1, signal())).toEqual({ response: entry(2) });
+      const runs = advancesOf(advance);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ world: 'ISOLATED', target: { tabId: tab.id } });
+      expect(scrolls).toEqual([]);
+    });
+
+    it('runs again every 2.5 s while no response arrives, and the stall clock still applies', async () => {
+      const advance = vi.fn();
+      const { session } = await openSession({ mode: 'visible-window', advance, stallMs: 6_000, pollMs: 500 }, [entry(1)]);
+      // The first read (and its database write) runs on real timers; only the wait for page 2 is on fake time.
+      expect(await session.next(0, signal())).toEqual({ response: entry(1) });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const pending = session.next(1, signal());
+        await vi.advanceTimersByTimeAsync(2_400);
+        expect(advancesOf(advance)).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(advancesOf(advance)).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(2_500);
+        expect(advancesOf(advance)).toHaveLength(3);
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(await pending).toEqual({ stalled: true, captured: 1 });
+        expect(scrolls).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a failed injection (the tab is navigating) is ignored for that step', async () => {
+      const advance = vi.fn();
+      const { session } = await openSession({ mode: 'visible-window', advance }, [entry(1)]);
+      const scripting = browser.scripting as unknown as { executeScript: (injection: { func: unknown }) => Promise<unknown> };
+      const inner = scripting.executeScript;
+      scripting.executeScript = vi.fn(async (injection: { func: unknown }) => {
+        if (injection.func === advance) throw new Error('Frame was removed');
+        return inner(injection);
+      });
+      expect(await session.next(1, signal())).toEqual({ stalled: true, captured: 1 });
+    });
+
+    it('a first-response session runs neither the advance nor a scroll step', async () => {
+      const advance = vi.fn();
+      const { session } = await openSession({ mode: 'first-response', advance }, [entry(1)]);
+      await session.next(0, signal());
+      expect(await session.next(1, signal())).toEqual({ drained: true });
+      expect(advance).not.toHaveBeenCalled();
+      expect(advancesOf(advance)).toHaveLength(0);
+      expect(scrolls).toEqual([]);
+    });
   });
 
   it('zero matching responses ever captured is a stall with captured 0', async () => {

@@ -43,6 +43,24 @@ export function xAccountExtract(): string | null {
   return match ? `@${match[1]}` : null;
 }
 
+/**
+ * Runs inside the x.com page (ISOLATED world) as the capture session's advance step, so it must stay
+ * self-contained: no imports, no closure variables. It scrolls the last loaded post into view so X's own
+ * page asks for its next page; Diggit only observes that response through the capture hook. It only
+ * scrolls: it makes no request, creates no node and sets no attribute.
+ */
+export function xScrollLastIntoView(): void {
+  const cells = document.querySelectorAll('[data-testid="cellInnerDiv"]');
+  const tweets = document.querySelectorAll('article[data-testid="tweet"]');
+  const last = cells.length > 0 ? cells[cells.length - 1] : tweets.length > 0 ? tweets[tweets.length - 1] : null;
+  if (last) {
+    last.scrollIntoView({ block: 'end' });
+    return;
+  }
+  const root = document.scrollingElement;
+  if (root) root.scrollTop = root.scrollHeight;
+}
+
 /** FNV-1a, base 36: a short stable fingerprint of the bottom cursor value. */
 function hashCursor(value: string): string {
   let hash = 0x811c9dc5;

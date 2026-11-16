@@ -320,3 +320,26 @@ test('disconnecting X during a walk closes its capture window', async ({ sw, con
   await expect(row).toContainText('Not connected', { timeout: 30_000 });
   await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(0);
 });
+
+test('Sync now reads past the first 20 bookmarks by scrolling the last post into view', async ({ sw, context, x }) => {
+  test.setTimeout(150_000);
+  // 3 pages of 20 tweets in 400px rows: one viewport step can never reach the page's load threshold.
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  await connectAndSettle(sw, page, x);
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBe(60);
+  expect(bookmarkRequests(x)).toBeGreaterThanOrEqual(3);
+  x.assertReadOnly();
+});
+
+test('bookmarks under /i/history are captured', async ({ sw, context, x }) => {
+  test.setTimeout(150_000);
+  x.historyRedirect(true);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  await connectAndSettle(sw, page, x);
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBe(60);
+  expect(bookmarkRequests(x)).toBeGreaterThanOrEqual(3);
+  expect(x.requests().some((r) => r.path === '/i/history/bookmarks')).toBe(true);
+  x.assertReadOnly();
+});
