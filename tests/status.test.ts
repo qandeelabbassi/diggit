@@ -549,6 +549,29 @@ describe('deriveStatus: X and YouTube rows', () => {
     expect(s.finePrint).not.toMatch(/couldn't reach|internet/i);
   });
 
+  it.each([
+    [50, 'Imported 50 items; the window was closed. Sync now to continue'],
+    [1, 'Imported 1 item; the window was closed. Sync now to continue'],
+    [0, 'The window was closed before anything was imported. Sync now to continue'],
+  ])('a walk whose window was closed (%i items) says so exactly, as synced and never an error', (count, note) => {
+    const s = deriveStatus(
+      px('x', { firstImportDone: false, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists: [], reason: 'window_closed' } }),
+      ctx({ platform: 'x', count }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.attention).toBe(false);
+    expect(s.finePrint).toBe(note);
+  });
+
+  it("an 'overflow' note falls through to the platform's standing note", () => {
+    const s = deriveStatus(
+      px('x', { firstImportDone: true, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists: [], reason: 'overflow' } }),
+      ctx({ platform: 'x', count: 40 }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.finePrint).toBe('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');
+  });
+
   it('an X row without a partial import keeps its standing note', () => {
     const s = deriveStatus(px('x', { firstImportDone: true, lastSyncedAt: NOW - MIN }), ctx({ platform: 'x', count: 20 }));
     expect(s.finePrint).toBe('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');

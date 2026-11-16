@@ -228,16 +228,50 @@ export async function startJob(
 }
 
 /**
+ * Opens an automatic newest-page read on a connected platform: any job (a backfill or an incremental
+ * walk) is replaced by a fresh incremental job from the top, so the run reads one newest page and never
+ * continues a walk. Returns that job, or undefined when the platform is not connected.
+ */
+export async function startNewestRead(platform: Platform, args: { now: number }): Promise<SyncJob | undefined> {
+  return db.transaction('rw', db.syncState, async () => {
+    const existing = await db.syncState.get(platform);
+    if (!existing?.connected) return undefined;
+    const job: SyncJob = {
+      id: crypto.randomUUID(),
+      mode: 'incremental',
+      cursor: null,
+      pageIndex: 0,
+      itemsSeen: 0,
+      startedAt: args.now,
+    };
+    await db.syncState.put({ ...existing, job });
+    return job;
+  });
+}
+
+/**
  * Ends a capture walk whose window or tab was closed, in ONE rw transaction: the job and session are
  * cleared and `lastSyncedAt` set. No error is recorded and no counter or import marker moves, so the
  * next Sync now simply starts again from the top. Writes nothing unless the platform is connected
  * with a job. Returns whether it wrote.
+ *
+ * With `opts.visible` (the closed session was a visible-window walk) a job that skipped something it
+ * had not read yet (a backfill, or an incremental walk already past its first page) also leaves the
+ * 'window_closed' note, so the row says the import is unfinished until a manual run reaches the end.
+ * A job still on the first page of an incremental walk skipped nothing, so it leaves no note.
  */
-export async function endCaptureWalk(platform: Platform, now: number): Promise<boolean> {
+export async function endCaptureWalk(platform: Platform, now: number, opts: { visible?: boolean } = {}): Promise<boolean> {
   return db.transaction('rw', db.syncState, async () => {
     const existing = await db.syncState.get(platform);
     if (!existing?.connected || !existing.job) return false;
-    await db.syncState.put({ ...existing, job: undefined, session: undefined, lastSyncedAt: now });
+    const cutShort = opts.visible === true && (existing.job.mode === 'backfill' || existing.job.pageIndex > 0);
+    await db.syncState.put({
+      ...existing,
+      job: undefined,
+      session: undefined,
+      lastSyncedAt: now,
+      ...(cutShort ? { partialImport: { at: now, lists: [], reason: 'window_closed' as const } } : {}),
+    });
     return true;
   });
 }

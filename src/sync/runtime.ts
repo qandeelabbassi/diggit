@@ -123,6 +123,11 @@ export function createRedditTransport(kind: TransportKind, origin: string): Tran
 export interface ConnectorHandle {
   connector: Connector;
   origin: string;
+  /**
+   * The capture tier this run was built for (capture platforms only). A 'first-response' run reads only
+   * the newest page: the engine replaces any job with a fresh newest-page read and stops after one page.
+   */
+  captureMode?: CaptureMode;
   /** Called once when the slice ends, whatever the outcome (for example to close a capture window). */
   dispose?: (status: SliceStatus) => void | Promise<void>;
 }
@@ -234,6 +239,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
       return {
         connector: createXConnector({ session }),
         origin,
+        captureMode: mode,
         dispose: async (status) => {
           try {
             await session.dispose(status);
@@ -274,6 +280,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
       return {
         connector: createLinkedInConnector({ session }),
         origin,
+        captureMode: 'visible-window',
         dispose: async (status) => {
           try {
             await session.dispose(status);
@@ -511,6 +518,8 @@ async function runPlatformSlice(
       version: currentVersion(),
       userInitiated: opts.userInitiated ?? false,
       startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
+      // An automatic capture run is a newest-page read; a run that re-attaches to a live visible session keeps walking.
+      newestOnly: handle.captureMode === 'first-response',
       ...(budgetMs !== undefined ? { budgetMs } : {}),
       ...(pacing ? { pacing } : {}),
       ...(info.capHint !== undefined ? { capHint: info.capHint } : {}),

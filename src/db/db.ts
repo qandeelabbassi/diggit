@@ -87,9 +87,11 @@ export interface SyncStateRow {
   lists?: string[];
   /**
    * The platform let Diggit read only the top of these lists; written by a partial finish only. `reason`
-   * records why a capture walk stopped early (`'stalled'`: the platform stopped loading more); unindexed.
+   * records why a capture walk stopped early (`'stalled'`: the platform stopped loading more;
+   * `'window_closed'`: the capture window was closed mid-walk; `'overflow'`: an automatic newest-page read
+   * saw a whole page of unknown items, so items saved between runs may sit below it); unindexed.
    */
-  partialImport?: { at: number; lists: string[]; reason?: 'stalled' };
+  partialImport?: { at: number; lists: string[]; reason?: 'stalled' | 'window_closed' | 'overflow' };
 }
 
 /**

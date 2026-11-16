@@ -75,6 +75,7 @@ interface XState {
   error?: { kind: string };
   consecutiveFailures?: number;
   session?: { mode: string; tabId: number };
+  partialImport?: { at: number; lists: string[]; reason?: string };
   job?: unknown;
   lease?: unknown;
 }
@@ -261,7 +262,11 @@ test('three automatic runs that find X logged out show Paused after repeated err
   await expect(page.getByTestId('platform-youtube')).not.toContainText('Paused after repeated errors');
 });
 
-test('closing the import window mid-walk ends it quietly; automatic runs open no window', async ({ sw, context, x }) => {
+test('closing the import window mid-walk leaves the window-closed note; automatic runs keep it and open no window', async ({
+  sw,
+  context,
+  x,
+}) => {
   test.setTimeout(150_000);
   await prepare(sw, context, x);
   await call(sw, 'setPacing', 4000);
@@ -270,9 +275,11 @@ test('closing the import window mid-walk ends it quietly; automatic runs open no
   await row.getByRole('button', { name: 'Connect X' }).click();
   await expect(row).toContainText('Diggit opened a small window on x.com. Keep it open until the import finishes.', { timeout: 60_000 });
   await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(1);
+  // Close only after the first page is stored, so the note counts what was imported.
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBeGreaterThan(0);
 
   await closeCaptureWindow(sw, x.origin);
-  await expect(row).toContainText('Synced', { timeout: 60_000 });
+  await expect(row).toContainText('the window was closed. Sync now to continue', { timeout: 60_000 });
   await expect(row).not.toContainText(/error|slow down|Log in|Paused|blocking|format/i);
   expect((await stateOf(sw))?.error).toBeUndefined();
   await settled(sw, x);
@@ -287,6 +294,11 @@ test('closing the import window mid-walk ends it quietly; automatic runs open no
     expect(bookmarkRequests(x) - requestsBefore).toBeLessThanOrEqual(1);
   }
   expect(await windowsCreated(sw)).toBe(0);
+  // Automatic runs never clear the note and never claim the import is complete.
+  await expect(row).toContainText('the window was closed. Sync now to continue');
+  const after = await stateOf(sw);
+  expect(after?.partialImport?.reason).toBe('window_closed');
+  expect(after?.firstImportDone).toBe(false);
 });
 
 test('while the first import runs the page names X, never Reddit', async ({ sw, context, x }) => {

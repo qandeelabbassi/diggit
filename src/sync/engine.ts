@@ -10,6 +10,7 @@ import {
   releaseLease,
   renewLease,
   startJob,
+  startNewestRead,
   upsertSyncStateIfConnected,
   type FinishJob,
 } from './store';
@@ -47,6 +48,12 @@ export interface SliceDeps {
    * walk after). Without it an idle platform ends 'done' at once. `forceBackfill` re-walks it all.
    */
   startIfIdle?: { forceBackfill?: boolean };
+  /**
+   * An automatic capture run: replace any job with a fresh newest-page read, fetch that one page, commit it
+   * and stop. The finish is always a drained read, so it never clears a partial-import note and never marks
+   * the import complete, even when its page is the end of the list.
+   */
+  newestOnly?: boolean;
   /**
    * Where the platform caps its listing, from its descriptor. A walk that ends before this is a
    * real end; `null` means the platform never caps (never labelled hitCap). Absent: 10 pages / 900 items.
@@ -90,7 +97,9 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
 
   if (!(await acquireLease(platform, { holder, swId, now: now(), leaseMs }))) return { status: 'leased' };
   try {
-    if (deps.startIfIdle) {
+    if (deps.newestOnly) {
+      await startNewestRead(platform, { now: now() });
+    } else if (deps.startIfIdle) {
       await startJob(platform, { now: now(), ...(deps.startIfIdle.forceBackfill ? { forceBackfill: true } : {}) });
     }
     for (;;) {
@@ -151,6 +160,15 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       if (page.drained) {
         const drainedFinish: FinishJob = { at: now(), outcome: 'reachedEnd', markUnlisted: false, drained: true };
         await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, drainedFinish);
+        deps.failpoint?.('afterCommit');
+        return { status: 'done' };
+      }
+      // An automatic newest-page read commits its one page and stops, always as a drained finish: it never
+      // continues a walk, and commitPage clears partialImport on every finish that is neither partial nor
+      // drained, so any other finish here would erase a window_closed, stalled or overflow note.
+      if (deps.newestOnly) {
+        const newestFinish: FinishJob = { at: now(), outcome: 'reachedEnd', markUnlisted: false, drained: true };
+        await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, newestFinish);
         deps.failpoint?.('afterCommit');
         return { status: 'done' };
       }

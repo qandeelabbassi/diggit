@@ -98,10 +98,21 @@ function items(n: number): string {
 }
 
 /** The fine print of a capture walk that stopped early (never an error): what was kept and who stopped loading. */
-function walkNote(label: string, reason: 'stalled', count: number): string {
+function walkNote(
+  label: string,
+  reason: 'stalled' | 'window_closed' | 'overflow',
+  count: number,
+): string | undefined {
   switch (reason) {
     case 'stalled':
       return `Imported your newest ${items(count)}; ${label} didn't load more`;
+    case 'window_closed':
+      return count > 0
+        ? `Imported ${items(count)}; the window was closed. Sync now to continue`
+        : 'The window was closed before anything was imported. Sync now to continue';
+    // The next Sync now walks the whole list; the row keeps the platform's standing note meanwhile.
+    case 'overflow':
+      return undefined;
   }
 }
 
@@ -469,14 +480,15 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
 
   // A walk that stopped early says so plainly (never an error); otherwise the cap note, then the
   // platform's standing note about how it syncs.
+  const reason = row.partialImport?.reason;
+  const walk = reason !== undefined ? walkNote(copy.label, reason, ctx.count) : undefined;
   const finePrint =
-    row.partialImport?.reason !== undefined
-      ? walkNote(copy.label, row.partialImport.reason, ctx.count)
-      : row.partialImport && copy.partialNote
+    walk ??
+    (row.partialImport && reason === undefined && copy.partialNote
       ? copy.partialNote(row.partialImport.lists)
       : row.lastFullImport?.outcome === 'hitCap'
         ? copy.hitCapNote
-        : copy.syncedNote;
+        : copy.syncedNote);
   return {
     ...base,
     kind: 'synced',

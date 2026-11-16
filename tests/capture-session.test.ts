@@ -467,6 +467,34 @@ describe('lost session', () => {
     expect(registered.has('diggit-capture-x')).toBe(false);
   });
 
+  it("closing the tab of a visible session ends the walk with visible true and leaves the 'window_closed' note", async () => {
+    const endWalk = vi.spyOn(store, 'endCaptureWalk');
+    const { session, tab } = await openSession({ mode: 'visible-window' }, [entry(1)]);
+    tabs.delete(tab.id);
+    await capture.handleCaptureTabRemoved(tab.id);
+    await session.dispose('aborted');
+    expect(endWalk).toHaveBeenCalledWith('x', expect.any(Number), { visible: true });
+    expect((await getSyncState('x'))?.partialImport).toMatchObject({ lists: [], reason: 'window_closed' });
+  });
+
+  it('a lost first-response session ends the walk with visible false and leaves no note', async () => {
+    const endWalk = vi.spyOn(store, 'endCaptureWalk');
+    const { session, tab } = await openSession({ mode: 'first-response' }, [entry(1)]);
+    tabs.delete(tab.id);
+    await capture.handleCaptureTabRemoved(tab.id);
+    await session.dispose('aborted');
+    expect(endWalk).toHaveBeenCalledWith('x', expect.any(Number), { visible: false });
+    expect((await getSyncState('x'))?.partialImport).toBeUndefined();
+  });
+
+  it('a stored visible session closed while no slice ran ends its walk with visible true', async () => {
+    const { session, tab } = await openSession({ mode: 'visible-window' }, [entry(1)]);
+    await session.dispose('more');
+    tabs.delete(tab.id);
+    await capture.handleCaptureTabRemoved(tab.id);
+    expect((await getSyncState('x'))?.partialImport?.reason).toBe('window_closed');
+  });
+
   it('with no slice running a removed session tab ends the walk at once', async () => {
     const { session, tab } = await openSession({}, [entry(1)]);
     await session.dispose('more');
@@ -566,8 +594,24 @@ describe('reapCaptureSessions', () => {
     expect(tabs.has(tab.id)).toBe(false);
     const row = await getSyncState('x');
     expect(row?.session).toBeUndefined();
-    // Reaping leaves the walk's job alone: the next run restarts it in a new epoch.
-    expect(row?.job?.id).toBe('j1');
+    // The walk it carried is over: left behind, an automatic run would replace the job and lose the fact
+    // that a walk was cut short, so the reaper ends it and leaves the 'window_closed' note.
+    expect(row?.job).toBeUndefined();
+    expect(row?.partialImport).toMatchObject({ lists: [], reason: 'window_closed' });
+    expect(row?.error).toBeUndefined();
+  });
+
+  it("leaves another transport's job alone: a YouTube backfill keeps its cursor", async () => {
+    await upsertSyncState('youtube', {
+      connected: true,
+      job: { id: 'yt', mode: 'backfill', cursor: 'abc', pageIndex: 3, itemsSeen: 60, startedAt: 1 },
+      session: { tabId: 99, epoch: 1, startedAt: 1, mode: 'first-response' },
+    });
+    tabs.set(99, { id: 99, url: 'https://www.youtube.com/robots.txt', status: 'complete', active: false });
+    await capture.reapCaptureSessions();
+    const row = await getSyncState('youtube');
+    expect(row?.session).toBeUndefined();
+    expect(row?.job?.id).toBe('yt');
   });
 
   it('keeps the tab of a session whose lease is still live so a quick restart re-attaches', async () => {

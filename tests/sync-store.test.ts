@@ -14,6 +14,7 @@ import {
   recordError,
   releaseLease,
   startJob,
+  startNewestRead,
   upsertSyncState,
   type SyncJob,
 } from '@/sync/store';
@@ -542,6 +543,53 @@ describe('endCaptureWalk', () => {
     expect(await getSyncState('reddit')).toEqual(off);
     await endCaptureWalk('x', 9_999);
     expect(await getSyncState('x')).toBeUndefined();
+  });
+
+  it("with visible, a backfill job leaves the 'window_closed' note and touches no import marker", async () => {
+    await upsertSyncState('reddit', { job: { ...job }, session, firstImportDone: false });
+    await endCaptureWalk('reddit', 9_999, { visible: true });
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.partialImport).toEqual({ at: 9_999, lists: [], reason: 'window_closed' });
+    expect(row.firstImportDone).toBe(false);
+    expect(row.lastFullImport).toBeUndefined();
+  });
+
+  it('with visible, an incremental job past its first page leaves the note too', async () => {
+    await upsertSyncState('reddit', { job: { ...job, mode: 'incremental', pageIndex: 2 }, session });
+    await endCaptureWalk('reddit', 9_999, { visible: true });
+    expect((await getSyncState('reddit'))?.partialImport?.reason).toBe('window_closed');
+  });
+
+  it('with visible, an incremental job still on its first page leaves no note: nothing past it was skipped', async () => {
+    await upsertSyncState('reddit', { job: { ...job, mode: 'incremental', pageIndex: 0 }, session });
+    await endCaptureWalk('reddit', 9_999, { visible: true });
+    const row = (await getSyncState('reddit'))!;
+    expect(row.job).toBeUndefined();
+    expect(row.partialImport).toBeUndefined();
+  });
+
+  it('without visible, a backfill job leaves no note', async () => {
+    await upsertSyncState('reddit', { job: { ...job }, session });
+    await endCaptureWalk('reddit', 9_999);
+    expect((await getSyncState('reddit'))?.partialImport).toBeUndefined();
+  });
+});
+
+describe('startNewestRead', () => {
+  it('replaces a backfill job with a fresh incremental job from the top', async () => {
+    await upsertSyncState('reddit', { connected: true, job: { ...job, cursor: 'c9', pageIndex: 4, itemsSeen: 80 } });
+    const opened = await startNewestRead('reddit', { now: 5_000 });
+    expect(opened).toMatchObject({ mode: 'incremental', cursor: null, pageIndex: 0, itemsSeen: 0, startedAt: 5_000 });
+    expect(opened?.id).not.toBe(job.id);
+    expect((await getSyncState('reddit'))?.job).toEqual(opened);
+  });
+
+  it('returns undefined and writes nothing for a platform that is not connected', async () => {
+    await upsertSyncState('reddit', { connected: false });
+    const before = await getSyncState('reddit');
+    expect(await startNewestRead('reddit', { now: 5_000 })).toBeUndefined();
+    expect(await getSyncState('reddit')).toEqual(before);
   });
 });
 
