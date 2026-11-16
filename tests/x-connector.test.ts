@@ -428,13 +428,29 @@ describe('X Bookmarks end of list', () => {
     expect(error.message).toContain('capture-no-response');
   });
 
-  it('a stall after some responses is a network problem that keeps its place', async () => {
+  it('a stall after some responses is a partial page that keeps what was read, never an error', async () => {
     const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 3 })) });
 
-    const error = await errorOf(connector.getPage('1:3:abc', SIGNAL));
+    const page = await connector.getPage('1:3:abc', SIGNAL);
 
-    expect(error.kind).toBe('network');
-    expect(error.message).toContain('capture-stalled');
+    expect(page).toEqual({
+      items: [],
+      next: null,
+      childCount: 0,
+      skipped: 0,
+      partial: { lists: [], reason: 'stalled' },
+    });
+    expect(page.exhausted).not.toBe(true);
+  });
+
+  it('a stall with no response at all still throws schema_changed capture-no-response', async () => {
+    const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
+
+    const error = await errorOf(connector.getPage('1:0:abc', SIGNAL));
+
+    expect(error).toBeInstanceOf(ConnectorError);
+    expect(error.kind).toBe('schema_changed');
+    expect(error.message).toContain('capture-no-response');
   });
 
   it('restarts from the top in a new epoch and re-reads the same ids (CONN-06)', async () => {

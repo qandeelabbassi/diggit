@@ -535,6 +535,25 @@ describe('deriveStatus: X and YouTube rows', () => {
     expect(s.finePrint).toBe(note);
   });
 
+  it.each([
+    [20, "Imported your newest 20 items; X didn't load more"],
+    [1, "Imported your newest 1 item; X didn't load more"],
+  ])('an X walk that stalled (%i items) reads as synced with the honest note, never an error or a pause', (count, note) => {
+    const s = deriveStatus(
+      px('x', { firstImportDone: false, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists: [], reason: 'stalled' } }),
+      ctx({ platform: 'x', count }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.attention).toBe(false);
+    expect(s.finePrint).toBe(note);
+    expect(s.finePrint).not.toMatch(/couldn't reach|internet/i);
+  });
+
+  it('an X row without a partial import keeps its standing note', () => {
+    const s = deriveStatus(px('x', { firstImportDone: true, lastSyncedAt: NOW - MIN }), ctx({ platform: 'x', count: 20 }));
+    expect(s.finePrint).toBe('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');
+  });
+
   it('exports the list labels the YouTube row reuses', () => {
     expect(LIST_LABELS).toEqual({ watch_later: 'Watch Later', liked: 'Liked' });
   });
