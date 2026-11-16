@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LINKEDIN_SOURCE, createLinkedInConnector } from '@/connectors/linkedin';
+import { LINKEDIN_MAX_POSTS, LINKEDIN_SOURCE, createLinkedInConnector } from '@/connectors/linkedin';
 import { domExtract } from '@/connectors/linkedin/dom-extract';
 import { ConnectorError, type CapturedResponse, type CaptureSession } from '@/connectors/types';
+import { getPlatform } from '@/sync/registry';
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/linkedin/${name}`, import.meta.url), 'utf8');
@@ -348,17 +349,18 @@ describe('createLinkedInConnector: errors', () => {
     await expect(pageOf(JSON.stringify([]))).rejects.toMatchObject({ kind: 'schema_changed' });
   });
 
-  it('maps a stall with nothing captured to schema_changed and a later stall to network', async () => {
+  it('maps a stall with nothing captured to schema_changed and a stall after some cards to a partial page', async () => {
     const none = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
     await expect(none.getPage(null, SIGNAL)).rejects.toMatchObject({
       kind: 'schema_changed',
       message: expect.stringContaining('capture-no-response'),
     });
+    // LinkedIn stopped loading more after some batches: not an error, not the end of the list. The engine
+    // counts no failure for a partial page and the row says why the walk stopped.
     const some = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 2 })) });
-    await expect(some.getPage(null, SIGNAL)).rejects.toMatchObject({
-      kind: 'network',
-      message: expect.stringContaining('capture-stalled'),
-    });
+    const page = await some.getPage('1:2:20', SIGNAL);
+    expect(page).toMatchObject({ items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } });
+    expect(page.exhausted).not.toBe(true);
   });
 
   it('passes a drained first-response read through as drained, never as the end of the list', async () => {
@@ -492,5 +494,46 @@ describe('domExtract: batches and the Show more results button', () => {
     expect(domExtract().moreButton).toBe(false);
     stubPage(1, [button('Show more results from this author'), button('Unsave'), button('…see more')]);
     expect(domExtract().moreButton).toBe(false);
+  });
+});
+
+describe('createLinkedInConnector: the 5,000-post cap', () => {
+  /** Ids are decimal strings, so the numbers stay exact. */
+  const batch = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => post(String(7100000000000000000n + BigInt(from + i))));
+
+  it('cuts the page at maxPosts, ends the walk with next null and does not call it exhausted', async () => {
+    const session = fakeSession((afterSeq) => captured(domPage(batch(afterSeq * 10, 10), { moreButton: true }), afterSeq + 1));
+    const connector = createLinkedInConnector({ session, maxPosts: 25 });
+
+    const first = await connector.getPage(null, SIGNAL);
+    expect(first.items).toHaveLength(10);
+    expect(first.next).toBe('1:1:10');
+    const second = await connector.getPage(first.next, SIGNAL);
+    expect(second.items).toHaveLength(10);
+    expect(second.next).toBe('1:2:20');
+    // The read count rides in the cursor: this batch would make 30, so it is cut to the 5 that fit.
+    const third = await connector.getPage(second.next, SIGNAL);
+    expect(third.items).toHaveLength(5);
+    expect(third.next).toBeNull();
+    expect(third.exhausted).not.toBe(true);
+    expect(third.partial).toBeUndefined();
+  });
+
+  it('a batch that lands exactly on the cap also ends the walk', async () => {
+    const session = fakeSession(() => captured(domPage(batch(0, 10), { moreButton: true })));
+    const connector = createLinkedInConnector({ session, maxPosts: 10 });
+    const page = await connector.getPage(null, SIGNAL);
+    expect(page.items).toHaveLength(10);
+    expect(page.next).toBeNull();
+    expect(page.exhausted).not.toBe(true);
+  });
+
+  it('defaults to LINKEDIN_MAX_POSTS, which the registry caps at too', () => {
+    expect(LINKEDIN_MAX_POSTS).toBe(5_000);
+    const info = getPlatform('linkedin');
+    expect(info.capHint).toEqual({ pages: Number.POSITIVE_INFINITY, items: LINKEDIN_MAX_POSTS });
+    expect(info.budgetMs).toBe(120_000);
+    expect(info.autoSync).toBe(false);
   });
 });

@@ -156,6 +156,7 @@ const LINKEDIN_SOURCE = fs.readFileSync(
 
 const SAVED = '/voyager/api/graphql?queryId=voyagerSearchDashClusters.abc&variables=(start:0)';
 const LI_OTHER = '/li/track';
+const MESSAGING = '/voyager/api/voyagerMessagingGraphQL/graphql?queryId=messengerConversations.abc';
 
 describe('linkedin capture hook', () => {
   let lwin: FakeWindow;
@@ -191,6 +192,20 @@ describe('linkedin capture hook', () => {
     xhr.open('GET', BOOKMARKS);
     xhr.finish('{}');
     expect(lwin[KEY]).toEqual([]);
+  });
+
+  it('ignores voyagerMessaging responses: private messages are never buffered', async () => {
+    const xhr = new lwin.XMLHttpRequest();
+    xhr.open('GET', MESSAGING);
+    xhr.finish('{"data":{"messengerConversations":[{"body":"private"}]}}');
+    await lwin.fetch(MESSAGING);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lwin[KEY]).toEqual([]);
+    // A saved-posts response next to it is still read.
+    const saved = new lwin.XMLHttpRequest();
+    saved.open('GET', SAVED);
+    saved.finish('{"elements":[]}');
+    expect(lwin[KEY]?.map((entry) => entry.url)).toEqual([SAVED]);
   });
 
   it('calls the original open with identical arguments and returns its result', () => {
