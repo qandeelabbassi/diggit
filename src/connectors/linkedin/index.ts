@@ -47,8 +47,9 @@ export interface LinkedInConnectorOptions {
 /**
  * Runs inside the linkedin.com page (ISOLATED world) as an account extractor, so it must stay
  * self-contained: no imports, no closure variables. It reads the member name from the global nav
- * "Me" menu and returns it, or null. It only reads. Spike S3 confirms the selector; until then an
- * unmatched one just keeps the fixed row label.
+ * "Me" menu and returns it, or null: the nav photo's alt first, then the small label under it, then
+ * the alt of any image inside the Me menu. It only reads. An unmatched page just keeps the fixed row
+ * label, and the connector's NAME_READ check is the final gate on whatever this returns.
  */
 export function linkedinAccountExtract(): string | null {
   const photo = document.querySelector('img.global-nav__me-photo');
@@ -56,7 +57,12 @@ export function linkedinAccountExtract(): string | null {
   if (typeof alt === 'string' && alt.trim() !== '') return alt.trim();
   const label = document.querySelector('.global-nav__me .t-12');
   const text = label?.textContent?.replace(/\s+/g, ' ').trim();
-  return text !== undefined && text !== '' ? text : null;
+  if (text !== undefined && text !== '') return text;
+  for (const image of Array.from(document.querySelectorAll('.global-nav__me img'))) {
+    const imageAlt = image.getAttribute('alt');
+    if (typeof imageAlt === 'string' && imageAlt.trim() !== '') return imageAlt.trim();
+  }
+  return null;
 }
 
 interface ParsedPage {
