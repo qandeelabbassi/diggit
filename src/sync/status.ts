@@ -400,6 +400,7 @@ export const PLATFORM_COPY: Record<Platform, PlatformCopy> = {
       "LinkedIn's terms don't allow automated access, so Diggit shows a notice before it turns on. It only reads your saved posts, slowly, when you ask.",
     windowNote: windowNoteFor('linkedin', CAPTURE_WINDOW_MINIMIZABLE.linkedin, IMPORT_MINUTES_PER_100.linkedin),
     syncedNote: 'LinkedIn only syncs when you choose Sync now.',
+    hitCapNote: 'Diggit reads your 5,000 most recent saved posts. It keeps everything it has already imported.',
     syncAllNote: 'Sync all skips LinkedIn. Use its own Sync now.',
     connectAuthRequired: "You're logged out of LinkedIn. Log in, then turn it on again.",
     connectRateLimited: 'LinkedIn asked Diggit to slow down. Try turning it on again in a few minutes.',
