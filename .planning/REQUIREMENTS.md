@@ -10,7 +10,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 ### Connectors
 
 - [x] **CONN-01**: User can connect and disconnect each platform individually; Diggit asks for a platform's site access only when the user connects that platform
-- [ ] **CONN-02**: User's X bookmarks are imported using their existing logged-in session
+- [x] **CONN-02**: User's X bookmarks are imported using their existing logged-in session
 - [x] **CONN-03**: User's Reddit saved posts and saved comments are imported using their existing logged-in session
 - [ ] **CONN-04**: User's YouTube Watch Later and Liked videos are imported using their existing logged-in session
 - [ ] **CONN-05**: User's LinkedIn saved posts are imported; LinkedIn is off by default and is enabled only after the user accepts a plain-language account-risk notice
@@ -21,7 +21,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [x] **SYNC-01**: Connected platforms sync new saves automatically in the background while Chrome is open, at a polite pace (one request at a time per platform, backing off when the platform asks it to)
 - [x] **SYNC-02**: User can trigger "Sync now" for one platform or for all platforms
 - [x] **SYNC-03**: User can see each platform's status: connected, syncing (with item count), last synced time, or an error with a plain-language explanation and what to do next
-- [ ] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
+- [x] **SYNC-04**: A failing platform never stops sync or search for the other platforms; repeated failures pause only that platform
 - [x] **SYNC-05**: When a platform's response format changes, user sees a "Diggit needs an update" error for that platform; Diggit never treats an unrecognised response as "0 items" or deletes anything because of it
 - [x] **SYNC-06**: Items stay searchable after they drop off a platform's saved list (e.g. past Reddit's 1,000-item cap), and re-syncs never create duplicates
 - [x] **SYNC-07**: Diggit never changes anything on any platform (no unsave, like, or other write action)
@@ -140,7 +140,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | CONN-01 | Phase 2 | Complete |
-| CONN-02 | Phase 4 | Pending |
+| CONN-02 | Phase 4 | Complete |
 | CONN-03 | Phase 2 | Complete |
 | CONN-04 | Phase 4 | Pending |
 | CONN-05 | Phase 4 | Pending |
@@ -148,7 +148,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SYNC-01 | Phase 2 | Complete |
 | SYNC-02 | Phase 2 | Complete |
 | SYNC-03 | Phase 2 | Complete |
-| SYNC-04 | Phase 4 | Pending |
+| SYNC-04 | Phase 4 | Complete |
 | SYNC-05 | Phase 2 | Complete |
 | SYNC-06 | Phase 2 | Complete |
 | SYNC-07 | Phase 2 | Complete |
