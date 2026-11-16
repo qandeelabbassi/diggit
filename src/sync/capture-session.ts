@@ -46,10 +46,19 @@ export interface CaptureSpec {
   accountExtractor?: () => string | null;
   /**
    * Self-contained, read-only function run in the page (ISOLATED world) instead of a response hook: no
-   * script is registered and nothing is patched. Its plain-JSON result is the response text; a response
-   * is returned when the card set grew or the end or empty-state marker newly appeared (LinkedIn dom source).
+   * script is registered and nothing is patched. It receives `from`, the number of cards already delivered,
+   * and returns plain JSON with only the cards after that offset. That JSON is the response text; a response
+   * is returned when there are new cards or the end or empty-state marker newly appeared (LinkedIn dom source).
    */
-  domExtractor?: () => unknown;
+  domExtractor?: (from: number) => unknown;
+  /**
+   * Self-contained function run in the page (ISOLATED world) to click the platform's one load-more control
+   * (LinkedIn's "Show more results"). It returns `{ present, clicked }`, and must click nothing else. The dom
+   * source runs it in a bounded, paced loop: at most two clicks that load nothing, then it only waits.
+   */
+  domAdvance?: () => unknown;
+  /** The wait after each domAdvance click before the next one (default 2000 to 4000 ms, jittered). */
+  advanceWaitMs?: { minMs: number; maxMs: number };
   /**
    * Self-contained, read-only function run in the page (ISOLATED world) whenever a visible-window session is
    * waiting for the next response: it moves the page so the PLATFORM's own code asks for its next page (for X,
@@ -77,10 +86,13 @@ const LOAD_POLL_MS = 100;
 const ACCOUNT_WAIT_CAP_MS = 4_000;
 /** The buffer key the hook files use. */
 const BUFFER_KEY = 'diggit.capture';
-/** A dom-source read scrolls one more viewport this often while the list has not grown. */
-const DOM_RESCROLL_MS = 2_500;
-/** The advance step runs again this often while no new response has arrived (own constant: DOM_RESCROLL_MS goes away with the dom source). */
+/** The advance step runs again this often while no new response has arrived. */
 const ADVANCE_RETRY_MS = 2_500;
+/** The dom source reads the list as ended once its load-more button has stayed gone this long with no click waiting for its cards. */
+export const SHOW_MORE_SETTLE_MS = 5_000;
+/** Clicks of the load-more button that load nothing before the session stops clicking. */
+const MAX_IDLE_CLICKS = 2;
+const DEFAULT_ADVANCE_WAIT = { minMs: 2_000, maxMs: 4_000 };
 const WINDOW_SIZE = { width: 480, height: 720 };
 
 /** Runs in the page (MAIN world): self-contained, returns plain JSON. */
@@ -93,12 +105,6 @@ function drainInPage(key: string, afterSeq: number): { total: number; entries: u
       (entry) => typeof entry === 'object' && entry !== null && (entry as { seq?: number }).seq! > afterSeq,
     ),
   };
-}
-
-/** Runs in the page (ISOLATED world): one polite scroll step, a single viewport. Only the dom rescroll still uses it. */
-function scrollStepInPage(): boolean {
-  window.scrollBy(0, window.innerHeight);
-  return true;
 }
 
 /**
@@ -157,9 +163,47 @@ interface Live {
   disposed: boolean;
   /** Aborted when the session is lost or retired, so a waiting next() wakes at once. */
   wake: AbortController;
-  /** What the dom extractor last returned, so growth and newly appeared markers can be told apart. */
-  dom?: { count: number; end: boolean; empty: boolean };
+  /** The dom source's walk state; cleared when a walk starts again from the top (afterSeq 0). */
+  dom?: DomState;
 }
+
+/** What a dom-source session remembers between next() calls. */
+interface DomState {
+  /** Cards already delivered; the extractor is asked for the cards after this offset. */
+  returned: number;
+  /** Cards the page held at the last read. */
+  total: number;
+  /** An end marker or the empty state has been delivered. */
+  end: boolean;
+  empty: boolean;
+  /** Clicks whose wait passed with no new cards. */
+  idleClicks: number;
+  /** A click was made and no new cards have arrived since. Only new cards clear it. */
+  pendingClick: boolean;
+  /** The wait after the last click was already counted as idle. */
+  waitCounted: boolean;
+  /** When the first click since the last new cards was made. */
+  firstClickAt: number | null;
+  lastClickAt: number | null;
+  /** The wait after the last click (jittered). */
+  waitMs: number;
+  /** Since when the load-more button has been absent without a break. */
+  absentSince: number | null;
+}
+
+const freshDom = (): DomState => ({
+  returned: 0,
+  total: 0,
+  end: false,
+  empty: false,
+  idleClicks: 0,
+  pendingClick: false,
+  waitCounted: false,
+  firstClickAt: null,
+  lastClickAt: null,
+  waitMs: 0,
+  absentSince: null,
+});
 
 const live = new Map<Platform, Live>();
 
@@ -466,27 +510,48 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
     return { total: result.total, entries };
   }
 
-  /** Runs the dom extractor and reduces its JSON to what growth detection needs; null when the page gave nothing. */
+  /** Runs the dom extractor for the cards after `from` and reduces its JSON to what the walk needs; null when the page gave nothing. */
   async function readDom(
     l: Live,
-    extractor: () => unknown,
-  ): Promise<{ cards: number; end: boolean; empty: boolean; text: string } | null> {
+    extractor: (from: number) => unknown,
+    from: number,
+  ): Promise<{ cards: number; total: number; more: boolean; end: boolean; empty: boolean; text: string } | null> {
     let value: unknown;
     try {
-      const injected = await browser.scripting.executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: extractor });
+      const injected = await browser.scripting.executeScript({
+        target: { tabId: l.tabId },
+        world: 'ISOLATED',
+        func: extractor,
+        args: [from],
+      });
       value = injected[0]?.result;
     } catch {
       await tabOrLost(l);
       return null;
     }
     if (typeof value !== 'object' || value === null) return null;
-    const v = value as { cards?: unknown; endMarker?: unknown; emptyState?: unknown };
+    const v = value as { cards?: unknown; total?: unknown; moreButton?: unknown; endMarker?: unknown; emptyState?: unknown };
+    const cards = Array.isArray(v.cards) ? v.cards.length : 0;
     return {
-      cards: Array.isArray(v.cards) ? v.cards.length : 0,
+      cards,
+      total: typeof v.total === 'number' ? v.total : from + cards,
+      more: v.moreButton === true,
       end: v.endMarker === true,
       empty: v.emptyState === true,
       text: JSON.stringify(value),
     };
+  }
+
+  /** Runs the load-more clicker once. Anything but a clear `clicked: true` counts as no click. */
+  async function clickMore(l: Live, advance: () => unknown): Promise<boolean> {
+    try {
+      const injected = await browser.scripting.executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: advance });
+      const result = injected[0]?.result as { clicked?: unknown } | null | undefined;
+      return result?.clicked === true;
+    } catch {
+      // The tab is navigating or gone: the next poll finds out which.
+      return false;
+    }
   }
 
   async function noteCaptured(l: Live, total: number): Promise<void> {
@@ -640,7 +705,7 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
       let scrolledAt: number | null = null;
       let lastAdvanceAt: number | null = null;
       let notLoadedSince: number | null = null;
-      let lastDomScrollAt: number | null = null;
+      const callStartedAt = Date.now();
       for (;;) {
         guard(l, signal);
         const tab = await tabOrLost(l);
@@ -655,28 +720,96 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
         notLoadedSince = null;
 
         if (spec.domExtractor) {
+          // The dom source: read the cards the page holds beyond those already delivered, and drive the
+          // platform's one load-more button in a bounded, paced loop (domAdvance).
           if (afterSeq === 0) delete l.dom;
-          const read = await readDom(l, spec.domExtractor);
+          const d = (l.dom ??= freshDom());
+          const read = await readDom(l, spec.domExtractor, d.returned);
+          const now = Date.now();
+          const respond = (text: string) => ({ response: { seq: afterSeq + 1, url: tab.url ?? spec.listUrl, status: 200, text } });
+
           if (read) {
-            const prev = l.dom ?? { count: 0, end: false, empty: false };
-            const grew = read.cards > prev.count || (read.end && !prev.end) || (read.empty && !prev.empty);
-            if (grew) {
-              l.dom = { count: read.cards, end: read.end, empty: read.empty };
+            d.total = read.total;
+            // 1. New cards: they are the response. Any click's cards arrived, so nothing is pending any more.
+            if (read.cards > 0) {
+              d.returned += read.cards;
+              d.end ||= read.end;
+              d.empty ||= read.empty;
+              d.idleClicks = 0;
+              d.pendingClick = false;
+              d.waitCounted = false;
+              d.firstClickAt = null;
+              d.absentSince = read.more ? null : now;
               await noteCaptured(l, l.captured + 1);
-              return { response: { seq: afterSeq + 1, url: tab.url ?? spec.listUrl, status: 200, text: read.text } };
+              return respond(read.text);
             }
+            // 2. An end marker or the empty state newly appeared.
+            if ((read.end && !d.end) || (read.empty && !d.empty)) {
+              d.end ||= read.end;
+              d.empty ||= read.empty;
+              await noteCaptured(l, l.captured + 1);
+              return respond(read.text);
+            }
+            if (read.more) d.absentSince = null;
+            else d.absentSince ??= now;
           }
-          // One polite scroll step per call once something was read; a stall is no growth within stallMs.
-          // A page that lazy-loads near its bottom may need more than one step: scroll again every few seconds.
-          if (l.captured > 0 && (lastDomScrollAt === null || Date.now() - lastDomScrollAt >= DOM_RESCROLL_MS)) {
-            await browser.scripting
-              .executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: scrollStepInPage })
-              .catch(() => undefined);
-            lastDomScrollAt = Date.now();
-            scrolledAt ??= lastDomScrollAt;
+          const present = read?.more === true;
+
+          // The wait after the last click ended with no new cards: that click was idle.
+          if (d.pendingClick && !d.waitCounted && d.lastClickAt !== null && now - d.lastClickAt >= d.waitMs) {
+            d.idleClicks += 1;
+            d.waitCounted = true;
           }
-          const sinceDom = scrolledAt ?? l.loadedAt;
-          if (Date.now() - sinceDom >= spec.stallMs) return { stalled: true, captured: l.captured };
+
+          // 3. A click is waiting for its cards (the button is hidden while a batch loads, so its absence says
+          // nothing). Only new cards or the stall limit end that wait.
+          if (d.pendingClick && d.firstClickAt !== null && now - d.firstClickAt >= spec.stallMs) {
+            return { stalled: true, captured: l.captured };
+          }
+          // Nothing was ever delivered and nothing explains why: a missing or changed page, never an empty list.
+          if (d.returned === 0 && !d.end && !d.empty && now - l.loadedAt >= spec.stallMs) {
+            return { stalled: true, captured: l.captured };
+          }
+
+          // 4. The button is there: one click per wait, at most MAX_IDLE_CLICKS that loaded nothing.
+          if (present && spec.domAdvance && d.idleClicks < MAX_IDLE_CLICKS && (d.lastClickAt === null || now - d.lastClickAt >= d.waitMs)) {
+            const clicked = await clickMore(l, spec.domAdvance);
+            const range = spec.advanceWaitMs ?? DEFAULT_ADVANCE_WAIT;
+            d.lastClickAt = Date.now();
+            d.waitMs = range.minMs + Math.random() * Math.max(0, range.maxMs - range.minMs);
+            d.waitCounted = false;
+            if (clicked && !d.pendingClick) {
+              d.pendingClick = true;
+              d.firstClickAt = d.lastClickAt;
+            }
+          } else if (present && !d.pendingClick && now - Math.max(callStartedAt, d.lastClickAt ?? 0) >= spec.stallMs) {
+            // The button shows but nothing can click it (an ambiguous page): not an end, a stall.
+            return { stalled: true, captured: l.captured };
+          }
+
+          // 6. The button stayed gone, with no click waiting for its cards: the list ended. This is the only way
+          // the dom source reports an end besides the page's own end marker and empty state.
+          if (
+            read &&
+            !present &&
+            !d.pendingClick &&
+            d.returned > 0 &&
+            d.absentSince !== null &&
+            now - d.absentSince >= SHOW_MORE_SETTLE_MS
+          ) {
+            await noteCaptured(l, l.captured + 1);
+            return respond(
+              JSON.stringify({
+                source: 'dom',
+                cards: [],
+                total: d.total,
+                moreButton: false,
+                endMarker: d.end,
+                emptyState: d.empty,
+                endSettled: true,
+              }),
+            );
+          }
           await wait(pollMs, signal, l.wake.signal);
           continue;
         }

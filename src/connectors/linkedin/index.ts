@@ -21,7 +21,8 @@ export const LINKEDIN_SOURCE: 'json' | 'dom' = 'dom';
 /** What the row shows when the page gave no readable member name. Fixed, so the row never alternates. */
 const FALLBACK_ACCOUNT = 'LinkedIn account';
 const NAME_READ = /^[^\p{Cc}\p{Cf}]{1,100}$/u;
-const CURSOR = /^(\d+):(\d+)$/;
+/** epoch:seq:read. The older epoch:seq form decodes as read 0. */
+const CURSOR = /^(\d+):(\d+)(?::(\d+))?$/;
 
 /** Share of failed entries above which the whole page is `schema_changed`. */
 const MAX_FAILED_SHARE = 0.2;
@@ -89,7 +90,10 @@ function reduce(page: LinkedInPageType): Reduced {
     const card = DomCard.safeParse(raw);
     return card.success ? card.data : null;
   });
-  const marked = page.endMarker === true || (page.emptyState === true && entries.length === 0);
+  // The page's own end marker, the empty state, or the capture session's settled end: the "Show more
+  // results" button stayed gone with no click waiting for its cards.
+  const settledEnd = page.endSettled === true && page.moreButton !== true;
+  const marked = page.endMarker === true || settledEnd || (page.emptyState === true && entries.length === 0);
   // Nothing on the page and no marker saying the list is over: LinkedIn changed its markup (or the
   // page never rendered), which must not read as a user with nothing saved.
   if (entries.length === 0 && !marked) {
@@ -158,6 +162,8 @@ export function createLinkedInConnector(options: LinkedInConnectorOptions): Conn
     // A cursor from another epoch means the capture tab is gone: start again from the top.
     const sameEpoch = decoded !== null && Number(decoded[1]) === epoch;
     const afterSeq = sameEpoch ? Number(decoded[2]) : 0;
+    // Posts returned so far this walk; a walk that starts again from the top starts counting again.
+    const readBefore = sameEpoch ? Number(decoded[3] ?? 0) : 0;
 
     const result = await session.next(afterSeq, signal);
     // The first-response tier has nothing more this run. Never an end of list.
@@ -200,7 +206,7 @@ export function createLinkedInConnector(options: LinkedInConnectorOptions): Conn
 
     return {
       items: parsed.items,
-      next: parsed.exhausted ? null : `${epoch}:${response.seq}`,
+      next: parsed.exhausted ? null : `${epoch}:${response.seq}:${readBefore + parsed.items.length}`,
       childCount: parsed.childCount,
       skipped: parsed.skipped,
       ...(parsed.exhausted ? { exhausted: true } : {}),

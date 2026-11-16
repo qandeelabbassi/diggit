@@ -657,3 +657,277 @@ describe('reapCaptureSessions', () => {
     await expect(capture.reapCaptureSessions()).resolves.toBeUndefined();
   });
 });
+
+describe('dom source: the Show more results loop', () => {
+  /** A stand-in saved-posts page: how many cards it shows, whether the button is there, and what a click does. */
+  interface DomPage {
+    cards: number;
+    button: boolean;
+    clicks: number;
+    onClick: () => void;
+  }
+
+  let page: DomPage;
+
+  const card = (n: number) => ({ urn: `urn:li:activity:${n}`, author: `Author ${n}`, text: `post ${n}`, kind: 'post' });
+  const extractor = vi.fn((from: number) => ({
+    source: 'dom',
+    cards: Array.from({ length: Math.max(0, page.cards - from) }, (_, i) => card(from + i + 1)),
+    total: page.cards,
+    moreButton: page.button,
+    endMarker: false,
+    emptyState: false,
+  }));
+  const advance = vi.fn(() => {
+    if (!page.button) return { present: false, clicked: false };
+    page.clicks += 1;
+    page.onClick();
+    return { present: true, clicked: true };
+  });
+
+  const domSpec = (over: Partial<capture.CaptureSpec> = {}): Partial<capture.CaptureSpec> => ({
+    platform: 'linkedin',
+    scriptId: 'diggit-capture-linkedin',
+    hookFile: 'capture/linkedin-hook.js',
+    mode: 'visible-window',
+    domExtractor: extractor,
+    domAdvance: advance,
+    advanceWaitMs: { minMs: 2_000, maxMs: 2_000 },
+    stallMs: 20_000,
+    pollMs: 500,
+    ...over,
+  });
+
+  /** Tracks a pending next() call so fake time can be advanced until it settles. */
+  function track<T>(promise: Promise<T>) {
+    const state: { done: boolean; value?: T } = { done: false };
+    void promise.then((value) => {
+      state.done = true;
+      state.value = value;
+    });
+    return state;
+  }
+
+  /** Advances fake time in steps until the call settles or `ms` has passed; yields real turns so database writes finish. */
+  async function advanceUntil(state: { done: boolean }, ms: number, step = 500): Promise<void> {
+    for (let elapsed = 0; elapsed < ms && !state.done; elapsed += step) {
+      await vi.advanceTimersByTimeAsync(step);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+
+  beforeEach(() => {
+    page = { cards: 10, button: true, clicks: 0, onClick: () => undefined };
+    extractor.mockClear();
+    advance.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openDom(over: Partial<capture.CaptureSpec> = {}) {
+    const opened = await openSession(domSpec(over));
+    const first = await opened.session.next(0, signal());
+    // The first call returned the initial cards on real timers; everything after runs on fake time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    return { ...opened, first };
+  }
+
+  const textOf = (result: Awaited<ReturnType<capture.CaptureSessionHandle['next']>>) =>
+    JSON.parse((result as { response: { text: string } }).response.text) as {
+      cards: unknown[];
+      total: number;
+      moreButton: boolean;
+      endSettled?: boolean;
+    };
+
+  it('the first next() returns the initial cards without a click', async () => {
+    const { first } = await openDom();
+    expect(textOf(first).cards).toHaveLength(10);
+    expect(page.clicks).toBe(0);
+    expect(advance).not.toHaveBeenCalled();
+    expect(extractor).toHaveBeenCalledWith(0);
+  });
+
+  it('asks the extractor only for the cards after those already delivered', async () => {
+    const { session } = await openDom();
+    page.onClick = () => {
+      page.cards = 15;
+    };
+    const pending = track(session.next(1, signal()));
+    await advanceUntil(pending, 5_000);
+    expect(pending.done).toBe(true);
+    expect(textOf(pending.value!).cards).toHaveLength(5);
+    expect(extractor).toHaveBeenLastCalledWith(10);
+  });
+
+  it('clicks once per wait and never a third time when nothing loads', async () => {
+    const { session } = await openDom();
+    const pending = track(session.next(1, signal()));
+    await advanceUntil(pending, 1_500);
+    expect(page.clicks).toBe(1);
+    await advanceUntil(pending, 1_000);
+    // The wait (2 s) ended with no new cards: a second click.
+    expect(page.clicks).toBe(2);
+    await advanceUntil(pending, 12_000);
+    expect(page.clicks).toBe(2);
+    await advanceUntil(pending, 10_000);
+    expect(pending.done).toBe(true);
+    expect(pending.value).toEqual({ stalled: true, captured: 1 });
+    expect(page.clicks).toBe(2);
+  });
+
+  it('a pending click keeps the end unsettled', async () => {
+    const { session } = await openDom();
+    // The button is hidden while the batch loads, and the batch never arrives.
+    page.onClick = () => {
+      page.button = false;
+    };
+    const pending = track(session.next(1, signal()));
+    await advanceUntil(pending, 3_000);
+    expect(page.clicks).toBe(1);
+    // Twice the settle time passes with the button still gone: this is a loading batch, never the end.
+    await advanceUntil(pending, 10_000);
+    expect(pending.done).toBe(false);
+    // Only the stall limit ends it, as a stall.
+    await advanceUntil(pending, 10_000);
+    expect(pending.done).toBe(true);
+    expect(pending.value).toEqual({ stalled: true, captured: 1 });
+  });
+
+  it('a pending click clears when its cards arrive; the button then stays absent for 5 s and the settled end follows', async () => {
+    const { session } = await openDom();
+    page.onClick = () => {
+      page.button = false;
+      setTimeout(() => {
+        page.cards = 15;
+      }, 3_000);
+    };
+    const batch = track(session.next(1, signal()));
+    await advanceUntil(batch, 8_000);
+    expect(batch.done).toBe(true);
+    expect(textOf(batch.value!).cards).toHaveLength(5);
+    expect(page.clicks).toBe(1);
+
+    const end = track(session.next(2, signal()));
+    await advanceUntil(end, 4_000);
+    expect(end.done).toBe(false);
+    await advanceUntil(end, 3_000);
+    expect(end.done).toBe(true);
+    const body = textOf(end.value!);
+    expect(body).toMatchObject({ cards: [], total: 15, moreButton: false, endSettled: true });
+    expect(page.clicks).toBe(1);
+  });
+
+  it('the button absent for 5 s with no pending click gives the settled end', async () => {
+    page.button = false;
+    const { session } = await openDom();
+    const end = track(session.next(1, signal()));
+    await advanceUntil(end, 4_000);
+    expect(end.done).toBe(false);
+    await advanceUntil(end, 2_000);
+    expect(end.done).toBe(true);
+    expect(textOf(end.value!)).toMatchObject({ cards: [], moreButton: false, endSettled: true });
+    expect(page.clicks).toBe(0);
+  });
+
+  it('a page that never shows a card is a stall, never an end', async () => {
+    page = { cards: 0, button: false, clicks: 0, onClick: () => undefined };
+    const opened = await openSession(domSpec());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pending = track(opened.session.next(0, signal()));
+    await advanceUntil(pending, 30_000);
+    expect(pending.value).toEqual({ stalled: true, captured: 0 });
+  });
+
+  it('a spec with a dom extractor and a hook file never registers a content script', async () => {
+    const { first } = await openDom();
+    expect(first).toHaveProperty('response');
+    expect(browser.scripting.registerContentScripts).not.toHaveBeenCalled();
+    expect(registered.size).toBe(0);
+  });
+
+  it('the page is never scrolled: the dom source has no scroll step', async () => {
+    const { session } = await openDom();
+    const pending = track(session.next(1, signal()));
+    await advanceUntil(pending, 30_000);
+    expect(scrolls).toEqual([]);
+  });
+});
+
+describe('linkedinShowMore: the only click Diggit makes on LinkedIn', () => {
+  interface FakeButton {
+    textContent: string;
+    disabled?: boolean;
+    classList: { contains(name: string): boolean };
+    getAttribute(name: string): string | null;
+    getClientRects(): { length: number };
+    click: ReturnType<typeof vi.fn>;
+  }
+
+  const LOAD = 'scaffold-finite-scroll__load-button';
+
+  function button(text: string, classes: string[] = [], over: Partial<FakeButton> = {}): FakeButton {
+    return {
+      textContent: text,
+      classList: { contains: (name) => classes.includes(name) },
+      getAttribute: () => null,
+      getClientRects: () => ({ length: 1 }),
+      click: vi.fn(),
+      ...over,
+    };
+  }
+
+  function stub(buttons: FakeButton[]): void {
+    vi.stubGlobal('document', { querySelectorAll: (selector: string) => (selector === 'button' ? buttons : []) });
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('clicks only the button whose whole text is "Show more results", never the decoys', async () => {
+    const { linkedinShowMore } = await import('@/connectors/linkedin/dom-extract');
+    const decoys = [button('…see more'), button('Unsave'), button('Show more results from this author'), button('React')];
+    const target = button('  Show   more\n results ', [LOAD]);
+    stub([...decoys, target]);
+    expect(linkedinShowMore()).toEqual({ present: true, clicked: true });
+    expect(target.click).toHaveBeenCalledTimes(1);
+    for (const decoy of decoys) expect(decoy.click).not.toHaveBeenCalled();
+  });
+
+  it('clicks nothing when the button is hidden, disabled or absent', async () => {
+    const { linkedinShowMore } = await import('@/connectors/linkedin/dom-extract');
+    const hidden = button('Show more results', [LOAD], { getClientRects: () => ({ length: 0 }) });
+    const disabled = button('Show more results', [LOAD], { disabled: true });
+    stub([hidden, disabled, button('Unsave')]);
+    expect(linkedinShowMore()).toEqual({ present: false, clicked: false });
+    expect(hidden.click).not.toHaveBeenCalled();
+    expect(disabled.click).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the load-button class when several buttons match, and clicks nothing when still ambiguous', async () => {
+    const { linkedinShowMore } = await import('@/connectors/linkedin/dom-extract');
+    const plain = button('Show more results');
+    const load = button('Show more results', [LOAD]);
+    stub([plain, load]);
+    expect(linkedinShowMore()).toEqual({ present: true, clicked: true });
+    expect(load.click).toHaveBeenCalledTimes(1);
+    expect(plain.click).not.toHaveBeenCalled();
+
+    const twoPlain = [button('Show more results'), button('show more results')];
+    stub(twoPlain);
+    expect(linkedinShowMore()).toEqual({ present: true, clicked: false });
+    const twoLoad = [button('Show more results', [LOAD]), button('Show more results', [LOAD])];
+    stub(twoLoad);
+    expect(linkedinShowMore()).toEqual({ present: true, clicked: false });
+    for (const b of [...twoPlain, ...twoLoad]) expect(b.click).not.toHaveBeenCalled();
+  });
+
+  it('its source makes no request and builds no event', async () => {
+    const { linkedinShowMore } = await import('@/connectors/linkedin/dom-extract');
+    const source = linkedinShowMore.toString();
+    expect(source).not.toMatch(/fetch|XMLHttpRequest|sendBeacon|dispatchEvent|createEvent|MouseEvent|\.focus\(/);
+  });
+});

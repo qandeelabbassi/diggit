@@ -22,6 +22,12 @@ export const DomPage = z.object({
   cards: z.array(z.unknown()),
   endMarker: z.boolean().optional(),
   emptyState: z.boolean().optional(),
+  /** All cards the page holds right now (the response's `cards` are only the new batch). */
+  total: z.number().optional(),
+  /** The "Show more results" button is on the page. */
+  moreButton: z.boolean().optional(),
+  /** The capture session saw the button stay gone with no click waiting for its cards: the list ended. */
+  endSettled: z.boolean().optional(),
 });
 
 /**

@@ -55,6 +55,9 @@ interface LiState {
   session?: unknown;
   lease?: unknown;
   consecutiveFailures?: number;
+  firstImportDone?: boolean;
+  lastFullImport?: { outcome: string };
+  partialImport?: { reason?: string };
 }
 const stateOf = (sw: Worker) => call<LiState | undefined>(sw, 'syncState', 'linkedin');
 
@@ -96,6 +99,8 @@ async function turnOn(page: Page, row: ReturnType<Page['getByTestId']>) {
 }
 
 const voyager = (li: FakeLinkedIn) => li.requests().filter((r) => r.path === '/voyager/api/saved').length;
+/** The `start` offsets of every saved-posts request so far. */
+const starts = (li: FakeLinkedIn) => li.requests().flatMap((r) => (r.path === '/voyager/api/saved' && r.start !== undefined ? [r.start] : []));
 
 test('Turn on… shows the notice; accepting imports saved posts that search finds', async ({ sw, context, li }) => {
   test.setTimeout(120_000);
@@ -132,6 +137,27 @@ test('Turn on… shows the notice; accepting imports saved posts that search fin
   await expect(result).toBeVisible();
   await expect(result).toContainText('Saved fake LinkedIn post number 7');
   await expect(result).toContainText('LinkedIn');
+});
+
+test('Sync now clicks only Show more results until the button is gone and imports every saved post', async ({ sw, context, li }) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, li);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await turnOn(page, row);
+  await expect(row).toContainText(/Synced just now · 25 items/, { timeout: 90_000 });
+  await settled(sw, li);
+
+  expect(await call(sw, 'itemCount', 'linkedin')).toBe(25);
+  expect((await stateOf(sw))?.firstImportDone).toBe(true);
+  // Turning on reads the account in one window and then imports in a second: each page load asks for start 0 on its
+  // own. Every other request is a click on the button (start 10, then 20, once each); scrolling loads nothing.
+  const offsets = starts(li);
+  expect([...new Set(offsets)].sort((a, b) => a - b)).toEqual([0, 10, 20]);
+  expect(offsets.filter((start) => start === 10)).toHaveLength(1);
+  expect(offsets.filter((start) => start === 20)).toHaveLength(1);
+  // The decoy "see more" and "Unsave" buttons were never clicked and nothing else was requested.
+  li.assertReadOnly();
 });
 
 test('Keep LinkedIn off and Esc each leave it off with no consent stored', async ({ sw, context, li }) => {
