@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LINKEDIN_SOURCE, createLinkedInConnector } from '@/connectors/linkedin';
+import { LINKEDIN_MAX_POSTS, LINKEDIN_SOURCE, createLinkedInConnector } from '@/connectors/linkedin';
 import { domExtract } from '@/connectors/linkedin/dom-extract';
 import { ConnectorError, type CapturedResponse, type CaptureSession } from '@/connectors/types';
+import { getPlatform } from '@/sync/registry';
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/linkedin/${name}`, import.meta.url), 'utf8');
@@ -165,7 +166,7 @@ describe('createLinkedInConnector: one captured page of saved-post cards', () =>
     expect(first.sortDate).toBe(dateOf('urn:li:activity:7100000000000000000'));
     expect(page.childCount).toBe(6);
     expect(page.skipped).toBe(3);
-    expect(page.next).toBe('1:1');
+    expect(page.next).toBe('1:1:3');
     expect(page.exhausted).not.toBe(true);
   });
 
@@ -214,7 +215,7 @@ describe('createLinkedInConnector: both data sources', () => {
     expect(fromJson.skipped).toBe(3);
     // Paging says 6 of 20: more to come.
     expect(fromJson.exhausted).not.toBe(true);
-    expect(fromJson.next).toBe('1:1');
+    expect(fromJson.next).toBe('1:1:3');
   });
 
   it('ends a json listing when its paging reaches the total or an end marker is present', async () => {
@@ -348,17 +349,18 @@ describe('createLinkedInConnector: errors', () => {
     await expect(pageOf(JSON.stringify([]))).rejects.toMatchObject({ kind: 'schema_changed' });
   });
 
-  it('maps a stall with nothing captured to schema_changed and a later stall to network', async () => {
+  it('maps a stall with nothing captured to schema_changed and a stall after some cards to a partial page', async () => {
     const none = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
     await expect(none.getPage(null, SIGNAL)).rejects.toMatchObject({
       kind: 'schema_changed',
       message: expect.stringContaining('capture-no-response'),
     });
+    // LinkedIn stopped loading more after some batches: not an error, not the end of the list. The engine
+    // counts no failure for a partial page and the row says why the walk stopped.
     const some = createLinkedInConnector({ session: fakeSession(() => ({ stalled: true, captured: 2 })) });
-    await expect(some.getPage(null, SIGNAL)).rejects.toMatchObject({
-      kind: 'network',
-      message: expect.stringContaining('capture-stalled'),
-    });
+    const page = await some.getPage('1:2:20', SIGNAL);
+    expect(page).toMatchObject({ items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } });
+    expect(page.exhausted).not.toBe(true);
   });
 
   it('passes a drained first-response read through as drained, never as the end of the list', async () => {
@@ -385,5 +387,153 @@ describe('createLinkedInConnector: account()', () => {
       const connector = createLinkedInConnector({ session: fakeSession(() => captured(CARDS), { account: read }) });
       expect(await connector.account(SIGNAL)).toEqual({ name: 'LinkedIn account' });
     }
+  });
+});
+
+describe('createLinkedInConnector: Show more results batches', () => {
+  it('a settled end with the button gone is an exhausted page with no items', async () => {
+    const page = await pageOf(domPage([], { total: 25, moreButton: false, endSettled: true }));
+    expect(page.items).toEqual([]);
+    expect(page.exhausted).toBe(true);
+    expect(page.next).toBeNull();
+    expect(page.childCount).toBe(0);
+  });
+
+  it('a settled end is not read while the button is still on the page', async () => {
+    await expect(pageOf(domPage([], { total: 25, moreButton: true, endSettled: true }))).rejects.toMatchObject({
+      kind: 'schema_changed',
+    });
+  });
+
+  it('a batch response maps only its own cards and carries the read count in the cursor', async () => {
+    const session = fakeSession((afterSeq) => captured(domPage([post('7100000000000000000'), post('7110000000000000001')], { total: 12, moreButton: true }), afterSeq + 1));
+    const connector = createLinkedInConnector({ session });
+
+    const first = await connector.getPage(null, SIGNAL);
+    expect(first.items.map((item) => item.id)).toEqual([
+      'linkedin:urn:li:activity:7100000000000000000',
+      'linkedin:urn:li:activity:7110000000000000001',
+    ]);
+    expect(first.next).toBe('1:1:2');
+
+    const second = await connector.getPage(first.next, SIGNAL);
+    expect(session.nextCalls).toEqual([0, 1]);
+    expect(second.next).toBe('1:2:4');
+  });
+
+  it('the older two-part cursor decodes as read 0', async () => {
+    const session = fakeSession((afterSeq) => captured(domPage([post('7100000000000000000')]), afterSeq + 1));
+    const connector = createLinkedInConnector({ session });
+    const page = await connector.getPage('1:4', SIGNAL);
+    expect(session.nextCalls).toEqual([4]);
+    expect(page.next).toBe('1:5:1');
+  });
+
+  it('a cursor from another epoch starts the read count again', async () => {
+    const session = fakeSession((afterSeq) => captured(domPage([post('7100000000000000000')]), afterSeq + 1), { epoch: 2 });
+    const connector = createLinkedInConnector({ session });
+    const page = await connector.getPage('1:4:30', SIGNAL);
+    expect(session.nextCalls).toEqual([0]);
+    expect(page.next).toBe('2:1:1');
+  });
+});
+
+describe('domExtract: batches and the Show more results button', () => {
+  interface FakeButton {
+    textContent: string;
+    disabled?: boolean;
+    getAttribute(name: string): string | null;
+    getClientRects(): { length: number };
+  }
+
+  const button = (text: string, over: Partial<FakeButton> = {}): FakeButton => ({
+    textContent: text,
+    getAttribute: () => null,
+    getClientRects: () => ({ length: 1 }),
+    ...over,
+  });
+
+  function stubPage(cardCount: number, buttons: FakeButton[]): void {
+    const cards = Array.from({ length: cardCount }, (_, i) =>
+      node({ 'data-urn': `urn:li:activity:${7100000000000000000n + BigInt(i)}` }, `post ${i}`, { 'content-summary': `post ${i}` }),
+    );
+    stubDocument({
+      querySelectorAll: (selector: string) => {
+        if (selector.includes('data-urn')) return cards;
+        if (selector === 'button') return buttons as unknown as FakeNode[];
+        return [];
+      },
+    });
+  }
+
+  it('returns only the cards after the offset, and the total number of cards on the page', () => {
+    stubPage(25, []);
+    const page = domExtract(10);
+    expect(page.cards).toHaveLength(15);
+    expect(page.total).toBe(25);
+    expect(domExtract(25).cards).toEqual([]);
+    expect(domExtract().cards).toHaveLength(25);
+  });
+
+  it('returns at most 100 cards per call', () => {
+    stubPage(250, []);
+    expect(domExtract(0).cards).toHaveLength(100);
+    expect(domExtract(100).cards).toHaveLength(100);
+    expect(domExtract(200).cards).toHaveLength(50);
+    expect(domExtract(0).total).toBe(250);
+  });
+
+  it('reports the button only when it is visible, enabled and its whole text is "Show more results"', () => {
+    stubPage(1, [button('Show more results')]);
+    expect(domExtract().moreButton).toBe(true);
+    stubPage(1, [button('  show   MORE results\n')]);
+    expect(domExtract().moreButton).toBe(true);
+    stubPage(1, [button('Show more results', { disabled: true })]);
+    expect(domExtract().moreButton).toBe(false);
+    stubPage(1, [button('Show more results', { getClientRects: () => ({ length: 0 }) })]);
+    expect(domExtract().moreButton).toBe(false);
+    stubPage(1, [button('Show more results from this author'), button('Unsave'), button('…see more')]);
+    expect(domExtract().moreButton).toBe(false);
+  });
+});
+
+describe('createLinkedInConnector: the 5,000-post cap', () => {
+  /** Ids are decimal strings, so the numbers stay exact. */
+  const batch = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => post(String(7100000000000000000n + BigInt(from + i))));
+
+  it('cuts the page at maxPosts, ends the walk with next null and does not call it exhausted', async () => {
+    const session = fakeSession((afterSeq) => captured(domPage(batch(afterSeq * 10, 10), { moreButton: true }), afterSeq + 1));
+    const connector = createLinkedInConnector({ session, maxPosts: 25 });
+
+    const first = await connector.getPage(null, SIGNAL);
+    expect(first.items).toHaveLength(10);
+    expect(first.next).toBe('1:1:10');
+    const second = await connector.getPage(first.next, SIGNAL);
+    expect(second.items).toHaveLength(10);
+    expect(second.next).toBe('1:2:20');
+    // The read count rides in the cursor: this batch would make 30, so it is cut to the 5 that fit.
+    const third = await connector.getPage(second.next, SIGNAL);
+    expect(third.items).toHaveLength(5);
+    expect(third.next).toBeNull();
+    expect(third.exhausted).not.toBe(true);
+    expect(third.partial).toBeUndefined();
+  });
+
+  it('a batch that lands exactly on the cap also ends the walk', async () => {
+    const session = fakeSession(() => captured(domPage(batch(0, 10), { moreButton: true })));
+    const connector = createLinkedInConnector({ session, maxPosts: 10 });
+    const page = await connector.getPage(null, SIGNAL);
+    expect(page.items).toHaveLength(10);
+    expect(page.next).toBeNull();
+    expect(page.exhausted).not.toBe(true);
+  });
+
+  it('defaults to LINKEDIN_MAX_POSTS, which the registry caps at too', () => {
+    expect(LINKEDIN_MAX_POSTS).toBe(5_000);
+    const info = getPlatform('linkedin');
+    expect(info.capHint).toEqual({ pages: Number.POSITIVE_INFINITY, items: LINKEDIN_MAX_POSTS });
+    expect(info.budgetMs).toBe(120_000);
+    expect(info.autoSync).toBe(false);
   });
 });

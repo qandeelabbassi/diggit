@@ -55,6 +55,9 @@ interface LiState {
   session?: unknown;
   lease?: unknown;
   consecutiveFailures?: number;
+  firstImportDone?: boolean;
+  lastFullImport?: { outcome: string };
+  partialImport?: { reason?: string };
 }
 const stateOf = (sw: Worker) => call<LiState | undefined>(sw, 'syncState', 'linkedin');
 
@@ -96,6 +99,8 @@ async function turnOn(page: Page, row: ReturnType<Page['getByTestId']>) {
 }
 
 const voyager = (li: FakeLinkedIn) => li.requests().filter((r) => r.path === '/voyager/api/saved').length;
+/** The `start` offsets of every saved-posts request so far. */
+const starts = (li: FakeLinkedIn) => li.requests().flatMap((r) => (r.path === '/voyager/api/saved' && r.start !== undefined ? [r.start] : []));
 
 test('Turn on… shows the notice; accepting imports saved posts that search finds', async ({ sw, context, li }) => {
   test.setTimeout(120_000);
@@ -132,6 +137,27 @@ test('Turn on… shows the notice; accepting imports saved posts that search fin
   await expect(result).toBeVisible();
   await expect(result).toContainText('Saved fake LinkedIn post number 7');
   await expect(result).toContainText('LinkedIn');
+});
+
+test('Sync now clicks only Show more results until the button is gone and imports every saved post', async ({ sw, context, li }) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, li);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await turnOn(page, row);
+  await expect(row).toContainText(/Synced just now · 25 items/, { timeout: 90_000 });
+  await settled(sw, li);
+
+  expect(await call(sw, 'itemCount', 'linkedin')).toBe(25);
+  expect((await stateOf(sw))?.firstImportDone).toBe(true);
+  // Turning on reads the account in one window and then imports in a second: each page load asks for start 0 on its
+  // own. Every other request is a click on the button (start 10, then 20, once each); scrolling loads nothing.
+  const offsets = starts(li);
+  expect([...new Set(offsets)].sort((a, b) => a - b)).toEqual([0, 10, 20]);
+  expect(offsets.filter((start) => start === 10)).toHaveLength(1);
+  expect(offsets.filter((start) => start === 20)).toHaveLength(1);
+  // The decoy "see more" and "Unsave" buttons were never clicked and nothing else was requested.
+  li.assertReadOnly();
 });
 
 test('Keep LinkedIn off and Esc each leave it off with no consent stored', async ({ sw, context, li }) => {
@@ -250,6 +276,7 @@ test('interrupted import restarts from the top without duplicates', async ({ sw,
 
   await closeCaptureWindow(sw, li.origin);
   await expect(row).toContainText('Synced', { timeout: 60_000 });
+  await expect(row).toContainText('the window was closed. Sync now to continue');
   await expect(row).not.toContainText(/error|slow down|Log in|Paused|blocking|format/i);
   expect((await stateOf(sw))?.error).toBeUndefined();
   await settled(sw, li);
@@ -258,9 +285,73 @@ test('interrupted import restarts from the top without duplicates', async ({ sw,
   await row.getByRole('button', { name: /^Sync now/ }).click();
   await expect.poll(() => call<number>(sw, 'itemCount', 'linkedin'), { timeout: 90_000 }).toBe(li.total);
   await settled(sw, li);
+  await expect(row).not.toContainText('the window was closed');
   const ids = await call<string[]>(sw, 'itemIds', 'linkedin');
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toHaveLength(li.total);
+  li.assertReadOnly();
+});
+
+test('a stall after the first batch shows a partial import, not a network error', async ({ sw, context, li }) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, li);
+  // A short capture stall, and a page whose button stops loading anything after its first load.
+  await sw.evaluate(() =>
+    (globalThis as unknown as { chrome: { storage: { local: { set(v: object): Promise<void> } } } }).chrome.storage.local.set({
+      'e2e.captureStallMs': 3000,
+    }),
+  );
+  li.stallAfter(1);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await turnOn(page, row);
+  await expect(row).toContainText(/Synced just now/, { timeout: 90_000 });
+  await settled(sw, li);
+
+  expect(await call(sw, 'itemCount', 'linkedin')).toBe(20);
+  await expect(row).toContainText("didn't load more");
+  await expect(row).not.toContainText("couldn't reach");
+  const state = await stateOf(sw);
+  expect(state?.error).toBeUndefined();
+  expect(state?.consecutiveFailures ?? 0).toBe(0);
+  expect(state?.firstImportDone).toBe(false);
+  li.assertReadOnly();
+});
+
+test('the button hiding while a batch loads is not read as the end', async ({ sw, context, li }) => {
+  test.setTimeout(180_000);
+  await prepare(sw, context, li);
+  // Each load takes 6 s, longer than the 5 s the button must stay gone to read as the end.
+  li.setLoadDelayMs(6000);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await turnOn(page, row);
+  await expect(row).toContainText(/Synced just now/, { timeout: 150_000 });
+  await settled(sw, li);
+
+  expect(await call(sw, 'itemCount', 'linkedin')).toBe(25);
+  expect((await stateOf(sw))?.firstImportDone).toBe(true);
+  li.assertReadOnly();
+});
+
+test('after a complete import, Sync now stops at the first known saved post', async ({ sw, context, li }) => {
+  test.setTimeout(180_000);
+  await prepare(sw, context, li);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+  await turnOn(page, row);
+  await expect(row).toContainText(/Synced just now · 25 items/, { timeout: 90_000 });
+  await settled(sw, li);
+  expect((await stateOf(sw))?.firstImportDone).toBe(true);
+
+  // Three posts saved since. A new Sync now reads the newest cards and stops at the first one it already has.
+  li.addNewOnTop(3);
+  const before = starts(li).length;
+  await row.getByRole('button', { name: /^Sync now/ }).click();
+  await expect.poll(() => call<number>(sw, 'itemCount', 'linkedin'), { timeout: 90_000 }).toBe(28);
+  await settled(sw, li);
+  expect(starts(li).slice(before).filter((start) => start > 0)).toEqual([]);
+  li.assertReadOnly();
 });
 
 test('Sync all syncs Reddit and never starts LinkedIn', async ({ sw, context, li }) => {

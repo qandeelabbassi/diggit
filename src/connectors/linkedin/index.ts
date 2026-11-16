@@ -18,10 +18,19 @@ import { DomCard, JsonElement, LinkedInPage, type JsonPageType, type LinkedInPag
  */
 export const LINKEDIN_SOURCE: 'json' | 'dom' = 'dom';
 
+/**
+ * The most saved posts one walk reads. Reaching it ends the walk as a cap, not an error: the import counts
+ * as complete, so later Sync now runs stop at the first known post instead of repeating a 5,000-post walk.
+ * The registry's `capHint.items` and the "Diggit reads your 5,000 most recent saved posts" row note say the
+ * same number; a unit test pins them together.
+ */
+export const LINKEDIN_MAX_POSTS = 5_000;
+
 /** What the row shows when the page gave no readable member name. Fixed, so the row never alternates. */
 const FALLBACK_ACCOUNT = 'LinkedIn account';
 const NAME_READ = /^[^\p{Cc}\p{Cf}]{1,100}$/u;
-const CURSOR = /^(\d+):(\d+)$/;
+/** epoch:seq:read. The older epoch:seq form decodes as read 0. */
+const CURSOR = /^(\d+):(\d+)(?::(\d+))?$/;
 
 /** Share of failed entries above which the whole page is `schema_changed`. */
 const MAX_FAILED_SHARE = 0.2;
@@ -31,6 +40,8 @@ export interface LinkedInConnectorOptions {
   session: CaptureSession;
   /** Epoch milliseconds; injected so first-seen dates are testable. */
   clock?: () => number;
+  /** Posts after which a walk stops (tests only; defaults to LINKEDIN_MAX_POSTS). */
+  maxPosts?: number;
 }
 
 /**
@@ -89,7 +100,10 @@ function reduce(page: LinkedInPageType): Reduced {
     const card = DomCard.safeParse(raw);
     return card.success ? card.data : null;
   });
-  const marked = page.endMarker === true || (page.emptyState === true && entries.length === 0);
+  // The page's own end marker, the empty state, or the capture session's settled end: the "Show more
+  // results" button stayed gone with no click waiting for its cards.
+  const settledEnd = page.endSettled === true && page.moreButton !== true;
+  const marked = page.endMarker === true || settledEnd || (page.emptyState === true && entries.length === 0);
   // Nothing on the page and no marker saying the list is over: LinkedIn changed its markup (or the
   // page never rendered), which must not read as a user with nothing saved.
   if (entries.length === 0 && !marked) {
@@ -133,6 +147,7 @@ function parsePage(json: unknown, now: number): ParsedPage {
 export function createLinkedInConnector(options: LinkedInConnectorOptions): Connector {
   const { session } = options;
   const clock = options.clock ?? (() => Date.now());
+  const maxPosts = options.maxPosts ?? LINKEDIN_MAX_POSTS;
   let opened: Promise<{ epoch: number; account?: string | null }> | null = null;
 
   /** One open per connector; a failed open is forgotten so the next call can try again. */
@@ -158,17 +173,21 @@ export function createLinkedInConnector(options: LinkedInConnectorOptions): Conn
     // A cursor from another epoch means the capture tab is gone: start again from the top.
     const sameEpoch = decoded !== null && Number(decoded[1]) === epoch;
     const afterSeq = sameEpoch ? Number(decoded[2]) : 0;
+    // Posts returned so far this walk; a walk that starts again from the top starts counting again.
+    const readBefore = sameEpoch ? Number(decoded[3] ?? 0) : 0;
 
     const result = await session.next(afterSeq, signal);
     // The first-response tier has nothing more this run. Never an end of list.
     if ('drained' in result) return { items: [], next: null, childCount: 0, skipped: 0, drained: true };
     if ('stalled' in result) {
       // Nothing seen at all is a changed or missing saved-posts page: a format change, so it counts
-      // toward the 3-strike pause. A stall after some pages is a temporary problem.
+      // toward the 3-strike pause.
       if (result.captured === 0) {
         throw new ConnectorError('schema_changed', 'LinkedIn capture-no-response: no saved posts were read');
       }
-      throw new ConnectorError('network', 'LinkedIn capture-stalled: no further saved posts were read');
+      // LinkedIn stopped loading more after at least one batch: not an error and never the end of the
+      // list. A partial page keeps what was read, records why, and the engine counts no failure.
+      return { items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } };
     }
 
     const response: CapturedResponse = result.response;
@@ -198,9 +217,16 @@ export function createLinkedInConnector(options: LinkedInConnectorOptions): Conn
       throw new ConnectorError('schema_changed', 'No LinkedIn entry on the page could be read');
     }
 
+    // The cap: this batch would take the walk past maxPosts, so it is cut to what fits and the walk ends. That
+    // is a cap, not the end of the list: the engine records outcome hitCap (a complete import), never exhausted.
+    const room = Math.max(0, maxPosts - readBefore);
+    const atCap = !parsed.exhausted && parsed.items.length >= room;
+    const items = atCap ? parsed.items.slice(0, room) : parsed.items;
+    const read = readBefore + items.length;
+
     return {
-      items: parsed.items,
-      next: parsed.exhausted ? null : `${epoch}:${response.seq}`,
+      items,
+      next: parsed.exhausted || atCap ? null : `${epoch}:${response.seq}:${read}`,
       childCount: parsed.childCount,
       skipped: parsed.skipped,
       ...(parsed.exhausted ? { exhausted: true } : {}),

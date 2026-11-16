@@ -14,10 +14,13 @@
   Object.defineProperty(window, KEY, { value: buffer, enumerable: false });
 
   var WANTED = /\/voyager\/api\//;
+  // Private messaging traffic travels through the same voyager API: never buffer any of it.
+  var IGNORED = /voyagerMessaging/;
 
   function wanted(url) {
     try {
-      return WANTED.test(String(url));
+      var text = String(url);
+      return WANTED.test(text) && !IGNORED.test(text);
     } catch {
       return false;
     }

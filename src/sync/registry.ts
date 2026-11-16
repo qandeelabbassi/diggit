@@ -120,7 +120,12 @@ export const PLATFORMS: PlatformInfo[] = [
     autoSync: false,
     requiresConsent: true,
     pacing: { minMs: 5000, maxMs: 10_000 },
-    capHint: null,
+    // Each step is pacing plus a 2-4 s click wait: the 25 s default slice would idle for the 0.5-min resume alarm
+    // between short slices.
+    budgetMs: 120_000,
+    // A walk stops at 5,000 saved posts (LINKEDIN_MAX_POSTS in the LinkedIn connector, pinned by a test): the
+    // cap is by items only, never by pages.
+    capHint: { pages: Number.POSITIVE_INFINITY, items: 5_000 },
     loginUrl: 'https://www.linkedin.com/login',
   },
 ];

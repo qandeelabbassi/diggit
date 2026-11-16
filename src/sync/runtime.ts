@@ -3,7 +3,7 @@ import { createRedditConnector } from '@/connectors/reddit';
 import { createYouTubeConnector } from '@/connectors/youtube';
 import { createXConnector, xAccountExtract, xScrollLastIntoView } from '@/connectors/x';
 import { createLinkedInConnector, LINKEDIN_SOURCE, linkedinAccountExtract } from '@/connectors/linkedin';
-import { domExtract } from '@/connectors/linkedin/dom-extract';
+import { domExtract, linkedinShowMore } from '@/connectors/linkedin/dom-extract';
 import type { CaptureMode } from '@/connectors/types';
 import type { Platform } from '@/db/db';
 import { runSlice, type SliceResult, type SliceStatus } from './engine';
@@ -280,8 +280,9 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
         blockedPatterns: LINKEDIN_BLOCKED_PATTERNS,
         stallMs,
         accountExtractor: linkedinAccountExtract,
-        // The dom source registers no hook at all: nothing is injected beyond the readers a sync runs.
-        ...(json ? {} : { domExtractor: domExtract }),
+        // The dom source registers no hook at all: nothing is injected beyond the card reader and the one
+        // clicker of the "Show more results" button.
+        ...(json ? {} : { domExtractor: domExtract, domAdvance: linkedinShowMore }),
         abortSlice: () => abortRunning('linkedin'),
       });
       return {

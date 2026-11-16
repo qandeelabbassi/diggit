@@ -4,10 +4,12 @@ import type { AddressInfo } from 'node:net';
 /**
  * A local stand-in for linkedin.com's saved-posts page, used only by the e2e build. It binds 127.0.0.1
  * on a random port (the e2e manifest's `http://127.0.0.1/*` host permission matches every port). Like
- * the real page, it fetches `/voyager/api/saved?start=N` on load and again when scrolled near the
- * bottom, and renders each element as a saved-post card (`data-urn`); the dom reader sees only cards.
- * Logged out goes to /login, checkpoint mode to /checkpoint/challenge, empty mode renders the
- * empty-state element. Write endpoints exist as traps.
+ * the real page (spike S3), it fetches `/voyager/api/saved?start=N` once on load and then only when the
+ * "Show more results" button under the list is clicked: scrolling loads nothing. Each element renders as
+ * a saved-post card (`data-urn`); the dom reader sees only cards. At the end of the list there is no button
+ * and no end-marker element. Each card carries two decoy buttons ("...see more", "Unsave") wired to write
+ * traps, so a click on anything but the load-more button fails `assertReadOnly`. Logged out goes to /login,
+ * checkpoint mode to /checkpoint/challenge, empty mode renders the empty-state element.
  */
 
 export const LINKEDIN_COOKIE = 'diggit_fake_li';
@@ -28,6 +30,8 @@ export interface LoggedRequest {
   method: string;
   path: string;
   cookiePresent: boolean;
+  /** The `start` offset of a saved-posts request. */
+  start?: number;
 }
 
 export interface FakeLinkedIn {
@@ -37,8 +41,14 @@ export interface FakeLinkedIn {
   /** Number of saved posts in the list (default 25). 0 renders the empty state. */
   total: number;
   requests(): LoggedRequest[];
-  /** Sets how many saved posts the list holds. */
+  /** Sets how many saved posts the list holds (and forgets posts added on top). */
   setTotal(total: number): void;
+  /** After this many "Show more results" loads, clicks load nothing and the button stays. */
+  stallAfter(loads: number): void;
+  /** How long the server takes to answer a "Show more results" load (the button is hidden meanwhile). */
+  setLoadDelayMs(ms: number): void;
+  /** Saves `count` newer posts: they join the top of the list and `total` grows by `count`. */
+  addNewOnTop(count: number): void;
   /** The saved-posts page redirects to a checkpoint challenge. */
   checkpoint(on: boolean): void;
   /** Throws on any non-GET request, any write trap, or any path off the allowed set. */
@@ -52,25 +62,36 @@ function activityId(index: number): string {
   return String(ms << 22n);
 }
 
+/** Posts saved after the original list sit above it: index 0, -1, -2 ... are newer than index 1. */
 function element(index: number) {
+  const label = index >= 1 ? String(index) : `n${1 - index}`;
   return {
     urn: `urn:li:activity:${activityId(index)}`,
     type: 'activity',
-    author: `Fake Author ${index}`,
-    text: `Saved fake LinkedIn post number ${index} about topic ${index % 5}`,
+    author: `Fake Author ${label}`,
+    text: `Saved fake LinkedIn post number ${label} about topic ${Math.abs(index) % 5}`,
   };
 }
 
 const PAGE = `<!doctype html>
 <html><head><title>Saved posts | LinkedIn</title>
-<style>.card{min-height:160px;border-bottom:1px solid #ccc;padding:8px;font:14px sans-serif}</style></head>
+<style>.card{min-height:160px;border-bottom:1px solid #ccc;padding:8px;font:14px sans-serif}.card button{margin-right:8px}</style></head>
 <body>
 <header class="global-nav"><div class="global-nav__me"><img class="global-nav__me-photo" alt="Fake Member" width="24" height="24"><span class="t-12">Me</span></div></header>
 <main id="list"></main>
+<div id="more-slot"></div>
 <script>
 (function () {
-  var start = 0, busy = false, done = false;
+  var loaded = 0, busy = false, button = null;
   var list = document.getElementById('list');
+  var slot = document.getElementById('more-slot');
+  function decoy(label, path) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.addEventListener('click', function () { fetch(path, { method: 'POST', credentials: 'include' }); });
+    return b;
+  }
   function addCard(el) {
     var card = document.createElement('div');
     card.className = 'card entity-result';
@@ -86,40 +107,47 @@ const PAGE = `<!doctype html>
     summary.textContent = el.text;
     card.appendChild(title);
     card.appendChild(summary);
+    card.appendChild(decoy('…see more', '/voyager/api/react'));
+    card.appendChild(decoy('Unsave', '/voyager/api/unsave'));
     list.appendChild(card);
   }
-  function loadMore() {
-    if (busy || done) return;
+  function showButton() {
+    if (button) return;
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'scaffold-finite-scroll__load-button artdeco-button';
+    button.textContent = 'Show more results';
+    button.addEventListener('click', onMore);
+    slot.appendChild(button);
+  }
+  function onMore() {
+    if (busy) return;
     busy = true;
-    fetch('/voyager/api/saved?start=' + start, { credentials: 'include' })
+    button.remove();
+    button = null;
+    load();
+  }
+  function load() {
+    fetch('/voyager/api/saved?start=' + loaded, { credentials: 'include' })
       .then(function (r) { return r.json(); })
       .then(function (body) {
         var els = body.elements || [];
+        var total = body.paging && typeof body.paging.total === 'number' ? body.paging.total : 0;
         els.forEach(addCard);
-        start += els.length;
-        if (els.length === 0 && start === 0) {
+        loaded += els.length;
+        if (loaded === 0 && total === 0) {
           var empty = document.createElement('div');
           empty.className = 'artdeco-empty-state';
           empty.textContent = 'No saved posts yet';
           list.appendChild(empty);
-          done = true;
-        } else if (els.length < ${CARDS_PER_PAGE}) {
-          var end = document.createElement('div');
-          end.className = 'scaffold-finite-scroll__end';
-          end.textContent = 'End of saved posts';
-          list.appendChild(end);
-          done = true;
+        } else if (loaded < total) {
+          showButton();
         }
         busy = false;
-        fill();
       })
       .catch(function () { busy = false; });
   }
-  function fill() {
-    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1000) loadMore();
-  }
-  window.addEventListener('scroll', fill);
-  loadMore();
+  load();
 })();
 </script>
 </body></html>`;
@@ -127,12 +155,17 @@ const PAGE = `<!doctype html>
 export async function startFakeLinkedIn(): Promise<FakeLinkedIn> {
   const log: LoggedRequest[] = [];
   let total = DEFAULT_TOTAL;
+  let added = 0;
   let blocked = false;
+  let stallAfterLoads = Number.POSITIVE_INFINITY;
+  let loadsServed = 0;
+  let loadDelayMs = 300;
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://fake.invalid');
     const cookiePresent = (req.headers.cookie ?? '').split(/;\s*/).some((c) => c.startsWith(`${LINKEDIN_COOKIE}=`));
-    log.push({ method: req.method ?? '', path: url.pathname, cookiePresent });
+    const startParam = url.pathname === '/voyager/api/saved' ? Number(url.searchParams.get('start') ?? '0') || 0 : undefined;
+    log.push({ method: req.method ?? '', path: url.pathname, cookiePresent, ...(startParam !== undefined ? { start: startParam } : {}) });
 
     if (WRITE_TRAPS.test(url.pathname)) {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -174,11 +207,23 @@ export async function startFakeLinkedIn(): Promise<FakeLinkedIn> {
         res.end('{}');
         return;
       }
-      const start = Number(url.searchParams.get('start') ?? '0') || 0;
+      const start = startParam ?? 0;
+      // The first load comes with the page; every later one is a "Show more results" click.
+      const isMore = start > 0;
+      const stalled = isMore && loadsServed >= stallAfterLoads;
+      if (isMore && !stalled) loadsServed += 1;
       const elements = [];
-      for (let i = start; i < Math.min(total, start + CARDS_PER_PAGE); i += 1) elements.push(element(i + 1));
-      res.writeHead(200, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ elements, paging: { start, count: CARDS_PER_PAGE, total } }));
+      if (!stalled) {
+        // Position p holds a post saved after the original list while p < added (index 0, -1, ...); the rest keep their numbers.
+        for (let i = start; i < Math.min(total, start + CARDS_PER_PAGE); i += 1) elements.push(element(i - added + 1));
+      }
+      const body = JSON.stringify({ elements, paging: { start, count: CARDS_PER_PAGE, total } });
+      const respond = () => {
+        res.writeHead(200, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' });
+        res.end(body);
+      };
+      if (isMore && loadDelayMs > 0) setTimeout(respond, loadDelayMs);
+      else respond();
       return;
     }
 
@@ -198,6 +243,17 @@ export async function startFakeLinkedIn(): Promise<FakeLinkedIn> {
     requests: () => log.map((entry) => ({ ...entry })),
     setTotal: (next) => {
       total = next;
+      added = 0;
+    },
+    stallAfter: (loads) => {
+      stallAfterLoads = loads;
+    },
+    setLoadDelayMs: (ms) => {
+      loadDelayMs = ms;
+    },
+    addNewOnTop: (count) => {
+      added += count;
+      total += count;
     },
     checkpoint: (on) => {
       blocked = on;

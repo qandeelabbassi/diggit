@@ -472,6 +472,31 @@ describe('deriveStatus: LinkedIn is opt-in', () => {
     );
   });
 
+  it('a first import that reached the 5,000 post cap says what LinkedIn reads, and keeps what was imported', () => {
+    const s = deriveStatus(
+      px('linkedin', { lastFullImport: { at: NOW - MIN, outcome: 'hitCap' } }),
+      ctx({ platform: 'linkedin', count: 5000 }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.finePrint).toBe(
+      'Diggit reads your 5,000 most recent saved posts. It keeps everything it has already imported.',
+    );
+  });
+
+  it('a LinkedIn walk that stalled says LinkedIn did not load more, never that Diggit could not reach it', () => {
+    const s = deriveStatus(
+      px('linkedin', {
+        firstImportDone: false,
+        lastSyncedAt: NOW - MIN,
+        partialImport: { at: NOW - MIN, lists: [], reason: 'stalled' },
+      }),
+      ctx({ platform: 'linkedin', count: 20 }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.finePrint).toBe("Imported your newest 20 items; LinkedIn didn't load more");
+    expect(`${s.sentence} ${s.finePrint}`).not.toContain("couldn't reach");
+  });
+
   it('carries the Sync all note and its own disconnect wording', () => {
     expect(PLATFORM_COPY.linkedin.syncAllNote).toBe('Sync all skips LinkedIn. Use its own Sync now.');
     expect(deriveStatus(px('linkedin'), ctx({ platform: 'linkedin' })).disconnectLabel).toBe('Turn off LinkedIn');
