@@ -520,6 +520,8 @@ async function runPlatformSlice(
       startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
       // An automatic capture run is a newest-page read; a run that re-attaches to a live visible session keeps walking.
       newestOnly: handle.captureMode === 'first-response',
+      // Capture platforms skip fully known pages quickly and stop at the first known item once the first import is done.
+      ...(info.transport === 'capture' ? { fastSkipKnown: true, stopAtFirstKnown: true } : {}),
       ...(budgetMs !== undefined ? { budgetMs } : {}),
       ...(pacing ? { pacing } : {}),
       ...(info.capHint !== undefined ? { capHint: info.capHint } : {}),

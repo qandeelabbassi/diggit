@@ -174,6 +174,12 @@ export interface FinishJob {
    * `lastFullImport` stay as they were.
    */
   partial?: { lists: string[]; reason?: 'stalled' };
+  /**
+   * An automatic newest-page read saw a whole page of unknown items after the first import, so saves made
+   * between runs may sit below it. Only meaningful with `drained`: records `partialImport` with reason
+   * 'overflow' when no note exists yet (it never replaces another reason), so the next Sync now is a full walk.
+   */
+  overflow?: boolean;
 }
 
 /** The ordered set union of two lists: stored order first, new entries appended. */
@@ -195,16 +201,31 @@ export async function markUnlisted(platform: Platform, startedAt: number): Promi
     .modify({ stillListed: false });
 }
 
+/** Which items of a page are already stored, from one lookup. Both flags are false for an empty page. */
+export async function pageKnown(items: NormalizedItem[]): Promise<{ all: boolean; any: boolean }> {
+  if (items.length === 0) return { all: false, any: false };
+  const found = await db.items.bulkGet(items.map((item) => item.id));
+  return { all: found.every((row) => row !== undefined), any: found.some((row) => row !== undefined) };
+}
+
 /** True when every item of the page is already stored (the stop signal of an incremental walk). */
 export async function allKnown(items: NormalizedItem[]): Promise<boolean> {
-  if (items.length === 0) return false;
-  const found = await db.items.bulkGet(items.map((item) => item.id));
-  return found.every((row) => row !== undefined);
+  return (await pageKnown(items)).all;
+}
+
+/** True when at least one item of the page is already stored (a capture walk's stop signal once the first import is done). */
+export async function anyKnown(items: NormalizedItem[]): Promise<boolean> {
+  return (await pageKnown(items)).any;
 }
 
 /**
- * Opens a job on an idle, connected platform: a backfill until a full import has finished (or when
- * forced), an incremental walk from the top afterwards. An existing job is returned untouched.
+ * Opens a job on an idle, connected platform. THE ORDERING GATE: an incremental walk (which a capture
+ * platform ends at its first already-known item) is allowed only when the first import is known to be
+ * complete (`firstImportDone === true`), a full import was recorded (`lastFullImport`) and no
+ * incomplete-import reason is recorded (an interrupted walk or an overflow). Anything else is a backfill,
+ * so an interrupted first import is never mistaken for a finished one, even when `lastFullImport` is a
+ * leftover (a reconnect) or every item of a page is already stored. A backfill job is always returned
+ * untouched; an incremental job the gate does not allow is replaced by a fresh backfill job.
  */
 export async function startJob(
   platform: Platform,
@@ -213,10 +234,15 @@ export async function startJob(
   return db.transaction('rw', db.syncState, async () => {
     const existing = await db.syncState.get(platform);
     if (!existing?.connected) return undefined;
-    if (existing.job) return existing.job;
+    const incrementalAllowed =
+      existing.firstImportDone === true &&
+      existing.lastFullImport !== undefined &&
+      existing.partialImport?.reason === undefined &&
+      !args.forceBackfill;
+    if (existing.job && (existing.job.mode === 'backfill' || incrementalAllowed)) return existing.job;
     const job: SyncJob = {
       id: crypto.randomUUID(),
-      mode: args.forceBackfill || !existing.lastFullImport ? 'backfill' : 'incremental',
+      mode: incrementalAllowed ? 'incremental' : 'backfill',
       cursor: null,
       pageIndex: 0,
       itemsSeen: 0,
@@ -333,7 +359,8 @@ export async function commitPage(
               ? { firstImportDone: true, lastFullImport: { at: finish.at, outcome: finish.outcome } }
               : {}),
             // A partial finish records which lists stopped early; any walk that ends clears the note.
-            // A drained read proves nothing about recovery, so it leaves the note as it was.
+            // A drained read proves nothing about recovery, so it leaves the note as it was, except that an
+            // overflowing newest page records the note when none exists (never over another reason).
             ...(finish.partial
               ? {
                   partialImport: {
@@ -343,7 +370,9 @@ export async function commitPage(
                   },
                 }
               : finish.drained
-                ? {}
+                ? finish.overflow && !current.partialImport
+                  ? { partialImport: { at: finish.at, lists: [], reason: 'overflow' as const } }
+                  : {}
                 : { partialImport: undefined }),
           }
         : {}),

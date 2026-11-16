@@ -267,10 +267,25 @@ describe('startJob', () => {
   it('opens a backfill until a full import exists, then incremental; forceBackfill overrides', async () => {
     await upsertSyncState('reddit', { connected: true });
     expect((await startJob('reddit', { now: 5 }))?.mode).toBe('backfill');
-    await upsertSyncState('reddit', { job: undefined, lastFullImport: { at: 1, outcome: 'reachedEnd' } });
+    await upsertSyncState('reddit', { job: undefined, firstImportDone: true, lastFullImport: { at: 1, outcome: 'reachedEnd' } });
     expect((await startJob('reddit', { now: 6 }))?.mode).toBe('incremental');
     await upsertSyncState('reddit', { job: undefined });
     expect((await startJob('reddit', { now: 7, forceBackfill: true }))?.mode).toBe('backfill');
+  });
+
+  it('the reconnect trap: lastFullImport set with firstImportDone false gives a backfill', async () => {
+    await upsertSyncState('reddit', { connected: true, firstImportDone: false, lastFullImport: { at: 1, outcome: 'reachedEnd' } });
+    expect((await startJob('reddit', { now: 5 }))?.mode).toBe('backfill');
+  });
+
+  it('a recorded incomplete-import reason gives a backfill even after a full import', async () => {
+    await upsertSyncState('reddit', {
+      connected: true,
+      firstImportDone: true,
+      lastFullImport: { at: 1, outcome: 'reachedEnd' },
+      partialImport: { at: 2, lists: [], reason: 'overflow' },
+    });
+    expect((await startJob('reddit', { now: 5 }))?.mode).toBe('backfill');
   });
 
   it('returns an existing job untouched and starts nothing for a platform that is not connected', async () => {
@@ -590,6 +605,26 @@ describe('startNewestRead', () => {
     const before = await getSyncState('reddit');
     expect(await startNewestRead('reddit', { now: 5_000 })).toBeUndefined();
     expect(await getSyncState('reddit')).toEqual(before);
+  });
+});
+
+describe('a drained finish that carries overflow', () => {
+  const overflowFinish = { at: 888, outcome: 'reachedEnd' as const, markUnlisted: false, drained: true, overflow: true };
+
+  it("records partialImport reason 'overflow' when none exists, and nothing else moves", async () => {
+    await upsertSyncState('reddit', { firstImportDone: true, lastFullImport: { at: 5, outcome: 'reachedEnd' } });
+    await commitPage('reddit', makePage(), job, undefined, undefined, overflowFinish);
+    const row = (await getSyncState('reddit'))!;
+    expect(row.partialImport).toEqual({ at: 888, lists: [], reason: 'overflow' });
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastFullImport).toEqual({ at: 5, outcome: 'reachedEnd' });
+    expect(row.job).toBeUndefined();
+  });
+
+  it('never overwrites an existing note', async () => {
+    await upsertSyncState('reddit', { partialImport: { at: 7, lists: [], reason: 'window_closed' } });
+    await commitPage('reddit', makePage(), job, undefined, undefined, overflowFinish);
+    expect((await getSyncState('reddit'))?.partialImport).toEqual({ at: 7, lists: [], reason: 'window_closed' });
   });
 });
 
