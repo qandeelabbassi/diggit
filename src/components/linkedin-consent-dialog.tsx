@@ -10,11 +10,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-/** The four notice statements, in the fixed order the 04-UI-SPEC consent dialog gives them. */
+/** The five notice statements, in the fixed order the 04-UI-SPEC consent dialog gives them. */
 export const LINKEDIN_NOTICE = [
   "LinkedIn's terms don't allow automated access.",
   'LinkedIn may restrict accounts it believes are automated.',
   'Diggit only reads your saved posts, slowly, when you ask.',
+  'It reads them in a small LinkedIn window, where it clicks only the "Show more results" button to load more.',
   'You can turn it off any time.',
 ] as const;
 

@@ -412,3 +412,49 @@ Gaps CONTEXT.md and the 12 plans did not answer; each has a default above. None 
 - [x] Dimension 7 Inventory Provenance: PASS
 
 **Approval:** approved 2026-11-12 (gsd-ui-checker, revision 1)
+
+---
+
+## Addendum: 04-11 replan (2026-11-15)
+
+Copy added or changed by plans 04-11a to 04-11e. The strings live in `src/sync/status.ts` (`walkNote`, `windowNoteFor`, `xCopyFor`, `PLATFORM_COPY`) and `src/components/linkedin-consent-dialog.tsx`; the unit tests in `tests/status.test.ts` pin them. `{N items}` is the row's usual item count (`1 item`, `412 items`).
+
+### Copy added
+
+| Where | State | Copy | Plan |
+|-------|-------|------|------|
+| Synced row fine print | A walk stalled after at least one batch (X or LinkedIn) | `Imported your newest {N items}; {Platform} didn't load more` | 04-11a, 04-11c |
+| Synced row fine print | Window closed mid-import, some items imported | `Imported {N items}; the window was closed. Sync now to continue` | 04-11b |
+| Synced row fine print | Window closed before anything was imported | `The window was closed before anything was imported. Sync now to continue` | 04-11b |
+| Syncing row, X window note | Window may not be minimized (`CAPTURE_WINDOW_MINIMIZABLE.x` false) | `Diggit opened a small window on x.com. Keep it open until the import finishes. It takes {minutes phrase} per 100 bookmarks.` | 04-11b |
+| Syncing row, X window note | Window may be minimized (`CAPTURE_WINDOW_MINIMIZABLE.x` true) | `Diggit opened a small window on x.com. You can minimize it, but keep it open until the import finishes. It takes {minutes phrase} per 100 bookmarks.` | 04-11b |
+| Syncing row, LinkedIn window note | Window may not be minimized (`CAPTURE_WINDOW_MINIMIZABLE.linkedin` false) | `Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes. It takes {minutes phrase} per 100 saved posts.` | 04-11b |
+| Syncing row, LinkedIn window note | Window may be minimized (`CAPTURE_WINDOW_MINIMIZABLE.linkedin` true) | `Diggit opened a small window on linkedin.com to read your saved posts slowly. You can minimize it, but keep it open until it finishes. It takes {minutes phrase} per 100 saved posts.` | 04-11b |
+| X row, `X_PAGING = 'newest-only'` only | connectNote | `Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have.` | 04-11b |
+| X row, `X_PAGING = 'newest-only'` only | syncedNote | `Diggit reads your newest bookmarks each time it syncs. X doesn't let it load older ones yet.` | 04-11b |
+| X row, `X_PAGING = 'scroll-last'` (shipped) | connectNote | `... The first import opens a small window and scrolls through them slowly.` appended to the standard connect sentence | 04-11b |
+| X row, `X_PAGING = 'scroll-last'` (shipped) | syncedNote | `Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.` | 04-11b |
+| LinkedIn row | First import reached the cap (`hitCapNote`) | `Diggit reads your 5,000 most recent saved posts. It keeps everything it has already imported.` | 04-11c |
+
+Minutes-phrase rule: `about a minute` when the value is 1, otherwise `about {N} minutes`, from `IMPORT_MINUTES_PER_100` (shipped planned values X 1, LinkedIn 2; 04-11e sets them from the live check, rounded up, minimum 1). The overflow reason (an automatic run saw more than one newest page of unknown items) shows no new sentence: the row keeps the platform's standing note and the next Sync now walks the whole list.
+
+Consent statement list, five items in this fixed order (`LINKEDIN_NOTICE`):
+
+1. `LinkedIn's terms don't allow automated access.`
+2. `LinkedIn may restrict accounts it believes are automated.`
+3. `Diggit only reads your saved posts, slowly, when you ask.`
+4. `It reads them in a small LinkedIn window, where it clicks only the "Show more results" button to load more.`
+5. `You can turn it off any time.`
+
+The dialog's other elements (title, lead-in, dismiss, confirm, waiting label) are unchanged, and the "Words never used" list still holds.
+
+### Superseded (user, 2026-11-15)
+
+- 04-CONTEXT planner choice (revision 3) and UI-SPEC line 162 ("A capture stall after at least one response is `network`"): a capture stall after a response was `network`. Now it is a partial import with the walk note above and no strike (04-11a, 04-11c). A stall before any response still maps to `schema_changed`.
+- 04-CONTEXT revision 3, "first imports restart from the top after an interruption": it still starts at the top, but stored pages pass at a 0.5 s gap, the window-closed note shows, and automatic runs never continue the walk (04-11b). Sync now stops at the first known item only once the first import is complete.
+- 04-CONTEXT tiered capture, "a visible Diggit window that scrolls": for LinkedIn the window now clicks only "Show more results" instead (04-11c); X keeps scrolling the last loaded post into view (04-11a).
+- 04-CONTEXT "LinkedIn Consent and Platforms Sheet" notice copy and the "LinkedIn consent dialog" table above (Statements 1 to 4): four statements become five, with the click statement fourth (04-11e). The line "The four statements render as a `ul`" now reads five; the list styling is unchanged.
+
+### Enforcement (04-11 additions)
+
+The 04-12 kitchen sink adds the walk notes (stalled, both window-closed variants), the window note in the chosen wording for X and LinkedIn, and the five-statement notice (wide and 520px), each in light and dark.
