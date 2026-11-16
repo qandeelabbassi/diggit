@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createXConnector, xAccountExtract } from '@/connectors/x';
+import { createXConnector, xAccountExtract, xScrollLastIntoView } from '@/connectors/x';
 import { X_WEB_ORIGIN } from '@/connectors/x/normalize';
 import { ConnectorError, type CapturedResponse, type CaptureSession } from '@/connectors/types';
 
@@ -157,6 +157,70 @@ describe('xAccountExtract', () => {
     } finally {
       doc.document = original;
     }
+  });
+});
+
+describe('xScrollLastIntoView', () => {
+  const doc = globalThis as unknown as { document?: unknown };
+
+  /** A stub document: the nodes each selector returns, and a record of what was scrolled. */
+  function stubDocument(nodes: { cells?: string[]; articles?: string[]; root?: { scrollTop: number; scrollHeight: number } | null }) {
+    const scrolled: Array<{ node: string; options: unknown }> = [];
+    const asNodes = (names: string[] | undefined) =>
+      (names ?? []).map((node) => ({ scrollIntoView: (options: unknown) => scrolled.push({ node, options }) }));
+    const document = {
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-testid="cellInnerDiv"]') return asNodes(nodes.cells);
+        if (selector === 'article[data-testid="tweet"]') return asNodes(nodes.articles);
+        return [];
+      },
+      scrollingElement: nodes.root ?? null,
+    };
+    return { document, scrolled };
+  }
+
+  function withDocument(document: unknown, run: () => void): void {
+    const original = doc.document;
+    try {
+      doc.document = document;
+      run();
+    } finally {
+      doc.document = original;
+    }
+  }
+
+  it('scrolls the last cellInnerDiv into view, at its end', () => {
+    const { document, scrolled } = stubDocument({ cells: ['cell-1', 'cell-2', 'cell-3'], articles: ['article-1'] });
+    withDocument(document, () => xScrollLastIntoView());
+    expect(scrolled).toEqual([{ node: 'cell-3', options: { block: 'end' } }]);
+  });
+
+  it('falls back to the last tweet article when there is no cellInnerDiv', () => {
+    const { document, scrolled } = stubDocument({ articles: ['article-1', 'article-2'] });
+    withDocument(document, () => xScrollLastIntoView());
+    expect(scrolled).toEqual([{ node: 'article-2', options: { block: 'end' } }]);
+  });
+
+  it('falls back to the bottom of the page when neither exists', () => {
+    const root = { scrollTop: 0, scrollHeight: 5000 };
+    const { document, scrolled } = stubDocument({ root });
+    withDocument(document, () => xScrollLastIntoView());
+    expect(scrolled).toEqual([]);
+    expect(root.scrollTop).toBe(5000);
+  });
+
+  it('does nothing when the page has no posts and no scrolling element', () => {
+    const { document, scrolled } = stubDocument({});
+    expect(() => withDocument(document, () => xScrollLastIntoView())).not.toThrow();
+    expect(scrolled).toEqual([]);
+  });
+
+  it('only scrolls: its source has no request, click or event dispatch, and no free variables', () => {
+    const source = xScrollLastIntoView.toString();
+    for (const forbidden of ['fetch', 'XMLHttpRequest', 'sendBeacon', 'click', 'dispatchEvent']) {
+      expect(source).not.toContain(forbidden);
+    }
+    expect(source).not.toMatch(/\bimport\b|\brequire\b/);
   });
 });
 
@@ -364,13 +428,29 @@ describe('X Bookmarks end of list', () => {
     expect(error.message).toContain('capture-no-response');
   });
 
-  it('a stall after some responses is a network problem that keeps its place', async () => {
+  it('a stall after some responses is a partial page that keeps what was read, never an error', async () => {
     const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 3 })) });
 
-    const error = await errorOf(connector.getPage('1:3:abc', SIGNAL));
+    const page = await connector.getPage('1:3:abc', SIGNAL);
 
-    expect(error.kind).toBe('network');
-    expect(error.message).toContain('capture-stalled');
+    expect(page).toEqual({
+      items: [],
+      next: null,
+      childCount: 0,
+      skipped: 0,
+      partial: { lists: [], reason: 'stalled' },
+    });
+    expect(page.exhausted).not.toBe(true);
+  });
+
+  it('a stall with no response at all still throws schema_changed capture-no-response', async () => {
+    const connector = createXConnector({ session: fakeSession(() => ({ stalled: true, captured: 0 })) });
+
+    const error = await errorOf(connector.getPage('1:0:abc', SIGNAL));
+
+    expect(error).toBeInstanceOf(ConnectorError);
+    expect(error.kind).toBe('schema_changed');
+    expect(error.message).toContain('capture-no-response');
   });
 
   it('restarts from the top in a new epoch and re-reads the same ids (CONN-06)', async () => {

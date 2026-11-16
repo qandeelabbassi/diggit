@@ -50,6 +50,14 @@ export interface CaptureSpec {
    */
   domExtractor?: () => unknown;
   /**
+   * Self-contained, read-only function run in the page (ISOLATED world) whenever a visible-window session is
+   * waiting for the next response: it moves the page so the PLATFORM's own code asks for its next page (for X,
+   * scrolling the last loaded post into view). It runs on the first empty poll and again every
+   * ADVANCE_RETRY_MS until a response arrives or `stallMs` passes. It must send no request of its own. A
+   * first-response session never runs it. Without it a visible-window session only waits, then stalls.
+   */
+  advance?: () => void;
+  /**
    * Aborts the running slice when the session tab or window is lost. The runtime wires this to its
    * slice controller, which is what makes the engine end the slice quietly instead of recording an error.
    */
@@ -70,6 +78,8 @@ const ACCOUNT_WAIT_CAP_MS = 4_000;
 const BUFFER_KEY = 'diggit.capture';
 /** A dom-source read scrolls one more viewport this often while the list has not grown. */
 const DOM_RESCROLL_MS = 2_500;
+/** The advance step runs again this often while no new response has arrived (own constant: DOM_RESCROLL_MS goes away with the dom source). */
+const ADVANCE_RETRY_MS = 2_500;
 const WINDOW_SIZE = { width: 480, height: 720 };
 
 /** Runs in the page (MAIN world): self-contained, returns plain JSON. */
@@ -84,7 +94,7 @@ function drainInPage(key: string, afterSeq: number): { total: number; entries: u
   };
 }
 
-/** Runs in the page (ISOLATED world): one polite scroll step, a single viewport. */
+/** Runs in the page (ISOLATED world): one polite scroll step, a single viewport. Only the dom rescroll still uses it. */
 function scrollStepInPage(): boolean {
   window.scrollBy(0, window.innerHeight);
   return true;
@@ -614,6 +624,7 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
     async next(afterSeq, signal) {
       const l = current();
       let scrolledAt: number | null = null;
+      let lastAdvanceAt: number | null = null;
       let notLoadedSince: number | null = null;
       let lastDomScrollAt: number | null = null;
       for (;;) {
@@ -665,15 +676,22 @@ export function createCaptureSession(spec: CaptureSpec): CaptureSessionHandle {
         // read them all is the whole read: drained, never an end of list.
         if (total > 0 && spec.mode === 'first-response') return { drained: true };
 
-        if (spec.mode === 'visible-window' && total > 0 && scrolledAt === null) {
-          await browser.scripting
-            .executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: scrollStepInPage })
-            .catch(() => undefined);
-          scrolledAt = Date.now();
+        // The wait for the next response starts here. A visible-window session runs the spec's advance step
+        // (the platform's own page then asks for its next page) on the first empty poll and every
+        // ADVANCE_RETRY_MS after; without one it only waits. A failed injection (the tab is navigating) is
+        // ignored for that step.
+        if (spec.mode === 'visible-window' && total > 0) {
+          scrolledAt ??= Date.now();
+          if (spec.advance && (lastAdvanceAt === null || Date.now() - lastAdvanceAt >= ADVANCE_RETRY_MS)) {
+            await browser.scripting
+              .executeScript({ target: { tabId: l.tabId }, world: 'ISOLATED', func: spec.advance })
+              .catch(() => undefined);
+            lastAdvanceAt = Date.now();
+          }
         }
 
         // A stalled read: nothing arrived in time. Zero responses is `captured: 0` (never a finished read); the
-        // clock starts at the page load, or at the scroll step that is waiting for a response.
+        // clock starts at the page load, or when the wait for the next response began.
         const since = scrolledAt ?? l.loadedAt;
         if (Date.now() - since >= spec.stallMs) return { stalled: true, captured: Math.max(l.captured, total) };
         await wait(pollMs, signal, l.wake.signal);

@@ -43,6 +43,24 @@ export function xAccountExtract(): string | null {
   return match ? `@${match[1]}` : null;
 }
 
+/**
+ * Runs inside the x.com page (ISOLATED world) as the capture session's advance step, so it must stay
+ * self-contained: no imports, no closure variables. It scrolls the last loaded post into view so X's own
+ * page asks for its next page; Diggit only observes that response through the capture hook. It only
+ * scrolls: it makes no request, creates no node and sets no attribute.
+ */
+export function xScrollLastIntoView(): void {
+  const cells = document.querySelectorAll('[data-testid="cellInnerDiv"]');
+  const tweets = document.querySelectorAll('article[data-testid="tweet"]');
+  const last = cells.length > 0 ? cells[cells.length - 1] : tweets.length > 0 ? tweets[tweets.length - 1] : null;
+  if (last) {
+    last.scrollIntoView({ block: 'end' });
+    return;
+  }
+  const root = document.scrollingElement;
+  if (root) root.scrollTop = root.scrollHeight;
+}
+
 /** FNV-1a, base 36: a short stable fingerprint of the bottom cursor value. */
 function hashCursor(value: string): string {
   let hash = 0x811c9dc5;
@@ -184,11 +202,13 @@ export function createXConnector(options: XConnectorOptions): Connector {
     if ('drained' in result) return { items: [], next: null, childCount: 0, skipped: 0, drained: true };
     if ('stalled' in result) {
       // Nothing matched at all is a renamed or missing Bookmarks request: a format change, so it
-      // counts toward the 3-strike pause. A stall after some responses is a temporary problem.
+      // counts toward the 3-strike pause.
       if (result.captured === 0) {
         throw new ConnectorError('schema_changed', 'X capture-no-response: no Bookmarks response was captured');
       }
-      throw new ConnectorError('network', 'X capture-stalled: no further Bookmarks response arrived');
+      // X stopped loading more after at least one batch: not an error and never the end of the list. A
+      // partial page keeps what was read, records why, and the engine counts no failure.
+      return { items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } };
     }
 
     const response: CapturedResponse = result.response;

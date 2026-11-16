@@ -1,7 +1,7 @@
 import { ConnectorError, toErrorKind, type Connector, type Transport } from '@/connectors/types';
 import { createRedditConnector } from '@/connectors/reddit';
 import { createYouTubeConnector } from '@/connectors/youtube';
-import { createXConnector, xAccountExtract } from '@/connectors/x';
+import { createXConnector, xAccountExtract, xScrollLastIntoView } from '@/connectors/x';
 import { createLinkedInConnector, LINKEDIN_SOURCE, linkedinAccountExtract } from '@/connectors/linkedin';
 import { domExtract } from '@/connectors/linkedin/dom-extract';
 import type { CaptureMode } from '@/connectors/types';
@@ -221,12 +221,14 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
         listUrl: `${origin}/i/bookmarks`,
         hookFile: 'capture/x-hook.js',
         scriptId: 'diggit-capture-x',
-        matches: [`${origin}/i/bookmarks*`.replace(/:\d+(?=\/)/, '')],
+        // X serves the bookmarks list on the History page's Bookmarks tab too, so the hook covers both.
+        matches: [`${origin}/i/bookmarks*`, `${origin}/i/history*`].map((pattern) => pattern.replace(/:\d+(?=\/)/, '')),
         mode,
         loginPatterns: X_LOGIN_PATTERNS,
         blockedPatterns: X_BLOCKED_PATTERNS,
         stallMs,
         accountExtractor: xAccountExtract,
+        advance: xScrollLastIntoView,
         abortSlice: () => abortRunning('x'),
       });
       return {

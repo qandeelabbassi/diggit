@@ -15,7 +15,7 @@ const DEFAULT_PAGES = 5;
 const WRITE_TRAPS = /^\/i\/api\/graphql\/[^/]+\/(DeleteBookmark|CreateBookmark|DeleteTweet|CreateTweet|FavoriteTweet)$/;
 const READ_BOOKMARKS = /^\/i\/api\/graphql\/[^/]+\/Bookmarks$/;
 const OTHER_READ = /^\/i\/api\/graphql\/[^/]+\/BookmarkFolders$/;
-const ALLOWED_PATHS = new Set(['/i/bookmarks', '/i/flow/login', '/favicon.ico']);
+const ALLOWED_PATHS = new Set(['/i/bookmarks', '/i/history/bookmarks', '/i/flow/login', '/favicon.ico']);
 
 export interface LoggedRequest {
   method: string;
@@ -41,6 +41,10 @@ export interface FakeX {
   setLayout(layout: Partial<FakeXLayout>): void;
   /** Adds this many brand-new tweets on top of page 1 (saved after the first import). */
   addNewOnTop(count: number): void;
+  /** While on, /i/bookmarks answers 302 to /i/history/bookmarks (X's History page, Bookmarks tab), which serves the same list. */
+  historyRedirect(on: boolean): void;
+  /** The page script stops requesting after this many pages and never shows an end of list (null: keeps paging). */
+  stopPagingAfter(pages: number | null): void;
   /** Bookmarks responses answer 429 with an x-rate-limit-reset header 15 minutes ahead. */
   rateLimit(on: boolean): void;
   /** Throws on any non-GET request, any write trap, or any path off the allowed set. */
@@ -90,9 +94,13 @@ function bookmarksPage(pageIndex: number, layout: FakeXLayout, newOnTop: number)
   };
 }
 
-/** The page script: its own XHR on load and when scrolled within two viewports of the bottom. */
+/**
+ * The page script: its own XHR on load and when scrolled within two viewports of the bottom. Each tweet is a
+ * 400px cellInnerDiv row wrapping an article, so one viewport step can never reach the load threshold: only
+ * scrolling the last row into view does, as on the real page.
+ */
 const PAGE = `<!doctype html>
-<html><head><title>Fake X bookmarks</title><style>body{margin:0}.t{height:40px;border-bottom:1px solid #ccc;font:14px sans-serif}</style></head>
+<html><head><title>Fake X bookmarks</title><style>body{margin:0}.t{min-height:400px;border-bottom:1px solid #ccc;font:14px sans-serif}</style></head>
 <body><div id="list"></div>
 <script>
 (function () {
@@ -101,8 +109,14 @@ const PAGE = `<!doctype html>
   var loading = false;
   var done = false;
   var noBookmarks = location.search.indexOf('mode=nobookmarks') !== -1;
+  var stopAfter = null;
+  var pagesLoaded = 0;
+  function nearBottom() {
+    return window.innerHeight + window.scrollY >= document.body.scrollHeight - 2 * window.innerHeight;
+  }
   function load() {
     if (loading || done) return;
+    if (stopAfter !== null && pagesLoaded >= stopAfter) return;
     loading = true;
     var xhr = new XMLHttpRequest();
     var variables = encodeURIComponent(JSON.stringify({ count: 20, cursor: cursor }));
@@ -118,18 +132,24 @@ const PAGE = `<!doctype html>
         cursor = null;
         entries.forEach(function (entry) {
           if (entry.content.entryType === 'TimelineTimelineCursor') { cursor = entry.content.value; return; }
-          var row = document.createElement('div');
-          row.className = 't';
-          row.textContent = entry.entryId;
-          list.appendChild(row);
+          var cell = document.createElement('div');
+          cell.className = 't';
+          cell.setAttribute('data-testid', 'cellInnerDiv');
+          var article = document.createElement('article');
+          article.setAttribute('data-testid', 'tweet');
+          article.textContent = entry.entryId;
+          cell.appendChild(article);
+          list.appendChild(cell);
         });
+        pagesLoaded += 1;
         if (cursor === null) done = true;
+        else if (nearBottom()) load();
       } catch (e) { done = true; }
     });
     xhr.send();
   }
   window.addEventListener('scroll', function () {
-    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2 * window.innerHeight) load();
+    if (nearBottom()) load();
   });
   load();
 })();
@@ -139,6 +159,8 @@ export async function startFakeX(): Promise<FakeX> {
   const log: LoggedRequest[] = [];
   let noBookmarks = false;
   let limited = false;
+  let redirectToHistory = false;
+  let stopAfter: number | null = null;
   let newOnTop = 0;
   const layout: FakeXLayout = { pages: DEFAULT_PAGES, emptyTail: false };
 
@@ -157,14 +179,21 @@ export async function startFakeX(): Promise<FakeX> {
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/i/bookmarks') {
+    if (req.method === 'GET' && (url.pathname === '/i/bookmarks' || url.pathname === '/i/history/bookmarks')) {
       if (!cookiePresent) {
         res.writeHead(302, { location: '/i/flow/login' });
         res.end();
         return;
       }
+      if (redirectToHistory && url.pathname === '/i/bookmarks') {
+        res.writeHead(302, { location: '/i/history/bookmarks' });
+        res.end();
+        return;
+      }
+      let html = noBookmarks ? PAGE.replace("location.search.indexOf('mode=nobookmarks') !== -1", 'true') : PAGE;
+      if (stopAfter !== null) html = html.replace('var stopAfter = null;', `var stopAfter = ${stopAfter};`);
       res.writeHead(200, { 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'no-store' });
-      res.end(noBookmarks ? PAGE.replace("location.search.indexOf('mode=nobookmarks') !== -1", 'true') : PAGE);
+      res.end(html);
       return;
     }
 
@@ -222,6 +251,12 @@ export async function startFakeX(): Promise<FakeX> {
     },
     rateLimit: (on) => {
       limited = on;
+    },
+    historyRedirect: (on) => {
+      redirectToHistory = on;
+    },
+    stopPagingAfter: (pages) => {
+      stopAfter = pages;
     },
     assertReadOnly: () => {
       for (const entry of log) {

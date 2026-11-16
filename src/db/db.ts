@@ -85,8 +85,11 @@ export interface SyncStateRow {
   consentAt?: number;
   /** The platform lists seen so far (a set union written by commitPage). */
   lists?: string[];
-  /** The platform let Diggit read only the top of these lists; written by a partial finish only. */
-  partialImport?: { at: number; lists: string[] };
+  /**
+   * The platform let Diggit read only the top of these lists; written by a partial finish only. `reason`
+   * records why a capture walk stopped early (`'stalled'`: the platform stopped loading more); unindexed.
+   */
+  partialImport?: { at: number; lists: string[]; reason?: 'stalled' };
 }
 
 /**

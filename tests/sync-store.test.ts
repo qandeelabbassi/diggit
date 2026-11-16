@@ -560,3 +560,55 @@ describe('a drained finish (lastSyncedAt only)', () => {
     expect(row.lastFullImport).toBeUndefined();
   });
 });
+
+describe('a partial finish that carries a reason (a walk that stalled)', () => {
+  const stalledPage: Page = { items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } };
+  const finish = {
+    at: 4_242,
+    outcome: 'reachedEnd' as const,
+    markUnlisted: false,
+    partial: { lists: [], reason: 'stalled' as const },
+  };
+
+  it('writes partialImport with at, lists and the reason, and finishes nothing', async () => {
+    await upsertSyncState('x', { connected: true, firstImportDone: false });
+    await commitPage('x', stalledPage, job, undefined, undefined, finish);
+    const row = (await getSyncState('x'))!;
+    expect(row.partialImport).toEqual({ at: 4_242, lists: [], reason: 'stalled' });
+    expect(row.job).toBeUndefined();
+    expect(row.lastSyncedAt).toBe(4_242);
+    expect(row.firstImportDone).toBe(false);
+    expect(row.lastFullImport).toBeUndefined();
+  });
+
+  it('sets no item to stillListed false and leaves an earlier full import alone', async () => {
+    await upsertSyncState('x', { connected: true, firstImportDone: true, lastFullImport: { at: 5, outcome: 'reachedEnd' } });
+    await db.items.put({
+      id: 'x:old',
+      platform: 'x',
+      author: 'a',
+      text: 't',
+      url: 'https://example.invalid',
+      dateKind: 'saved',
+      sortDate: 1,
+      isDemo: 0,
+      lastSeenAt: 10,
+      stillListed: true,
+    });
+    await commitPage('x', stalledPage, { ...job, startedAt: 1_000 }, undefined, undefined, finish);
+    const row = (await getSyncState('x'))!;
+    expect(row.firstImportDone).toBe(true);
+    expect(row.lastFullImport).toEqual({ at: 5, outcome: 'reachedEnd' });
+    expect((await db.items.get('x:old'))?.stillListed).toBe(true);
+  });
+
+  it('a partial finish without a reason keeps the YouTube shape: lists only', async () => {
+    await commitPage('reddit', makePage(), job, undefined, undefined, {
+      at: 9,
+      outcome: 'reachedEnd',
+      markUnlisted: false,
+      partial: { lists: ['liked'] },
+    });
+    expect((await getSyncState('reddit'))?.partialImport).toEqual({ at: 9, lists: ['liked'] });
+  });
+});
