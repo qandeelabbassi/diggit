@@ -71,6 +71,31 @@ test('connect X from the sheet: a bookmarked tweet is found in search', async ({
   await expect(result).toContainText('X');
 });
 
+test('the X row shows the @handle read from the profile link', async ({ sw, context, x }) => {
+  test.setTimeout(120_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText(/Synced just now · \d+ items/, { timeout: 90_000 });
+  // The default fake renders only the side-nav profile link, whose href is /diggit_fake.
+  await expect(row).toContainText('@diggit_fake');
+  await expect(row).not.toContainText('X account');
+});
+
+test('the X row keeps the fixed X account label when the page offers no handle', async ({ sw, context, x }) => {
+  test.setTimeout(120_000);
+  x.accountNav('none');
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect(row).toContainText(/Synced just now · \d+ items/, { timeout: 90_000 });
+  await expect(row).toContainText('X account');
+});
+
 // --- helpers for the tier, closed-window and failure cases ---------------------------------------
 
 interface XState {

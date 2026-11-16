@@ -83,7 +83,7 @@ export interface CaptureSessionHandle extends CaptureSession {
 const DEFAULT_POLL_MS = 500;
 const LOAD_TIMEOUT_MS = 30_000;
 const LOAD_POLL_MS = 100;
-const ACCOUNT_WAIT_CAP_MS = 4_000;
+const ACCOUNT_WAIT_CAP_MS = 6_000;
 /** The buffer key the hook files use. */
 const BUFFER_KEY = 'diggit.capture';
 /** The advance step runs again this often while no new response has arrived. */
@@ -93,7 +93,8 @@ export const SHOW_MORE_SETTLE_MS = 5_000;
 /** Clicks of the load-more button that load nothing before the session stops clicking. */
 const MAX_IDLE_CLICKS = 2;
 const DEFAULT_ADVANCE_WAIT = { minMs: 2_000, maxMs: 4_000 };
-const WINDOW_SIZE = { width: 480, height: 720 };
+/** Below 500px wide X serves its narrow layout without side navigation, where the account handle lives. */
+const WINDOW_SIZE = { width: 600, height: 720 };
 
 /** Runs in the page (MAIN world): self-contained, returns plain JSON. */
 function drainInPage(key: string, afterSeq: number): { total: number; entries: unknown[] } | null {
