@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LINKEDIN_MAX_POSTS, LINKEDIN_SOURCE, createLinkedInConnector } from '@/connectors/linkedin';
+import { LINKEDIN_MAX_POSTS, LINKEDIN_SOURCE, createLinkedInConnector, linkedinAccountExtract } from '@/connectors/linkedin';
 import { domExtract } from '@/connectors/linkedin/dom-extract';
 import { ConnectorError, type CapturedResponse, type CaptureSession } from '@/connectors/types';
 import { getPlatform } from '@/sync/registry';
@@ -387,6 +387,49 @@ describe('createLinkedInConnector: account()', () => {
       const connector = createLinkedInConnector({ session: fakeSession(() => captured(CARDS), { account: read }) });
       expect(await connector.account(SIGNAL)).toEqual({ name: 'LinkedIn account' });
     }
+  });
+});
+
+describe('linkedinAccountExtract: reads the member name from the global nav', () => {
+  /** A global nav holding only the named pieces: the nav photo, the small label, and any images in the Me menu. */
+  function stubNav(nav: { photoAlt?: string; label?: string; meImages?: (string | null)[] }): void {
+    const img = (alt: string | null) => ({ getAttribute: (name: string) => (name === 'alt' ? alt : null) });
+    stubDocument({
+      querySelector: (selector: string) => {
+        if (selector === 'img.global-nav__me-photo') return nav.photoAlt === undefined ? null : img(nav.photoAlt);
+        if (selector === '.global-nav__me .t-12') return nav.label === undefined ? null : { textContent: nav.label };
+        return null;
+      },
+      querySelectorAll: (selector: string) => (selector.includes('.global-nav__me') && selector.includes('img') ? (nav.meImages ?? []).map(img) : []),
+    } as unknown as FakeDocument);
+  }
+
+  it('is self-contained: no free variables beyond the document it reads', () => {
+    expect(linkedinAccountExtract.toString()).not.toMatch(/\bimport\b|\brequire\b/);
+  });
+
+  it('prefers the nav photo alt, then the small label', () => {
+    stubNav({ photoAlt: ' Ada Lovelace ', label: 'Someone Else', meImages: ['Third Name'] });
+    expect(linkedinAccountExtract()).toBe('Ada Lovelace');
+    stubNav({ label: 'Grace  Hopper', meImages: ['Third Name'] });
+    expect(linkedinAccountExtract()).toBe('Grace Hopper');
+  });
+
+  it('reads the alt of an image inside the Me menu when neither existing selector matches', () => {
+    stubNav({ meImages: [null, '   ', ' Sample Member '] });
+    expect(linkedinAccountExtract()).toBe('Sample Member');
+  });
+
+  it('returns null when no source has a name', () => {
+    stubNav({ meImages: [null, ''] });
+    expect(linkedinAccountExtract()).toBeNull();
+  });
+
+  it('a name with a control character reaches the connector and falls back to the fixed label', async () => {
+    stubNav({ meImages: ['Sample\u0000Member'] });
+    const read = linkedinAccountExtract();
+    const connector = createLinkedInConnector({ session: fakeSession(() => captured(CARDS), { account: read }) });
+    expect(await connector.account(SIGNAL)).toEqual({ name: 'LinkedIn account' });
   });
 });
 
