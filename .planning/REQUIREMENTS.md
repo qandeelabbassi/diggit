@@ -13,7 +13,7 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 - [x] **CONN-02**: User's X bookmarks are imported using their existing logged-in session
 - [x] **CONN-03**: User's Reddit saved posts and saved comments are imported using their existing logged-in session
 - [ ] **CONN-04**: User's YouTube Watch Later and Liked videos are imported using their existing logged-in session
-- [ ] **CONN-05**: User's LinkedIn saved posts are imported; LinkedIn is off by default and is enabled only after the user accepts a plain-language account-risk notice
+- [x] **CONN-05**: User's LinkedIn saved posts are imported; LinkedIn is off by default and is enabled only after the user accepts a plain-language account-risk notice
 - [x] **CONN-06**: On first connect, Diggit imports the platform's full saved history, and the import resumes where it stopped after the browser closes or the extension restarts, without losing or duplicating items
 
 ### Sync
@@ -143,7 +143,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CONN-02 | Phase 4 | Complete |
 | CONN-03 | Phase 2 | Complete |
 | CONN-04 | Phase 4 | Pending |
-| CONN-05 | Phase 4 | Pending |
+| CONN-05 | Phase 4 | Complete |
 | CONN-06 | Phase 2 | Complete |
 | SYNC-01 | Phase 2 | Complete |
 | SYNC-02 | Phase 2 | Complete |

@@ -156,7 +156,7 @@ Plans:
   4. When one platform fails (e.g. user is logged out of X), the other platforms keep syncing and every item stays searchable; repeated failures pause only the failing platform
   5. Each new platform is one self-contained connector: adding YouTube, X and LinkedIn changes no file in the Reddit connector, and its tests pass unchanged
 
-**Plans**: 11/16 plans executed
+**Plans**: 12/16 plans executed
 
 Plans:
 **Wave 1**
@@ -185,7 +185,7 @@ Plans:
 - [x] 04-11a-PLAN.md — X paging past the first batch (scroll the last post into view, observe-only, /i/history), stall = partial import note
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 04-11b-PLAN.md — Walk order: automatic newest-page reads, Sync now full walk with fast skip until firstImportDone, stop-at-known after, window-closed note, overflow, X_PAGING and window-note switches
+- [x] 04-11b-PLAN.md — Walk order: automatic newest-page reads, Sync now full walk with fast skip until firstImportDone, stop-at-known after, window-closed note, overflow, X_PAGING and window-note switches
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 04-11c-PLAN.md — LinkedIn "Show more results" click loop (end, two idle clicks, 5,000 cap), stall note, messaging ignored
@@ -269,7 +269,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 1. Searchable Sample Library | 6/6 | Complete    | 2026-11-01 |
 | 2. Reddit Sync End to End | 14/14 | Complete    | 2026-11-02 |
 | 3. Half-Memory Search | 10/10 | In Progress | - |
-| 4. YouTube, X and LinkedIn | 11/16 | In Progress | - |
+| 4. YouTube, X and LinkedIn | 12/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
 | 6. Quick Search Palette | 0/TBD | Not started | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
