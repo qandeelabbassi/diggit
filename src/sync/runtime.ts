@@ -14,6 +14,7 @@ import {
   REDDIT_PATHS,
   REDDIT_TAB_FALLBACK,
   REDDIT_TRANSPORT,
+  X_PAGING,
   type PlatformInfo,
 } from './registry';
 import {
@@ -123,6 +124,11 @@ export function createRedditTransport(kind: TransportKind, origin: string): Tran
 export interface ConnectorHandle {
   connector: Connector;
   origin: string;
+  /**
+   * The capture tier this run was built for (capture platforms only). A 'first-response' run reads only
+   * the newest page: the engine replaces any job with a fresh newest-page read and stops after one page.
+   */
+  captureMode?: CaptureMode;
   /** Called once when the slice ends, whatever the outcome (for example to close a capture window). */
   dispose?: (status: SliceStatus) => void | Promise<void>;
 }
@@ -174,9 +180,15 @@ export async function takeCaptureLock(
  * The capture tier of one run (04-UI-SPEC open item 4). A visible window opens only when a person
  * started the run, or when the run re-attaches to a visible-window session that a person started and
  * whose tab is still open. Every other automatic run is a first-response read in an inactive tab, so
- * Diggit never opens a window by itself.
+ * Diggit never opens a window by itself. With X_PAGING 'newest-only' (the fallback while X paging is not
+ * confirmed) every X run is a first-response read, a user-started one included.
  */
-export async function chooseCaptureMode(platform: Platform, userInitiated: boolean): Promise<CaptureMode> {
+export async function chooseCaptureMode(
+  platform: Platform,
+  userInitiated: boolean,
+  paging: typeof X_PAGING = X_PAGING,
+): Promise<CaptureMode> {
+  if (platform === 'x' && paging === 'newest-only') return 'first-response';
   if (userInitiated) return 'visible-window';
   const stored = (await getSyncState(platform))?.session;
   if (stored?.mode !== 'visible-window') return 'first-response';
@@ -234,6 +246,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
       return {
         connector: createXConnector({ session }),
         origin,
+        captureMode: mode,
         dispose: async (status) => {
           try {
             await session.dispose(status);
@@ -274,6 +287,7 @@ export const connectorFactories: Partial<Record<Platform, ConnectorFactory>> = {
       return {
         connector: createLinkedInConnector({ session }),
         origin,
+        captureMode: 'visible-window',
         dispose: async (status) => {
           try {
             await session.dispose(status);
@@ -511,6 +525,10 @@ async function runPlatformSlice(
       version: currentVersion(),
       userInitiated: opts.userInitiated ?? false,
       startIfIdle: opts.forceBackfill ? { forceBackfill: true } : {},
+      // An automatic capture run is a newest-page read; a run that re-attaches to a live visible session keeps walking.
+      newestOnly: handle.captureMode === 'first-response',
+      // Capture platforms skip fully known pages quickly and stop at the first known item once the first import is done.
+      ...(info.transport === 'capture' ? { fastSkipKnown: true, stopAtFirstKnown: true } : {}),
       ...(budgetMs !== undefined ? { budgetMs } : {}),
       ...(pacing ? { pacing } : {}),
       ...(info.capHint !== undefined ? { capHint: info.capHint } : {}),

@@ -3,7 +3,15 @@ import type { SyncStateRow } from '@/db/db';
 import { ATTENTION_KINDS, connectFailureMessage, deriveStatus, type StatusContext } from '@/sync/status';
 // Phase 4 additions, kept on their own lines so the Phase 2 imports above stay untouched.
 import type { Platform } from '@/db/db';
-import { importingCopy, LIST_LABELS, PLATFORM_COPY } from '@/sync/status';
+import {
+  CAPTURE_WINDOW_MINIMIZABLE,
+  IMPORT_MINUTES_PER_100,
+  importingCopy,
+  LIST_LABELS,
+  PLATFORM_COPY,
+  windowNoteFor,
+  xCopyFor,
+} from '@/sync/status';
 
 const NOW = new Date(2026, 10, 1, 12, 0, 0).getTime();
 const MIN = 60_000;
@@ -460,13 +468,65 @@ describe('deriveStatus: LinkedIn is opt-in', () => {
     expect(syncing.kind).toBe('syncing');
     expect(syncing.finePrint).toBeUndefined();
     expect(syncing.windowNote).toBe(
-      'Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes.',
+      windowNoteFor('linkedin', CAPTURE_WINDOW_MINIMIZABLE.linkedin, IMPORT_MINUTES_PER_100.linkedin),
     );
   });
 
   it('carries the Sync all note and its own disconnect wording', () => {
     expect(PLATFORM_COPY.linkedin.syncAllNote).toBe('Sync all skips LinkedIn. Use its own Sync now.');
     expect(deriveStatus(px('linkedin'), ctx({ platform: 'linkedin' })).disconnectLabel).toBe('Turn off LinkedIn');
+  });
+});
+
+describe('the capture-window note: one switch, both wordings, an estimated time', () => {
+  it('pins all four exact strings', () => {
+    expect(windowNoteFor('x', false, 1)).toBe(
+      'Diggit opened a small window on x.com. Keep it open until the import finishes. It takes about a minute per 100 bookmarks.',
+    );
+    expect(windowNoteFor('x', true, 1)).toBe(
+      'Diggit opened a small window on x.com. You can minimize it, but keep it open until the import finishes. It takes about a minute per 100 bookmarks.',
+    );
+    expect(windowNoteFor('linkedin', false, 2)).toBe(
+      'Diggit opened a small window on linkedin.com to read your saved posts slowly. Keep it open until it finishes. It takes about 2 minutes per 100 saved posts.',
+    );
+    expect(windowNoteFor('linkedin', true, 2)).toBe(
+      'Diggit opened a small window on linkedin.com to read your saved posts slowly. You can minimize it, but keep it open until it finishes. It takes about 2 minutes per 100 saved posts.',
+    );
+  });
+
+  it('writes the minutes phrase for 1 and for any other number', () => {
+    expect(windowNoteFor('x', false, 1)).toContain('about a minute per 100');
+    expect(windowNoteFor('x', false, 3)).toContain('about 3 minutes per 100');
+    expect(windowNoteFor('linkedin', true, 2)).toContain('about 2 minutes per 100');
+  });
+
+  it('the shipped constants are what the rows show', () => {
+    expect(CAPTURE_WINDOW_MINIMIZABLE).toEqual({ x: false, linkedin: false });
+    expect(IMPORT_MINUTES_PER_100).toEqual({ x: 1, linkedin: 2 });
+    expect(PLATFORM_COPY.x.windowNote).toBe(windowNoteFor('x', CAPTURE_WINDOW_MINIMIZABLE.x, IMPORT_MINUTES_PER_100.x));
+    expect(PLATFORM_COPY.linkedin.windowNote).toBe(
+      windowNoteFor('linkedin', CAPTURE_WINDOW_MINIMIZABLE.linkedin, IMPORT_MINUTES_PER_100.linkedin),
+    );
+  });
+});
+
+describe('xCopyFor: the X paging switch', () => {
+  it("'scroll-last' keeps the visible-window copy", () => {
+    const copy = xCopyFor('scroll-last');
+    expect(copy.windowNote).toBe(windowNoteFor('x', CAPTURE_WINDOW_MINIMIZABLE.x, IMPORT_MINUTES_PER_100.x));
+    expect(copy.connectNote).toContain('The first import opens a small window and scrolls through them slowly.');
+    expect(copy.syncedNote).toBe('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');
+    expect(copy.firstImportNote).toBe('The first import can take several minutes. You can keep searching while it runs.');
+  });
+
+  it("'newest-only' has no window note and says X does not load older bookmarks yet", () => {
+    const copy = xCopyFor('newest-only');
+    expect(copy.windowNote).toBeUndefined();
+    expect(copy.connectNote).toBe(
+      'Diggit will ask Chrome for access to x.com. It only reads your bookmarks, using the X login you already have.',
+    );
+    expect(copy.firstImportNote).toBe('The first import can take a few minutes. You can keep searching while it runs.');
+    expect(copy.syncedNote).toBe("Diggit reads your newest bookmarks each time it syncs. X doesn't let it load older ones yet.");
   });
 });
 
@@ -481,7 +541,7 @@ describe('deriveStatus: X and YouTube rows', () => {
       }),
       ctx({ platform: 'x' }),
     );
-    expect(s.windowNote).toBe('Diggit opened a small window on x.com. Keep it open until the import finishes.');
+    expect(s.windowNote).toBe(windowNoteFor('x', CAPTURE_WINDOW_MINIMIZABLE.x, IMPORT_MINUTES_PER_100.x));
     expect(s.finePrint).toBe('The first import can take several minutes. You can keep searching while it runs.');
   });
 
@@ -547,6 +607,29 @@ describe('deriveStatus: X and YouTube rows', () => {
     expect(s.attention).toBe(false);
     expect(s.finePrint).toBe(note);
     expect(s.finePrint).not.toMatch(/couldn't reach|internet/i);
+  });
+
+  it.each([
+    [50, 'Imported 50 items; the window was closed. Sync now to continue'],
+    [1, 'Imported 1 item; the window was closed. Sync now to continue'],
+    [0, 'The window was closed before anything was imported. Sync now to continue'],
+  ])('a walk whose window was closed (%i items) says so exactly, as synced and never an error', (count, note) => {
+    const s = deriveStatus(
+      px('x', { firstImportDone: false, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists: [], reason: 'window_closed' } }),
+      ctx({ platform: 'x', count }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.attention).toBe(false);
+    expect(s.finePrint).toBe(note);
+  });
+
+  it("an 'overflow' note falls through to the platform's standing note", () => {
+    const s = deriveStatus(
+      px('x', { firstImportDone: true, lastSyncedAt: NOW - MIN, partialImport: { at: NOW - MIN, lists: [], reason: 'overflow' } }),
+      ctx({ platform: 'x', count: 40 }),
+    );
+    expect(s.kind).toBe('synced');
+    expect(s.finePrint).toBe('Automatic syncs check your newest bookmarks. Choose Sync now to read the whole list.');
   });
 
   it('an X row without a partial import keeps its standing note', () => {

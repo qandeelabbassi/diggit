@@ -1,6 +1,7 @@
 import { ConnectorError, type CaptureMode, type CaptureSession, type CapturedResponse } from '@/connectors/types';
 import { db, type Platform, type SyncStateRow } from '@/db/db';
 import type { SliceStatus } from './engine';
+import { PLATFORMS } from './registry';
 import { endCaptureWalk } from './store';
 
 /**
@@ -250,7 +251,10 @@ async function retire(l: Live, options: { endWalk: boolean }): Promise<void> {
   await persistSession(l.spec.platform, undefined).catch(() => undefined);
   await browser.scripting.unregisterContentScripts({ ids: [l.spec.scriptId] }).catch(() => undefined);
   await closeSessionTab(l);
-  if (options.endWalk) await endCaptureWalk(l.spec.platform, Date.now()).catch(() => undefined);
+  if (options.endWalk) {
+    const now = Date.now();
+    await endCaptureWalk(l.spec.platform, now, { visible: l.spec.mode === 'visible-window' }).catch(() => undefined);
+  }
 }
 
 /**
@@ -284,8 +288,9 @@ export async function handleCaptureTabRemoved(tabId: number): Promise<void> {
   // No session in this service worker instance: a stored session whose tab was closed while nothing ran.
   const rows = await db.syncState.filter((row) => row.session?.tabId === tabId).toArray();
   for (const row of rows) {
+    const now = Date.now();
     await persistSession(row.platform, undefined).catch(() => undefined);
-    await endCaptureWalk(row.platform, Date.now()).catch(() => undefined);
+    await endCaptureWalk(row.platform, now, { visible: row.session?.mode === 'visible-window' }).catch(() => undefined);
   }
 }
 
@@ -341,14 +346,23 @@ export async function reapCaptureSessions(): Promise<void> {
     try {
       const session = row.session;
       if (!session || live.has(row.platform)) continue;
+      const visible = session.mode === 'visible-window';
       if (!(await tabOf(session.tabId))) {
         await persistSession(row.platform, undefined);
-        await endCaptureWalk(row.platform, Date.now());
+        const closedAt = Date.now();
+        await endCaptureWalk(row.platform, closedAt, { visible });
         continue;
       }
       if (row.lease !== undefined && row.lease.expiresAt > Date.now()) continue;
       await persistSession(row.platform, undefined);
       await closeSessionTab(session);
+      // The tab was still open but nothing owns it: a capture walk it carried is over. Left behind, an automatic
+      // run would replace the job and lose the fact that a walk was cut short. Another transport's job (a
+      // YouTube backfill keeps its cursor) is not a capture walk and stays resumable.
+      if (PLATFORMS.find((info) => info.id === row.platform)?.transport === 'capture') {
+        const leftAt = Date.now();
+        await endCaptureWalk(row.platform, leftAt, { visible });
+      }
     } catch {
       // One platform's cleanup never stops another's.
     }

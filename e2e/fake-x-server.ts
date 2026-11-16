@@ -21,11 +21,15 @@ export interface LoggedRequest {
   method: string;
   path: string;
   cookiePresent: boolean;
+  /** When the request reached the server (epoch ms), so a spec can measure the gaps between page requests. */
+  at: number;
 }
 
 export interface FakeXLayout {
-  /** Pages of TWEETS_PER_PAGE tweets each (default 5, the last without a bottom cursor). */
+  /** Pages of `perPage` tweets each (default 5, the last without a bottom cursor). */
   pages: number;
+  /** Tweets per page (default TWEETS_PER_PAGE). */
+  perPage: number;
   /** True: every page carries a bottom cursor and one more, empty, page proves the end of the list. */
   emptyTail: boolean;
 }
@@ -39,8 +43,12 @@ export interface FakeX {
   noBookmarksRequest(on: boolean): void;
   /** Changes how many pages the list has and whether an empty page closes it. */
   setLayout(layout: Partial<FakeXLayout>): void;
-  /** Adds this many brand-new tweets on top of page 1 (saved after the first import). */
+  /** Adds this many brand-new tweets on top of the list, above everything already there (saved since the last run). */
   addNewOnTop(count: number): void;
+  /** Leaves Bookmarks requests for this page index (0-based) and later unanswered until `release()`. */
+  holdFrom(pageIndex: number): void;
+  /** Stops holding: later Bookmarks requests are answered, and the held ones are answered now. */
+  release(): void;
   /** While on, /i/bookmarks answers 302 to /i/history/bookmarks (X's History page, Bookmarks tab), which serves the same list. */
   historyRedirect(on: boolean): void;
   /** The page script stops requesting after this many pages and never shows an end of list (null: keeps paging). */
@@ -74,15 +82,21 @@ function tweetEntry(index: number, text?: string) {
   };
 }
 
-function bookmarksPage(pageIndex: number, layout: FakeXLayout, newOnTop: number) {
-  const start = pageIndex * TWEETS_PER_PAGE;
-  const past = layout.emptyTail && pageIndex >= layout.pages;
-  const entries: unknown[] = past ? [] : Array.from({ length: TWEETS_PER_PAGE }, (_, i) => tweetEntry(start + i));
-  if (pageIndex === 0) {
-    const fresh = Array.from({ length: newOnTop }, (_, k) => tweetEntry(1000 + k, `Brand new fake tweet ${k + 1} about freshly saved topic`));
-    entries.unshift(...fresh);
-  }
-  const more = layout.emptyTail ? pageIndex < layout.pages : pageIndex + 1 < layout.pages;
+/** The one ordered list: tweets added on top come first (newest first), then the base tweets. */
+function orderedIndexes(layout: FakeXLayout, fresh: number): number[] {
+  const base = Array.from({ length: layout.pages * layout.perPage }, (_, i) => i);
+  const added = Array.from({ length: fresh }, (_, k) => 1000 + fresh - 1 - k);
+  return [...added, ...base];
+}
+
+function bookmarksPage(pageIndex: number, layout: FakeXLayout, fresh: number) {
+  const all = orderedIndexes(layout, fresh);
+  const pagesTotal = Math.ceil(all.length / layout.perPage);
+  const slice = all.slice(pageIndex * layout.perPage, (pageIndex + 1) * layout.perPage);
+  const entries: unknown[] = slice.map((index) =>
+    index >= 1000 ? tweetEntry(index, `Brand new fake tweet ${index - 999} about freshly saved topic`) : tweetEntry(index),
+  );
+  const more = layout.emptyTail ? pageIndex < pagesTotal : pageIndex + 1 < pagesTotal;
   if (more) {
     entries.push({
       entryId: `cursor-bottom-${pageIndex + 1}`,
@@ -101,7 +115,7 @@ function bookmarksPage(pageIndex: number, layout: FakeXLayout, newOnTop: number)
  */
 const PAGE = `<!doctype html>
 <html><head><title>Fake X bookmarks</title><style>body{margin:0}.t{min-height:400px;border-bottom:1px solid #ccc;font:14px sans-serif}</style></head>
-<body><div id="list"></div>
+<body><div data-testid="SideNav_AccountSwitcher_Button">fake account @fakeuser</div><div id="list"></div>
 <script>
 (function () {
   var opId = 'q' + Math.random().toString(36).slice(2, 10);
@@ -162,12 +176,14 @@ export async function startFakeX(): Promise<FakeX> {
   let redirectToHistory = false;
   let stopAfter: number | null = null;
   let newOnTop = 0;
-  const layout: FakeXLayout = { pages: DEFAULT_PAGES, emptyTail: false };
+  let holdFromPage: number | null = null;
+  const held: Array<() => void> = [];
+  const layout: FakeXLayout = { pages: DEFAULT_PAGES, perPage: TWEETS_PER_PAGE, emptyTail: false };
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://fake.invalid');
     const cookiePresent = (req.headers.cookie ?? '').split(/;\s*/).some((c) => c.startsWith(`${X_COOKIE}=`));
-    log.push({ method: req.method ?? '', path: url.pathname, cookiePresent });
+    log.push({ method: req.method ?? '', path: url.pathname, cookiePresent, at: Date.now() });
 
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store', ...headers });
@@ -225,7 +241,16 @@ export async function startFakeX(): Promise<FakeX> {
       })();
       const match = cursor === null ? null : /^cursor-(\d+)$/.exec(cursor);
       const pageIndex = match ? Number(match[1]) : 0;
-      json(200, bookmarksPage(pageIndex, layout, newOnTop), { 'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900) });
+      const answer = () => {
+        // The page may be gone by the time a held request is answered (its window was closed).
+        if (res.destroyed || res.writableEnded) return;
+        json(200, bookmarksPage(pageIndex, layout, newOnTop), { 'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900) });
+      };
+      if (holdFromPage !== null && pageIndex >= holdFromPage) {
+        held.push(answer);
+        return;
+      }
+      answer();
       return;
     }
 
@@ -247,7 +272,14 @@ export async function startFakeX(): Promise<FakeX> {
       Object.assign(layout, next);
     },
     addNewOnTop: (count) => {
-      newOnTop = count;
+      newOnTop += count;
+    },
+    holdFrom: (pageIndex) => {
+      holdFromPage = pageIndex;
+    },
+    release: () => {
+      holdFromPage = null;
+      for (const answer of held.splice(0)) answer();
     },
     rateLimit: (on) => {
       limited = on;

@@ -13,6 +13,12 @@ function call<T = unknown>(sw: Worker, name: string, ...args: unknown[]): Promis
   ) as Promise<T>;
 }
 
+/**
+ * Mirrors X_PAGING in src/sync/registry.ts ('scroll-last' pairs with true, 'newest-only' with false). The
+ * cases that need the visible-window walk skip when it is false, and one case runs only then.
+ */
+const EXPECT_X_PAGING = true;
+
 const test = base.extend<{ x: FakeX }>({
   // eslint-disable-next-line no-empty-pattern
   x: async ({}, use) => {
@@ -75,6 +81,7 @@ interface XState {
   error?: { kind: string };
   consecutiveFailures?: number;
   session?: { mode: string; tabId: number };
+  partialImport?: { at: number; lists: string[]; reason?: string };
   job?: unknown;
   lease?: unknown;
 }
@@ -144,6 +151,7 @@ async function connectAndSettle(sw: Worker, page: Page, x: FakeX) {
 }
 
 test('first import walks the whole list in a visible window and imports all 60', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(120_000);
   await prepare(sw, context, x);
   const page = await openApp(sw, context);
@@ -163,6 +171,7 @@ test('an automatic run reads one response in an inactive tab, never claims the l
   context,
   x,
 }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(150_000);
   await prepare(sw, context, x);
   const page = await openApp(sw, context);
@@ -261,18 +270,26 @@ test('three automatic runs that find X logged out show Paused after repeated err
   await expect(page.getByTestId('platform-youtube')).not.toContainText('Paused after repeated errors');
 });
 
-test('closing the import window mid-walk ends it quietly; automatic runs open no window', async ({ sw, context, x }) => {
+test('closing the import window mid-walk leaves the window-closed note; automatic runs keep it and open no window', async ({
+  sw,
+  context,
+  x,
+}) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(150_000);
   await prepare(sw, context, x);
   await call(sw, 'setPacing', 4000);
   const page = await openApp(sw, context);
   const row = await openRow(page);
   await row.getByRole('button', { name: 'Connect X' }).click();
-  await expect(row).toContainText('Diggit opened a small window on x.com. Keep it open until the import finishes.', { timeout: 60_000 });
+  await expect(row).toContainText('Diggit opened a small window on x.com.', { timeout: 60_000 });
+  await expect(row).toContainText('until the import finishes');
   await expect.poll(() => tabsOn(sw, x.origin), { timeout: 30_000 }).toBe(1);
+  // Close only after the first page is stored, so the note counts what was imported.
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBeGreaterThan(0);
 
   await closeCaptureWindow(sw, x.origin);
-  await expect(row).toContainText('Synced', { timeout: 60_000 });
+  await expect(row).toContainText('the window was closed. Sync now to continue', { timeout: 60_000 });
   await expect(row).not.toContainText(/error|slow down|Log in|Paused|blocking|format/i);
   expect((await stateOf(sw))?.error).toBeUndefined();
   await settled(sw, x);
@@ -287,9 +304,15 @@ test('closing the import window mid-walk ends it quietly; automatic runs open no
     expect(bookmarkRequests(x) - requestsBefore).toBeLessThanOrEqual(1);
   }
   expect(await windowsCreated(sw)).toBe(0);
+  // Automatic runs never clear the note and never claim the import is complete.
+  await expect(row).toContainText('the window was closed. Sync now to continue');
+  const after = await stateOf(sw);
+  expect(after?.partialImport?.reason).toBe('window_closed');
+  expect(after?.firstImportDone).toBe(false);
 });
 
 test('while the first import runs the page names X, never Reddit', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(120_000);
   await prepare(sw, context, x);
   await call(sw, 'setPacing', 4000);
@@ -306,6 +329,7 @@ test('while the first import runs the page names X, never Reddit', async ({ sw, 
 });
 
 test('disconnecting X during a walk closes its capture window', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(120_000);
   await prepare(sw, context, x);
   await call(sw, 'setPacing', 4000);
@@ -322,6 +346,7 @@ test('disconnecting X during a walk closes its capture window', async ({ sw, con
 });
 
 test('Sync now reads past the first 20 bookmarks by scrolling the last post into view', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(150_000);
   // 3 pages of 20 tweets in 400px rows: one viewport step can never reach the page's load threshold.
   await prepare(sw, context, x);
@@ -333,6 +358,7 @@ test('Sync now reads past the first 20 bookmarks by scrolling the last post into
 });
 
 test('a stall after the first batch shows a partial import, not a network error', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(150_000);
   await prepare(sw, context, x);
   // A short capture stall, and a page that stops requesting after its first batch and never shows an end.
@@ -356,6 +382,7 @@ test('a stall after the first batch shows a partial import, not a network error'
 });
 
 test('bookmarks under /i/history are captured', async ({ sw, context, x }) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
   test.setTimeout(150_000);
   x.historyRedirect(true);
   await prepare(sw, context, x);
@@ -365,4 +392,89 @@ test('bookmarks under /i/history are captured', async ({ sw, context, x }) => {
   expect(bookmarkRequests(x)).toBeGreaterThanOrEqual(3);
   expect(x.requests().some((r) => r.path === '/i/history/bookmarks')).toBe(true);
   x.assertReadOnly();
+});
+
+test('interrupted at 50: an automatic run adds 5 and keeps the note, Sync now skips the known 50 fast and resumes at 51, then stops at the first known item', async ({
+  sw,
+  context,
+  x,
+}) => {
+  test.skip(!EXPECT_X_PAGING, 'needs the visible-window walk (X_PAGING scroll-last)');
+  test.setTimeout(240_000);
+  // 100 bookmarks, 10 per page, closed by an empty page; the page-5 request is never answered, so the first import stops at 50.
+  x.setLayout({ pages: 10, perPage: 10, emptyTail: true });
+  x.holdFrom(5);
+  await prepare(sw, context, x);
+  await call(sw, 'setPacing', 4000);
+  const page = await openApp(sw, context);
+  const row = await openRow(page);
+
+  // First import: interrupted at 50 when the user closes the window.
+  await row.getByRole('button', { name: 'Connect X' }).click();
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 90_000 }).toBe(50);
+  await closeCaptureWindow(sw, x.origin);
+  await expect(row).toContainText('Imported 50 items; the window was closed. Sync now to continue', { timeout: 60_000 });
+  x.release();
+  await settled(sw, x);
+
+  // 5 saved since: an automatic run imports them in one request, opens no window and keeps the note.
+  x.addNewOnTop(5);
+  await watchWindows(sw);
+  const beforeAutomatic = bookmarkRequests(x);
+  await automaticRun(sw);
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBe(55);
+  await settled(sw, x);
+  expect(bookmarkRequests(x) - beforeAutomatic).toBe(1);
+  expect(await windowsCreated(sw)).toBe(0);
+  await expect(row).toContainText('the window was closed. Sync now to continue');
+  expect((await stateOf(sw))?.firstImportDone).toBe(false);
+
+  // Sync now: the known pages go by quickly, normal pacing returns at the first page with a new item, the walk reaches the end.
+  const resumeStart = x.requests().length;
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 150_000 }).toBe(105);
+  await settled(sw, x);
+  const at = x
+    .requests()
+    .slice(resumeStart)
+    .filter((request) => /\/Bookmarks$/.test(request.path))
+    .map((request) => request.at);
+  // Requests 1 to 5 follow a fully known page; request 5 holds the first unseen items (51 to 55 of the first walk).
+  const gaps = at.slice(1).map((t, i) => t - at[i]!);
+  expect(gaps.slice(0, 5).every((gap) => gap < 2500), `gaps between Bookmarks requests: ${JSON.stringify(gaps)}`).toBe(true);
+  expect(gaps[5]!, `gaps between Bookmarks requests: ${JSON.stringify(gaps)}`).toBeGreaterThanOrEqual(3500);
+  const finished = await stateOf(sw);
+  expect(finished?.firstImportDone).toBe(true);
+  expect(finished?.partialImport).toBeUndefined();
+  await expect(row).not.toContainText('the window was closed');
+
+  // From now on a Sync now stops at the first known item: one Bookmarks request for 2 new saves.
+  x.addNewOnTop(2);
+  const stopStart = x.requests().length;
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => call(sw, 'itemCount', 'x'), { timeout: 60_000 }).toBe(107);
+  await settled(sw, x);
+  expect(
+    x
+      .requests()
+      .slice(stopStart)
+      .filter((request) => /\/Bookmarks$/.test(request.path)),
+  ).toHaveLength(1);
+  x.assertReadOnly();
+});
+
+test('newest-only: Sync now reads the newest page in an inactive tab and opens no window', async ({ sw, context, x }) => {
+  test.skip(EXPECT_X_PAGING, 'only when X_PAGING is newest-only');
+  test.setTimeout(150_000);
+  await prepare(sw, context, x);
+  const page = await openApp(sw, context);
+  await watchWindows(sw);
+  const row = await connectAndSettle(sw, page, x);
+  const afterConnect = bookmarkRequests(x);
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => bookmarkRequests(x) - afterConnect, { timeout: 60_000 }).toBe(1);
+  await settled(sw, x);
+  expect(bookmarkRequests(x) - afterConnect).toBe(1);
+  expect(await windowsCreated(sw)).toBe(0);
+  await expect(row).toContainText("Diggit reads your newest bookmarks each time it syncs. X doesn't let it load older ones yet.");
 });

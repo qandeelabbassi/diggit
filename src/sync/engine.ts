@@ -2,14 +2,15 @@ import { ConnectorError, toErrorKind, type Connector } from '@/connectors/types'
 import type { Platform } from '@/db/db';
 import {
   acquireLease,
-  allKnown,
   commitPage,
   getSyncState,
+  pageKnown,
   pauseUntil,
   recordError,
   releaseLease,
   renewLease,
   startJob,
+  startNewestRead,
   upsertSyncStateIfConnected,
   type FinishJob,
 } from './store';
@@ -48,6 +49,23 @@ export interface SliceDeps {
    */
   startIfIdle?: { forceBackfill?: boolean };
   /**
+   * An automatic capture run: replace any job with a fresh newest-page read, fetch that one page, commit it
+   * and stop. The finish is always a drained read, so it never clears a partial-import note and never marks
+   * the import complete, even when its page is the end of the list.
+   */
+  newestOnly?: boolean;
+  /**
+   * Capture platforms: a backfill page that was entirely stored before its commit (an interrupted import
+   * re-walking what it already read) is followed by a KNOWN_PAGE_GAP_MS gap instead of the pacing gap.
+   * The first page that holds a new item restores the normal gap; a new slice starts with the normal gap.
+   */
+  fastSkipKnown?: boolean;
+  /**
+   * Capture platforms: an incremental walk ends on the first page that holds ANY stored item (instead of
+   * a page that is entirely stored). An incremental job only exists once the first import is done.
+   */
+  stopAtFirstKnown?: boolean;
+  /**
    * Where the platform caps its listing, from its descriptor. A walk that ends before this is a
    * real end; `null` means the platform never caps (never labelled hitCap). Absent: 10 pages / 900 items.
    */
@@ -59,6 +77,8 @@ export interface SliceDeps {
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/** The gap after a fully known backfill page when `fastSkipKnown` is set (never longer than the normal gap). */
+export const KNOWN_PAGE_GAP_MS = 500;
 /** A rate-limit header can pause a platform for at most this long. */
 const MAX_RATE_PAUSE_MS = 10 * 60_000;
 /** Fewer remaining requests than this and the platform is left alone until its window resets. */
@@ -80,6 +100,8 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
   const requestTimeoutMs = deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const started = now();
   let accountChecked = false;
+  /** The previous committed page of THIS slice was entirely stored before its commit (fast-skip gap). */
+  let previousPageKnown = false;
 
   /** Null when the lease was extended, else the slice result to end with. */
   const renew = async (): Promise<SliceResult | null> => {
@@ -90,7 +112,9 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
 
   if (!(await acquireLease(platform, { holder, swId, now: now(), leaseMs }))) return { status: 'leased' };
   try {
-    if (deps.startIfIdle) {
+    if (deps.newestOnly) {
+      await startNewestRead(platform, { now: now() });
+    } else if (deps.startIfIdle) {
       await startJob(platform, { now: now(), ...(deps.startIfIdle.forceBackfill ? { forceBackfill: true } : {}) });
     }
     for (;;) {
@@ -101,7 +125,11 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
       if (now() - started >= budgetMs) return { status: 'more' };
 
       if (row.lastRequestAt !== undefined) {
-        const gap = pacing.minMs + random() * (pacing.maxMs - pacing.minMs);
+        const normalGap = pacing.minMs + random() * (pacing.maxMs - pacing.minMs);
+        const gap =
+          deps.fastSkipKnown && job.mode === 'backfill' && previousPageKnown
+            ? Math.min(KNOWN_PAGE_GAP_MS, normalGap)
+            : normalGap;
         const wait = row.lastRequestAt + gap - now();
         if (wait > 0) await sleep(wait);
         if (signal.aborted) return { status: 'aborted' };
@@ -154,6 +182,30 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         deps.failpoint?.('afterCommit');
         return { status: 'done' };
       }
+      // Which of this page's items are already stored, read before the commit changes the answer. Only the
+      // walks that act on it look: a newest-page read (overflow), an incremental walk (its stop) and a
+      // fast-skipping backfill (its gap).
+      const known =
+        deps.newestOnly || deps.fastSkipKnown || job.mode === 'incremental' ? await pageKnown(page.items) : undefined;
+      // An automatic newest-page read commits its one page and stops, always as a drained finish: it never
+      // continues a walk, and commitPage clears partialImport on every finish that is neither partial nor
+      // drained, so any other finish here would erase a window_closed, stalled or overflow note. After the
+      // first import, a page of items none of which is stored (and that is not the end of the list) means
+      // saves made since the last run may sit below it: the finish asks for an 'overflow' note so the next
+      // Sync now is a full walk.
+      if (deps.newestOnly) {
+        const overflow = row.firstImportDone && page.items.length > 0 && known?.any === false && page.exhausted !== true;
+        const newestFinish: FinishJob = {
+          at: now(),
+          outcome: 'reachedEnd',
+          markUnlisted: false,
+          drained: true,
+          ...(overflow ? { overflow: true } : {}),
+        };
+        await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, newestFinish);
+        deps.failpoint?.('afterCommit');
+        return { status: 'done' };
+      }
       // An empty page past the start means the cursor went stale (the platform ignores it). Restart
       // from the top once; a second time it is an end that proves nothing. A connector that saw an
       // authoritative end in the content (`exhausted`) is not a stale cursor: it ends the job.
@@ -171,7 +223,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
         page.next === null ||
         exhausted ||
         emptyPastStart ||
-        (job.mode === 'incremental' && (await allKnown(page.items)));
+        (job.mode === 'incremental' && (deps.stopAtFirstKnown ? known?.any === true : known?.all === true));
       const walked = job.itemsSeen + page.items.length;
       const cap = deps.capHint === undefined ? { pages: CAP_PAGES, items: CAP_ITEMS } : deps.capHint;
       const finish: FinishJob | undefined = ends
@@ -188,6 +240,7 @@ export async function runSlice(deps: SliceDeps): Promise<SliceResult> {
           }
         : undefined;
       await commitPage(platform, page, job, undefined, { holder, expiresAt: now() + leaseMs }, finish);
+      previousPageKnown = known?.all === true;
       deps.failpoint?.('afterCommit');
       if (finish) return { status: 'done' };
       const hint = page.rateHint;
