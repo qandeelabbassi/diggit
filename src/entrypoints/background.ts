@@ -1,6 +1,7 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
+import { xScrollLastIntoView } from '@/connectors/x';
 import {
   closeCaptureSession,
   createCaptureSession,
@@ -195,6 +196,8 @@ export default defineBackground(() => {
         blockedPatterns: [/\/account\/access/],
         stallMs: opts.stallMs ?? 4000,
         pollMs: opts.pollMs ?? 100,
+        // The same advance step the X factory passes: the one-viewport step is gone from the response path.
+        advance: xScrollLastIntoView,
         abortSlice: () => {
           captureLost = true;
           captureAbort.abort();
