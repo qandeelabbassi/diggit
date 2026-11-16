@@ -68,9 +68,10 @@ export interface Page {
   /**
    * The connector read the top of these lists but the platform refused the rest this run. Neither an
    * end nor an error: the items commit, the row records which lists stopped early, and the next run
-   * starts again from the top.
+   * starts again from the top. `reason: 'stalled'` (X): the platform stopped loading more after at least one
+   * batch, so the lists are empty and the row says why the walk ended early.
    */
-  partial?: { lists: string[] };
+  partial?: { lists: string[]; reason?: 'stalled' };
 }
 
 /** One response seen by a capture session (a platform's own request, observed rather than made). */

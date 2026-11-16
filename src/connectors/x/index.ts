@@ -202,11 +202,13 @@ export function createXConnector(options: XConnectorOptions): Connector {
     if ('drained' in result) return { items: [], next: null, childCount: 0, skipped: 0, drained: true };
     if ('stalled' in result) {
       // Nothing matched at all is a renamed or missing Bookmarks request: a format change, so it
-      // counts toward the 3-strike pause. A stall after some responses is a temporary problem.
+      // counts toward the 3-strike pause.
       if (result.captured === 0) {
         throw new ConnectorError('schema_changed', 'X capture-no-response: no Bookmarks response was captured');
       }
-      throw new ConnectorError('network', 'X capture-stalled: no further Bookmarks response arrived');
+      // X stopped loading more after at least one batch: not an error and never the end of the list. A
+      // partial page keeps what was read, records why, and the engine counts no failure.
+      return { items: [], next: null, childCount: 0, skipped: 0, partial: { lists: [], reason: 'stalled' } };
     }
 
     const response: CapturedResponse = result.response;

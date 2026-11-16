@@ -332,6 +332,29 @@ test('Sync now reads past the first 20 bookmarks by scrolling the last post into
   x.assertReadOnly();
 });
 
+test('a stall after the first batch shows a partial import, not a network error', async ({ sw, context, x }) => {
+  test.setTimeout(150_000);
+  await prepare(sw, context, x);
+  // A short capture stall, and a page that stops requesting after its first batch and never shows an end.
+  await sw.evaluate(() =>
+    (globalThis as unknown as { chrome: { storage: { local: { set(v: object): Promise<void> } } } }).chrome.storage.local.set({
+      'e2e.captureStallMs': 3000,
+    }),
+  );
+  x.stopPagingAfter(1);
+  const page = await openApp(sw, context);
+  const row = await connectAndSettle(sw, page, x);
+
+  expect(await call(sw, 'itemCount', 'x')).toBe(20);
+  await expect(row).toContainText("didn't load more");
+  await expect(row).not.toContainText("couldn't reach");
+  const state = await stateOf(sw);
+  expect(state?.error).toBeUndefined();
+  expect(state?.consecutiveFailures ?? 0).toBe(0);
+  expect(state?.firstImportDone).toBe(false);
+  expect(state?.lastFullImport).toBeUndefined();
+});
+
 test('bookmarks under /i/history are captured', async ({ sw, context, x }) => {
   test.setTimeout(150_000);
   x.historyRedirect(true);

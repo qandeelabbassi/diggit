@@ -97,6 +97,14 @@ function items(n: number): string {
   return `${formatCount(n)} ${plural.select(n) === 'one' ? 'item' : 'items'}`;
 }
 
+/** The fine print of a capture walk that stopped early (never an error): what was kept and who stopped loading. */
+function walkNote(label: string, reason: 'stalled', count: number): string {
+  switch (reason) {
+    case 'stalled':
+      return `Imported your newest ${items(count)}; ${label} didn't load more`;
+  }
+}
+
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
 /** Local short time (`14:05` / `2:05 PM`); recent ICU puts a narrow no-break space before AM/PM, so normalise it. */
@@ -462,7 +470,9 @@ export function deriveStatus(row: SyncStateRow | undefined, ctx: StatusContext):
   // A walk that stopped early says so plainly (never an error); otherwise the cap note, then the
   // platform's standing note about how it syncs.
   const finePrint =
-    row.partialImport && copy.partialNote
+    row.partialImport?.reason !== undefined
+      ? walkNote(copy.label, row.partialImport.reason, ctx.count)
+      : row.partialImport && copy.partialNote
       ? copy.partialNote(row.partialImport.lists)
       : row.lastFullImport?.outcome === 'hitCap'
         ? copy.hitCapNote

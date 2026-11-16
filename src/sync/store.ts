@@ -170,9 +170,10 @@ export interface FinishJob {
   drained?: boolean;
   /**
    * The platform let Diggit read only the top of these lists this run. The job is cleared and
-   * `partialImport` recorded; `firstImportDone` and `lastFullImport` stay as they were.
+   * `partialImport` recorded (with its `reason` when the connector gave one); `firstImportDone` and
+   * `lastFullImport` stay as they were.
    */
-  partial?: { lists: string[] };
+  partial?: { lists: string[]; reason?: 'stalled' };
 }
 
 /** The ordered set union of two lists: stored order first, new entries appended. */
@@ -300,7 +301,13 @@ export async function commitPage(
             // A partial finish records which lists stopped early; any walk that ends clears the note.
             // A drained read proves nothing about recovery, so it leaves the note as it was.
             ...(finish.partial
-              ? { partialImport: { at: finish.at, lists: finish.partial.lists } }
+              ? {
+                  partialImport: {
+                    at: finish.at,
+                    lists: finish.partial.lists,
+                    ...(finish.partial.reason ? { reason: finish.partial.reason } : {}),
+                  },
+                }
               : finish.drained
                 ? {}
                 : { partialImport: undefined }),
