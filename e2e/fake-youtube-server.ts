@@ -47,6 +47,8 @@ export interface FakeYouTube {
   requests(): LoggedRequest[];
   /** Sets how the continuation answers from now on. */
   continuation(mode: ContinuationMode): void;
+  /** Saves `count` brand-new videos on top of Watch Later (newest first); returns their titles, each with a unique word. */
+  addNewOnTop(count: number): string[];
   /** Throws on any request off the read paths, any POST off the browse endpoint, or any write trap. */
   assertReadOnly(): void;
   close(): Promise<void>;
@@ -69,6 +71,9 @@ function withoutContinuation<T>(value: T): T {
   return value;
 }
 
+/** One distinct word per added video, so a spec can find exactly that video. */
+const UNIQUE_WORDS = ['quokka', 'pangolin', 'axolotl', 'narwhal', 'capybara', 'okapi'];
+
 const sha1 = (text: string) => createHash('sha1').update(text).digest('hex');
 
 export async function startFakeYouTube(): Promise<FakeYouTube> {
@@ -80,10 +85,42 @@ export async function startFakeYouTube(): Promise<FakeYouTube> {
 
   const log: LoggedRequest[] = [];
   let mode: ContinuationMode = 'accept';
+  /** Videos saved to Watch Later since the server started, newest first. */
+  const added: { videoId: string; title: string }[] = [];
+
+  /** Watch Later's first page with the added videos on top: each is a clone of the first fixture video. */
+  const wlWithAdded = (): unknown => {
+    const data = JSON.parse(JSON.stringify(wl.initialData)) as unknown;
+    const find = (value: unknown): unknown[] | undefined => {
+      if (Array.isArray(value)) {
+        if (value.some((entry) => typeof entry === 'object' && entry !== null && 'playlistVideoRenderer' in entry)) return value;
+        for (const entry of value) {
+          const found = find(entry);
+          if (found) return found;
+        }
+      } else if (typeof value === 'object' && value !== null) {
+        for (const entry of Object.values(value)) {
+          const found = find(entry);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
+    const contents = find(data);
+    const template = contents?.find((entry) => typeof entry === 'object' && entry !== null && 'playlistVideoRenderer' in entry) as
+      | { playlistVideoRenderer: Record<string, unknown> }
+      | undefined;
+    if (!contents || !template) throw new Error('fake youtube: no playlistVideoRenderer in the Watch Later fixture');
+    const clones = added.map(({ videoId, title }) => ({
+      playlistVideoRenderer: { ...template.playlistVideoRenderer, videoId, title: { runs: [{ text: title }] } },
+    }));
+    contents.unshift(...clones);
+    return data;
+  };
 
   const listPage = (list: string, asTag: boolean): string => {
     const source = list === 'LL' ? ll : wl;
-    const data = JSON.stringify(list === 'LL' ? llOnePage : source.initialData);
+    const data = JSON.stringify(list === 'LL' ? llOnePage : added.length > 0 ? wlWithAdded() : source.initialData);
     const { INNERTUBE_CONTEXT, ...rest } = source.ytcfg;
     // The site calls ytcfg.set more than once and merges the results; so does the extension.
     const config =
@@ -206,6 +243,16 @@ export async function startFakeYouTube(): Promise<FakeYouTube> {
     requests: () => log.map((entry) => ({ ...entry, ...(entry.bodyKeys ? { bodyKeys: [...entry.bodyKeys] } : {}) })),
     continuation: (next) => {
       mode = next;
+    },
+    addNewOnTop: (count) => {
+      const titles: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const n = added.length + 1;
+        const title = `Fresh isolation video ${UNIQUE_WORDS[(n - 1) % UNIQUE_WORDS.length]} about sourdough`;
+        added.unshift({ videoId: `SynNew${String(n).padStart(5, '0')}`, title });
+        titles.push(title);
+      }
+      return titles;
     },
     assertReadOnly() {
       for (const entry of log) {
