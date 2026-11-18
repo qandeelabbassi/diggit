@@ -49,7 +49,8 @@ export function LinkedInConsentDialog({ open, onOpenChange, waiting, onConfirm }
           <AlertDialogTitle>Turn on LinkedIn?</AlertDialogTitle>
           <AlertDialogDescription render={<div />}>
             <p>Please read this first.</p>
-            <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-sm text-foreground">
+            {/* text-left: the dialog header centres its text below the sm breakpoint, which parts the bullets from their lines. */}
+            <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-left text-sm text-foreground">
               {LINKEDIN_NOTICE.map((statement) => (
                 <li key={statement}>{statement}</li>
               ))}
