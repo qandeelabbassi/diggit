@@ -76,6 +76,7 @@ Account name: LinkedIn, pending run 2 (the row fell back to "LinkedIn account" i
 - LinkedIn: the real "Show more results" markup and batch pacing are unconfirmed (run 2).
 - X, LinkedIn and YouTube: account names pending run 2.
 - All platforms: no live fixtures committed (dropped by user decision 2026-11-15; paging is covered by fakes).
+- X: a long Sync now import fails part-way with "Diggit couldn't reach X" and the window closes (run 2, 2026-11-19; it pages fine at first). Likely cause: the X read throws `network` on the first failed page read (`drain` in `src/sync/capture-session.ts`), while LinkedIn's `readDom` treats a failed read as "nothing yet" and lets the stall timer decide. The user saw it more often after the small window changed state ("converted to popup"); not confirmed as the trigger. The internal reason is not recorded, so which of `capture-script-failed` / `capture-load-timeout` fired is unverified. Fix: retry a failed read like `readDom`, record the reason code, and make the error row say Sync now continues the full import (an automatic retry reads only the newest 20).
 
 ## Run 2 live check
 
