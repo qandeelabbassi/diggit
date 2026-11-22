@@ -1,0 +1,49 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-11-22T13:09:12.000Z",
+  "phase": "04",
+  "phase_name": "YouTube, X and LinkedIn",
+  "phase_dir": ".planning/phases/04-youtube-x-and-linkedin",
+  "plan": "04-11e + 04-12",
+  "task": 3,
+  "total_tasks": 3,
+  "status": "paused",
+  "completed_tasks": [
+    {"id": "04-01..04-11d", "name": "All earlier Phase 4 plans", "status": "done", "commit": "7b35e30"},
+    {"id": "04-11e T1", "name": "LinkedIn notice five statements, privacy notes", "status": "done", "commit": "f042683"},
+    {"id": "04-11e T2", "name": "UI-SPEC 04-11 addendum, 04-SPIKE verdicts/assumptions/limits", "status": "done", "commit": "866b3ac"},
+    {"id": "04-12 T1", "name": "X logged out leaves Reddit and YouTube syncing; three strikes pause only X", "status": "done", "commit": "e288931"},
+    {"id": "04-12 T2", "name": "Platform invariant (every available platform is a complete connector)", "status": "done", "commit": "0475003"},
+    {"id": "04-12 T3", "name": "Kitchen sink Phase 4 view, sink.spec, baselines (automated part)", "status": "done", "commit": "866ecb7"},
+    {"id": "04-12 docs", "name": "04-12-SUMMARY.md with live UAT pending, deferred-items.md", "status": "done", "commit": "97dda7a"},
+    {"id": "open-issue", "name": "X long-import network failure recorded as open issue", "status": "done", "commit": "638642b"}
+  ],
+  "remaining_tasks": [
+    {"id": "04-11e T3 + 04-12 T3 UAT", "name": "Combined live check in the user's own Chrome (spike build)", "status": "in_progress", "progress": "User ran X and LinkedIn partly: X pages at first then fails with 'couldn't reach X' (recorded as open issue); LinkedIn works reliably. Other answers not yet given."},
+    {"id": "04-11e continuation", "name": "Record live results in 04-SPIKE.md, set switches, run verify, write 04-11e-SUMMARY.md", "status": "not_started"},
+    {"id": "wave 11/12 tracking", "name": "roadmap.update-plan-progress + requirements.mark-complete (CONN-02, CONN-04, CONN-05, SYNC-04, SYNC-08) + tracking commit", "status": "not_started"},
+    {"id": "phase close", "name": "aggregate_results, verify_phase_goal (security gate, code review gate, regression gate, gsd-verifier), phase.complete, transition", "status": "not_started"}
+  ],
+  "blockers": [
+    {"description": "X Sync now import fails part-way with 'Diggit couldn't reach X' and the window closes. Likely drain() in src/sync/capture-session.ts throws network on the first failed executeScript, unlike LinkedIn's readDom. Deferred by user decision as an open issue (04-SPIKE.md Open Issues; deferred-items.md item 3). Does not block the phase.", "type": "technical", "workaround": "Fix later: treat a failed drain as an empty poll, store/log the reason code, change the X network error copy to say Sync now continues the full import."}
+  ],
+  "async_jobs": [],
+  "human_actions_pending": [
+    {"action": "Finish the simplified live check with the spike build (.output/chrome-mv3-spike, rebuild with `pnpm exec wxt build --mode spike`): REQUIRED minimized-X answer (minimize the small window ~1 min during an X Sync now; did the count keep rising?). Optional: X count reached / past 20 / minutes per 100 / handle shown; LinkedIn reached end / count matches / minutes per 100 / name shown; YouTube name shown; items searchable alongside Reddit; saved lists unchanged.", "context": "Decides CAPTURE_WINDOW_MINIMIZABLE, X_PAGING, IMPORT_MINUTES_PER_100 and closes the 04-11e and 04-12 human checks", "blocking": true}
+  ],
+  "decisions": [
+    {"decision": "Run 04-12 before 04-11e's live check and do one combined live check at the end", "rationale": "04-12 does not depend on the live results; switch flips later only need a baseline refresh because the sink takes window-note wording from PLATFORM_COPY", "phase": "04"},
+    {"decision": "Record the X long-import failure as an open issue instead of fixing it now", "rationale": "User decision 2026-11-19", "phase": "04"},
+    {"decision": "Skipped answers in the live check become open issues and do not block the phase", "rationale": "Stated at the checkpoint", "phase": "04"}
+  ],
+  "uncommitted_files": [
+    "?? .planning/milestone.lock",
+    "?? .planning/phases/02-reddit-sync-end-to-end/02-REVIEW-FIX.iter2.md",
+    "?? .planning/phases/02-reddit-sync-end-to-end/02-REVIEW-FIX.iter3.md",
+    "?? .planning/phases/02-reddit-sync-end-to-end/02-REVIEW.iter2.md",
+    "?? .planning/phases/02-reddit-sync-end-to-end/02-REVIEW.iter3.md",
+    "?? .planning/state.json"
+  ],
+  "next_action": "Ask the user for the live check answers (minimized X required). Then spawn the 04-11e continuation gsd-executor (worktree, EXPECTED_BASE = current HEAD) to record results and set switches, then run tracking for waves 11 and 12, then verify_phase_goal and phase.complete.",
+  "context_notes": "Main is at 638642b with all 16 plans' automated work merged; gates passed after the 04-12 merge (992 unit tests; isolation + sink e2e 24 passed; e2e/semantic.spec.ts:275 passes on main, its failure in the 04-12 worktree was environmental). Tracking for waves 11 and 12 was deliberately held until the live check completes."
+}
