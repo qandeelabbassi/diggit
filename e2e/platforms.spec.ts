@@ -59,8 +59,12 @@ test('connect from the sheet', async ({ sw, context, reddit, snapshot }) => {
   const row = await openSheet(page);
   await expect(row).toContainText('Not connected');
 
+  // Park the second saved page: the 250-item import would otherwise be able to start and finish
+  // between two polls of the Syncing… assertion.
+  reddit.hold(1);
   await row.getByRole('button', { name: 'Connect Reddit' }).click();
   await expect(row).toContainText('Syncing…');
+  reddit.release();
   await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
   await expect(row).toContainText(`u/${FAKE_ACCOUNT}`);
   await expect(row.getByRole('button', { name: 'Sync now for Reddit' })).toBeEnabled();
@@ -199,8 +203,14 @@ test('header: Syncing… during import, nothing after, finish toast exactly once
   const page = await openApp(sw, context);
   const indicator = page.getByRole('status').filter({ hasText: /Syncing…/ });
   const row = await openSheet(page);
+  // The import is parked on its second page until the indicator has been seen, so the check
+  // cannot race an import that starts and ends between two polls (the indicator itself keeps
+  // Syncing… for about 500 ms, then is gone for good).
+  reddit.hold(1);
   await row.getByRole('button', { name: 'Connect Reddit' }).click();
   await expect(indicator).toBeVisible();
+  await expect(row).toContainText('Syncing…');
+  reddit.release();
   await expect(row).toContainText('Synced just now · 250 items', { timeout: 60_000 });
   await expect(page.getByText('Reddit import finished. 250 items are searchable.')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /Syncing…|needs attention/ })).toHaveCount(0);

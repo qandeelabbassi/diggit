@@ -12,7 +12,7 @@ export const FAKE_ACCOUNT = 'diggit_tester';
 export const SESSION_COOKIE = 'reddit_session';
 
 // '/' and '/favicon.ico' are what a tab opened on the origin requests by itself (tab-fetch specs).
-const ALLOWED_PATHS = new Set(['/', '/favicon.ico','/api/me.json', `/user/${FAKE_ACCOUNT}/saved.json`]);
+const ALLOWED_PATHS = new Set(['/', '/favicon.ico', '/api/me.json', `/user/${FAKE_ACCOUNT}/saved.json`]);
 const WRITE_TRAPS = new Set(['/api/unsave', '/api/save', '/api/vote']);
 const PAGE_SIZE = 100;
 
@@ -108,6 +108,16 @@ export interface FakeReddit {
   rateLimit(seconds: number, afterSaved?: number): void;
   schemaChange(afterSaved?: number): void;
   restore(): void;
+  /**
+   * Parks every saved.json response once `afterSaved` saved pages have been served (default 1:
+   * the first page lands, the second request waits). The response is computed when the request
+   * arrives, so it is exactly what an unparked request would have received. me.json, the root
+   * page and the write traps answer as usual. Lets a spec observe a transient state (the header
+   * "Syncing…") that a fast fixture import would otherwise skip past between two polls.
+   */
+  hold(afterSaved?: number): void;
+  /** Answers every parked request with its computed response and stops parking. */
+  release(): void;
   /** Removes these fullnames from the saved list (the user unsaved them on Reddit). */
   drop(names: string[]): void;
   /** Prepends `n` new saves, newest first, each with a unique word in its body. Returns their names. */
@@ -125,6 +135,80 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
   let fault: { fault: Fault; afterSaved: number } | null = null;
   let savedServed = 0;
 
+  type Answer = { status: number; headers: Record<string, string>; body: string };
+  let held: { afterSaved: number } | null = null;
+  const parked: Array<() => void> = [];
+
+  const answer = (req: http.IncomingMessage, url: URL, cookiePresent: boolean): Answer => {
+    const json = (status: number, body: unknown): Answer => ({
+      status,
+      headers: { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' },
+      body: JSON.stringify(body),
+    });
+    const forbidden = (): Answer => ({
+      status: 403,
+      headers: { 'content-type': 'text/html; charset=UTF-8' },
+      body: '<html><body>Forbidden</body></html>',
+    });
+
+    // Write traps: each would change the saved list, so touching one is a test failure.
+    if (WRITE_TRAPS.has(url.pathname)) {
+      children.pop();
+      return json(200, {});
+    }
+
+    // Injected failures apply to the two API endpoints only, after the configured number of pages.
+    const isApi = url.pathname === '/api/me.json' || url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`;
+    if (req.method === 'GET' && isApi && fault && savedServed >= fault.afterSaved) {
+      const active = fault.fault;
+      if (active.kind === 'logout') return forbidden();
+      if (active.kind === 'rateLimit') {
+        return {
+          status: 429,
+          headers: { 'content-type': 'application/json; charset=UTF-8', 'retry-after': String(active.seconds) },
+          body: JSON.stringify({ message: 'Too Many Requests', error: 429 }),
+        };
+      }
+      return json(200, { kind: 'Listing', data: { items: [], cursor: null } });
+    }
+    if (req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`) savedServed += 1;
+
+    // A plain page a tab can be opened on, so the tab-fetch transport has an origin to run in.
+    if (req.method === 'GET' && url.pathname === '/') {
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=UTF-8' },
+        body: '<!doctype html><html><head><title>Fake Reddit</title></head><body>fake reddit</body></html>',
+      };
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/me.json') {
+      if (!cookiePresent) return forbidden();
+      return json(200, { kind: 't2', data: { name: FAKE_ACCOUNT } });
+    }
+
+    if (req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`) {
+      if (!cookiePresent) return forbidden();
+      const after = url.searchParams.get('after');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? PAGE_SIZE) || PAGE_SIZE, PAGE_SIZE);
+      const start = after ? children.findIndex((c) => c.data.name === after) + 1 : 0;
+      const slice = children.slice(start, start + limit);
+      const last = slice.at(-1);
+      const more = start + slice.length < children.length;
+      return json(200, {
+        kind: 'Listing',
+        data: {
+          after: more && last ? (last.data.name as string) : null,
+          before: null,
+          dist: slice.length,
+          children: slice,
+        },
+      });
+    }
+
+    return { status: 404, headers: { 'content-type': 'text/plain' }, body: 'not found' };
+  };
+
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://fake.invalid');
     const cookiePresent = (req.headers.cookie ?? '').split(/;\s*/).some((c) => c.startsWith(`${SESSION_COOKIE}=`));
@@ -140,79 +224,20 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
       secFetchSite: header('sec-fetch-site'),
     });
 
-    const json = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify(body));
+    const park = req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json` && held !== null && savedServed >= held.afterSaved;
+    const result = answer(req, url, cookiePresent);
+    const send = () => {
+      res.writeHead(result.status, result.headers);
+      res.end(result.body);
     };
-
-    // Write traps: each would change the saved list, so touching one is a test failure.
-    if (WRITE_TRAPS.has(url.pathname)) {
-      children.pop();
-      json(200, {});
-      return;
-    }
-
-    // Injected failures apply to the two API endpoints only, after the configured number of pages.
-    const isApi = url.pathname === '/api/me.json' || url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`;
-    if (req.method === 'GET' && isApi && fault && savedServed >= fault.afterSaved) {
-      const active = fault.fault;
-      if (active.kind === 'logout') {
-        res.writeHead(403, { 'content-type': 'text/html; charset=UTF-8' });
-        res.end('<html><body>Forbidden</body></html>');
-      } else if (active.kind === 'rateLimit') {
-        res.writeHead(429, { 'content-type': 'application/json; charset=UTF-8', 'retry-after': String(active.seconds) });
-        res.end(JSON.stringify({ message: 'Too Many Requests', error: 429 }));
-      } else {
-        json(200, { kind: 'Listing', data: { items: [], cursor: null } });
-      }
-      return;
-    }
-    if (req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`) savedServed += 1;
-
-    // A plain page a tab can be opened on, so the tab-fetch transport has an origin to run in.
-    if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=UTF-8' });
-      res.end('<!doctype html><html><head><title>Fake Reddit</title></head><body>fake reddit</body></html>');
-      return;
-    }
-
-    if (req.method === 'GET' && url.pathname === '/api/me.json') {
-      if (!cookiePresent) {
-        res.writeHead(403, { 'content-type': 'text/html; charset=UTF-8' });
-        res.end('<html><body>Forbidden</body></html>');
-        return;
-      }
-      json(200, { kind: 't2', data: { name: FAKE_ACCOUNT } });
-      return;
-    }
-
-    if (req.method === 'GET' && url.pathname === `/user/${FAKE_ACCOUNT}/saved.json`) {
-      if (!cookiePresent) {
-        res.writeHead(403, { 'content-type': 'text/html; charset=UTF-8' });
-        res.end('<html><body>Forbidden</body></html>');
-        return;
-      }
-      const after = url.searchParams.get('after');
-      const limit = Math.min(Number(url.searchParams.get('limit') ?? PAGE_SIZE) || PAGE_SIZE, PAGE_SIZE);
-      const start = after ? children.findIndex((c) => c.data.name === after) + 1 : 0;
-      const slice = children.slice(start, start + limit);
-      const last = slice.at(-1);
-      const more = start + slice.length < children.length;
-      json(200, {
-        kind: 'Listing',
-        data: {
-          after: more && last ? (last.data.name as string) : null,
-          before: null,
-          dist: slice.length,
-          children: slice,
-        },
-      });
-      return;
-    }
-
-    res.writeHead(404, { 'content-type': 'text/plain' });
-    res.end('not found');
+    if (park) parked.push(send);
+    else send();
   });
+
+  const release = () => {
+    held = null;
+    for (const send of parked.splice(0)) send();
+  };
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -234,6 +259,10 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
     restore: () => {
       fault = null;
     },
+    hold: (afterSaved = 1) => {
+      held = { afterSaved };
+    },
+    release,
     drop: (names) => {
       const gone = new Set(names);
       for (let i = children.length - 1; i >= 0; i--) {
@@ -280,6 +309,8 @@ export async function startFakeReddit({ count = 250 }: { count?: number } = {}):
     },
     close: () =>
       new Promise<void>((resolve) => {
+        // A parked socket must not block server.close().
+        release();
         server.closeAllConnections();
         server.close(() => resolve());
       }),
