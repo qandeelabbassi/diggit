@@ -1,5 +1,6 @@
 // Model files for on-device embedding (EMB-01, QUAL-02). Build-time only, never run by `pnpm install`.
 //   node scripts/fetch-models.mjs                       download + verify every candidate and the re-ranker into eval/models/
+//   node scripts/fetch-models.mjs --only <key>          download + verify one manifest model into eval/models/ (CI uses it for the shipped model)
 //   node scripts/fetch-models.mjs --ship <key> [--with-reranker]
 //                                                       COPY ONLY from eval/models into public/models/ (never downloads)
 // Every file is pinned to a repository revision sha and verified by the full sha256 of its bytes (LFS oid)
@@ -159,6 +160,24 @@ function ship(key, withReranker) {
   }
 }
 
+/**
+ * Pure selection of the manifest keys to download: every key, or only the one named by `--only <key>`.
+ * Throws (never exits, never touches the network or disk) on a missing or unknown key.
+ */
+export function selectModelKeys(args, manifest = MANIFEST) {
+  const keys = Object.keys(manifest);
+  const at = args.indexOf('--only');
+  if (at === -1) return keys;
+  const value = args[at + 1];
+  if (value === undefined || value.startsWith('--')) {
+    throw new Error(`--only needs a model key (missing); valid keys: ${keys.join(', ')}`);
+  }
+  if (!keys.includes(value)) {
+    throw new Error(`--only got unknown model key "${value}"; valid keys: ${keys.join(', ')}`);
+  }
+  return [value];
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const shipAt = args.indexOf('--ship');
@@ -166,7 +185,14 @@ async function main() {
     ship(args[shipAt + 1] ?? '', args.includes('--with-reranker'));
     return;
   }
-  for (const model of Object.values(MANIFEST)) {
+  let keys;
+  try {
+    keys = selectModelKeys(args);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  for (const key of keys) {
+    const model = MANIFEST[key];
     for (const entry of model.files) await download(model, entry);
   }
 }
