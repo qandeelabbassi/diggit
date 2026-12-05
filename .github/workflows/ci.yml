@@ -1,0 +1,49 @@
+# CI for Diggit.
+#
+# Jobs:
+#   check - lint, typecheck and unit tests (the same gate as `pnpm check`).
+#   e2e   - added in a follow-up commit: Playwright suite against the e2e build.
+#
+# CI never contacts X, Reddit, YouTube or LinkedIn: the e2e suite uses the
+# local fixture servers in e2e/fake-*-server.ts only.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer run on the same ref cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pnpm version comes from package.json `packageManager` (pnpm@10.34.9);
+      # setting a `version` input as well makes the action fail on a mismatch.
+      - uses: pnpm/action-setup@v6
+
+      # Must come after pnpm/action-setup: the pnpm cache needs pnpm on PATH.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # postinstall runs `wxt prepare`, which generates the .wxt types that typecheck needs.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
