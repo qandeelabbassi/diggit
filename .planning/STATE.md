@@ -4,10 +4,10 @@ current_phase: 04
 current_phase_name: YouTube, X and LinkedIn
 status: executing
 stopped_at: context exhaustion at 79% (2026-11-14)
-last_updated: "2026-12-05T20:03:00.974Z"
+last_updated: "2026-12-05T21:34:20.537Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 04 execution started
-state_head: fde6e93c08dbb448420fb3027d6d82ca29e1fa61
+state_head: 6665335517fc982ab3f915596f2db55e1950b210
 progress:
   total_phases: 7
   completed_phases: 2
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-02)
 Phase: 04 (YouTube, X and LinkedIn) — EXECUTING
 Plan: 11 of 16
 Status: Executing Phase 04
-Last activity: 2026-12-06 - Completed quick task 261206-0qv: Add GitHub Actions CI workflow
+Last activity: 2026-12-06 - Completed quick task 261206-1go: Fix CI flakes and add Linux baselines
 
 Progress: [███░░░░░░░] 29%
 
@@ -106,6 +106,7 @@ None yet.
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261206-0qv | Add GitHub Actions CI workflow (PR #1) | 2026-12-06 | fde6e93 | [261206-0qv-add-github-actions-ci-workflow](./quick/261206-0qv-add-github-actions-ci-workflow/) |
+| 261206-1go | Fix 3 flaky e2e tests, add Linux screenshot baselines (PR #1 review) | 2026-12-06 | 6665335 | [261206-1go-fix-ci-flakes-and-add-linux-baselines](./quick/261206-1go-fix-ci-flakes-and-add-linux-baselines/) |
 
 ## Deferred Items
 
