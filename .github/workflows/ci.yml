@@ -1,0 +1,87 @@
+# CI for Diggit.
+#
+# Jobs:
+#   check - lint, typecheck and unit tests (the same gate as `pnpm check`).
+#   e2e   - uses the shared setup action (.github/actions/e2e-setup), which recreates the
+#           gitignored runtime assets (public/ort, public/models with only the shipped model,
+#           sha-verified) and installs Playwright, then builds both variants and runs the
+#           Playwright suite headless. Screenshots are compared against the
+#           *-chromium-linux.png baselines; regenerate them with
+#           .github/workflows/update-snapshots.yml (the `update-snapshots` PR label or
+#           workflow_dispatch). The PW_IGNORE_SNAPSHOTS=1 opt-out in playwright.config.ts is for
+#           emergencies only.
+#
+# CI never contacts X, Reddit, YouTube or LinkedIn: the e2e suite uses the
+# local fixture servers in e2e/fake-*-server.ts only.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer run on the same ref cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pnpm version comes from package.json `packageManager` (pnpm@10.34.9);
+      # setting a `version` input as well makes the action fail on a mismatch.
+      - uses: pnpm/action-setup@v6
+
+      # Must come after pnpm/action-setup: the pnpm cache needs pnpm on PATH.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # postinstall runs `wxt prepare`, which generates the .wxt types that typecheck needs.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm, Node, install, ORT copy, shipped model (cached, sha-verified), Playwright chromium.
+      - uses: ./.github/actions/e2e-setup
+
+      # Runs verify-assets and the production build.
+      - run: pnpm build
+
+      # Writes .output/chrome-mv3-e2e, which e2e/fixtures.ts loads.
+      - run: pnpm build:e2e
+
+      # The suite is headless via e2e/fixtures.ts. CI=true turns on the html reporter, and the
+      # opt-in eval specs skip themselves. Screenshots are compared against the committed
+      # *-chromium-linux.png baselines.
+      - run: pnpm exec playwright test
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore

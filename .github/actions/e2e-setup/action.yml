@@ -1,0 +1,59 @@
+# Shared setup for every job that runs the Playwright suite (the CI e2e job and the
+# "Update Linux screenshots" workflow): toolchain, install, gitignored runtime assets and the
+# Playwright browser. Callers run the builds themselves (`pnpm build` / `pnpm build:e2e`)
+# because they differ, and must check out the repository first.
+name: E2E setup
+description: Install dependencies, restore the gitignored runtime assets (ORT, shipped model) and install Playwright chromium.
+
+runs:
+  using: composite
+  steps:
+    # The pnpm version comes from package.json `packageManager` (pnpm@10.34.9).
+    - uses: pnpm/action-setup@v6
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: pnpm
+
+    # postinstall runs `wxt prepare`.
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+
+    # Copies and sha-checks the ORT asyncify pair from node_modules into public/ort; no network.
+    - run: pnpm ort:copy
+      shell: bash
+
+    # The key comes from src/embed/config.ts SHIPPED_MODEL through scripts/verify-assets.mjs,
+    # so CI never hard-codes it.
+    - name: Resolve shipped model
+      id: model
+      shell: bash
+      run: |
+        KEY=$(node --input-type=module -e "const { shippedModel } = await import('./scripts/verify-assets.mjs'); console.log(shippedModel().key)")
+        echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+    # A restored cache is still re-verified by sha in the next two steps.
+    - uses: actions/cache@v6
+      with:
+        path: eval/models
+        key: models-${{ runner.os }}-${{ hashFiles('scripts/fetch-models.mjs', 'src/embed/config.ts') }}
+
+    # Downloads only missing or mismatched files from huggingface.co at the pinned revision
+    # and refuses any file whose hash does not match.
+    - name: Fetch shipped model
+      shell: bash
+      env:
+        MODEL_KEY: ${{ steps.model.outputs.key }}
+      run: node scripts/fetch-models.mjs --only "$MODEL_KEY"
+
+    # Copies the verified model into public/models. No --with-reranker: the re-ranker is only
+    # used by the opt-in eval-latency spec.
+    - name: Ship shipped model
+      shell: bash
+      env:
+        MODEL_KEY: ${{ steps.model.outputs.key }}
+      run: node scripts/fetch-models.mjs --ship "$MODEL_KEY"
+
+    - run: pnpm exec playwright install --with-deps chromium
+      shell: bash

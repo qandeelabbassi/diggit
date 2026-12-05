@@ -287,11 +287,15 @@ test('swap: the merged list replaces the keyword list silently and the selection
 
   await holdSemantic(page, true);
   await search.fill('pricing agencies');
+  // Wait for the keyword result of THIS query before counting: right after the fill the browse rows are still
+  // on screen and then blank for a moment ("Getting search ready…") until the keyword reply is applied, so a
+  // first-row check plus an immediate count can sample either state.
+  await expect(page.getByText(/results? for “pricing agencies”/)).toBeVisible();
   await expect(page.getByTestId('item-row').first()).toBeVisible();
   await expect(page.getByText('Similar in meaning')).toHaveCount(0);
   const rows = page.getByTestId('item-row');
+  await expect.poll(() => rows.count()).toBeGreaterThan(0);
   const keywordCount = await rows.count();
-  expect(keywordCount).toBeGreaterThan(0);
 
   // Before any arrow key the selection is row 1; after one it is pinned to an item id.
   await search.press('ArrowDown');

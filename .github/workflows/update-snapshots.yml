@@ -1,0 +1,100 @@
+# Update Linux screenshots.
+#
+# Generates the `*-chromium-linux.png` baselines for e2e/sink.spec.ts and
+# e2e/eval-helper.spec.ts on the same runner image CI uses (ubuntu-latest), and uploads them as
+# the `linux-snapshots` artifact. It never produces or touches darwin files, and it never
+# commits anything: a person downloads the artifact, reviews the PNGs and commits them.
+#
+# Triggers:
+#   workflow_dispatch  - choose a ref and an update mode. A dispatch only works once this file is
+#                        on the default branch.
+#   pull_request labeled with `update-snapshots` - runs the PR's own copy of this file, which is
+#                        why it exists: it works before the workflow is merged. (Not
+#                        pull_request_target: fork code runs with a read-only token and no secrets.)
+#
+# Regenerating later:
+#   1. Add the `update-snapshots` label to a PR (remove it first if it is already there), or,
+#      after merge, run: gh workflow run update-snapshots.yml --ref BRANCH -f mode=changed
+#   2. gh run download RUN_ID -n linux-snapshots -D <an empty directory>
+#   3. Copy only the *-chromium-linux.png files into e2e/SPEC-snapshots/, review them, commit.
+#
+# A GitHub ubuntu-latest image bump (fonts, libraries) can change rendering and require
+# regenerating the baselines.
+name: Update Linux screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA; empty means the ref the run was dispatched on
+        type: string
+        required: false
+        default: ''
+      mode:
+        description: Playwright --update-snapshots mode
+        type: choice
+        options: [changed, missing, all]
+        default: changed
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-snapshots-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Generate Linux baselines
+    # Same label as the ci.yml e2e job: baselines are tied to the runner image.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'update-snapshots'
+    steps:
+      # An empty ref makes checkout use the event ref.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || inputs.ref }}
+
+      - uses: ./.github/actions/e2e-setup
+
+      # Writes .output/chrome-mv3-e2e, which e2e/fixtures.ts loads.
+      - run: pnpm build:e2e
+
+      # PW_IGNORE_SNAPSHOTS is deliberately not set: comparison and writing must be active.
+      # Inputs reach the shell only through env, never as an expression inside run.
+      - name: Update Linux screenshots
+        env:
+          UPDATE_MODE: ${{ inputs.mode || 'changed' }}
+        run: pnpm exec playwright test e2e/sink.spec.ts e2e/eval-helper.spec.ts --update-snapshots="$UPDATE_MODE"
+
+      - name: List generated baselines
+        if: always()
+        run: |
+          {
+            echo "### Linux baselines"
+            echo
+            find e2e -name '*-chromium-linux.png' | sort | sed 's/^/- /'
+            echo
+            echo "Count: $(find e2e -name '*-chromium-linux.png' | wc -l | tr -d ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-snapshots
+          path: e2e/*-snapshots/*-chromium-linux.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: update-snapshots-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
