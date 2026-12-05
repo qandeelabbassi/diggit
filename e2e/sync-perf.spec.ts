@@ -32,8 +32,15 @@ const test = base.extend<{ reddit: FakeReddit; snapshot: SavedChild[] }>({
   },
 });
 
+interface LongTask {
+  start: number;
+  duration: number;
+}
+
 interface Trace {
-  long: { start: number; duration: number }[];
+  long: LongTask[];
+  /** performance.now() when the scroll began: tasks that started before it belong to the import phase. */
+  scrollStart: number;
   frames: number[];
   domRows: number;
   scrolled: number;
@@ -44,7 +51,11 @@ interface Trace {
  * empty library while 1,000 fake Reddit saves import (so live reconciliation, the first-run to list
  * switch and the status line are all inside the window), then the finished list is scrolled. A
  * non-buffered long-task observer runs for the whole window; the longtask API only reports tasks
- * over 50 ms, so any entry is a failure.
+ * over 50 ms (whole-ms durations, so `duration: 50` means 50.x ms), so any entry inside the window
+ * is a failure. The window is bounded by entry START time, not by when the entry was delivered:
+ * longtask entries arrive asynchronously, so clearing the array after the calibration could keep
+ * or drop a task that started on the other side of the boundary. Page start-up work (first paint,
+ * the calibration block itself) starts before `windowStart` and is not counted.
  */
 test('1,000-item import then scroll: no long task over 50 ms and the count reads 1,000', async ({
   sw,
@@ -98,9 +109,14 @@ test('1,000-item import then scroll: no long task over 50 ms and the count reads
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __long: unknown[] }).__long.length), { timeout: 5_000 })
     .toBeGreaterThan(0);
-  await page.evaluate(() => {
-    (window as unknown as { __long: unknown[] }).__long.length = 0;
-  });
+  // The measurement window starts after the calibration entry was delivered and two frames have
+  // passed; only tasks that START at or after it count.
+  const windowStart = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now()))),
+      ),
+  );
 
   expect(((await hook(sw, 'connect', 'reddit')) as { ok: boolean }).ok).toBe(true);
   await expect.poll(() => hook<number>(sw, 'itemCount', 'reddit'), { timeout: 60_000 }).toBe(TOTAL);
@@ -119,6 +135,7 @@ test('1,000-item import then scroll: no long task over 50 ms and the count reads
   const trace = await page.evaluate(
     () =>
       new Promise<Trace>((resolve) => {
+        const scrollStart = performance.now();
         const frames: number[] = [];
         let last = performance.now();
         let step = 0;
@@ -135,9 +152,14 @@ test('1,000-item import then scroll: no long task over 50 ms and the count reads
               __long: Trace['long'];
               __observer: PerformanceObserver;
             };
+            // Entries the observer has queued but not yet delivered still count.
+            for (const entry of holder.__observer.takeRecords()) {
+              holder.__long.push({ start: entry.startTime, duration: entry.duration });
+            }
             holder.__observer.disconnect();
             resolve({
               long: holder.__long,
+              scrollStart,
               frames,
               domRows: document.querySelectorAll('[role="option"]').length,
               scrolled: window.scrollY,
@@ -150,14 +172,28 @@ test('1,000-item import then scroll: no long task over 50 ms and the count reads
 
   const sorted = [...trace.frames].sort((a, b) => a - b);
   const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
-  const summary = { longTasks: trace.long, frameCount: trace.frames.length, p95FrameMs: p95, domRows: trace.domRows, scrolledPx: trace.scrolled };
+  const inWindow = trace.long.filter((task) => task.start >= windowStart);
+  const importPhase = inWindow.filter((task) => task.start < trace.scrollStart);
+  const scrollPhase = inWindow.filter((task) => task.start >= trace.scrollStart);
+  const summary = {
+    windowStart,
+    scrollStart: trace.scrollStart,
+    allEntries: trace.long,
+    importPhaseLongTasks: importPhase,
+    scrollPhaseLongTasks: scrollPhase,
+    frameCount: trace.frames.length,
+    p95FrameMs: p95,
+    domRows: trace.domRows,
+    scrolledPx: trace.scrolled,
+  };
   await testInfo.attach('sync-scroll-trace.json', { body: JSON.stringify(summary, null, 2), contentType: 'application/json' });
   console.log(`sync-perf trace: ${JSON.stringify(summary)}`);
 
   // 1,000 rows of 128px: the scroll really travelled a long way and the list stayed virtualised.
   expect(trace.scrolled).toBeGreaterThan(40_000);
   expect(trace.domRows).toBeLessThan(40);
-  expect(trace.long).toEqual([]);
+  expect(importPhase).toEqual([]);
+  expect(scrollPhase).toEqual([]);
   expect(p95).toBeLessThan(20);
 
   // The count is still right after the scroll (nothing was lost or duplicated by live reconciliation).
