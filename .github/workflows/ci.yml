@@ -2,9 +2,11 @@
 #
 # Jobs:
 #   check - lint, typecheck and unit tests (the same gate as `pnpm check`).
-#   e2e   - recreates the gitignored runtime assets (public/ort, public/models with only
-#           the shipped model, sha-verified), builds both variants and runs the Playwright
-#           suite headless. Screenshot assertions are ignored in CI (see playwright.config.ts).
+#   e2e   - uses the shared setup action (.github/actions/e2e-setup), which recreates the
+#           gitignored runtime assets (public/ort, public/models with only the shipped model,
+#           sha-verified) and installs Playwright, then builds both variants and runs the
+#           Playwright suite headless. Screenshot assertions are ignored for now (see
+#           playwright.config.ts).
 #
 # CI never contacts X, Reddit, YouTube or LinkedIn: the e2e suite uses the
 # local fixture servers in e2e/fake-*-server.ts only.
@@ -57,47 +59,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The pnpm version comes from package.json `packageManager` (pnpm@10.34.9).
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # postinstall runs `wxt prepare`.
-      - run: pnpm install --frozen-lockfile
-
-      # Copies and sha-checks the ORT asyncify pair from node_modules into public/ort; no network.
-      - run: pnpm ort:copy
-
-      # The key comes from src/embed/config.ts SHIPPED_MODEL through scripts/verify-assets.mjs,
-      # so CI never hard-codes it.
-      - name: Resolve shipped model
-        id: model
-        run: |
-          KEY=$(node --input-type=module -e "const { shippedModel } = await import('./scripts/verify-assets.mjs'); console.log(shippedModel().key)")
-          echo "key=$KEY" >> "$GITHUB_OUTPUT"
-
-      # A restored cache is still re-verified by sha in the next two steps.
-      - uses: actions/cache@v6
-        with:
-          path: eval/models
-          key: models-${{ runner.os }}-${{ hashFiles('scripts/fetch-models.mjs', 'src/embed/config.ts') }}
-
-      # Downloads only missing or mismatched files from huggingface.co at the pinned revision
-      # and refuses any file whose hash does not match.
-      - name: Fetch shipped model
-        env:
-          MODEL_KEY: ${{ steps.model.outputs.key }}
-        run: node scripts/fetch-models.mjs --only "$MODEL_KEY"
-
-      # Copies the verified model into public/models. No --with-reranker: the re-ranker is only
-      # used by the opt-in eval-latency spec.
-      - name: Ship shipped model
-        env:
-          MODEL_KEY: ${{ steps.model.outputs.key }}
-        run: node scripts/fetch-models.mjs --ship "$MODEL_KEY"
+      # pnpm, Node, install, ORT copy, shipped model (cached, sha-verified), Playwright chromium.
+      - uses: ./.github/actions/e2e-setup
 
       # Runs verify-assets and the production build.
       - run: pnpm build
@@ -105,11 +68,12 @@ jobs:
       # Writes .output/chrome-mv3-e2e, which e2e/fixtures.ts loads.
       - run: pnpm build:e2e
 
-      - run: pnpm exec playwright install --with-deps chromium
-
-      # The suite is headless via e2e/fixtures.ts. CI=true turns on ignoreSnapshots and the
-      # html reporter, and the opt-in eval specs skip themselves.
+      # The suite is headless via e2e/fixtures.ts. CI=true turns on the html reporter, and the
+      # opt-in eval specs skip themselves.
       - run: pnpm exec playwright test
+        env:
+          # Removed by the commit that adds the linux baselines.
+          PW_IGNORE_SNAPSHOTS: '1'
 
       - uses: actions/upload-artifact@v7
         if: failure()
