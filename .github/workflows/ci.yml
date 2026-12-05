@@ -5,8 +5,11 @@
 #   e2e   - uses the shared setup action (.github/actions/e2e-setup), which recreates the
 #           gitignored runtime assets (public/ort, public/models with only the shipped model,
 #           sha-verified) and installs Playwright, then builds both variants and runs the
-#           Playwright suite headless. Screenshot assertions are ignored for now (see
-#           playwright.config.ts).
+#           Playwright suite headless. Screenshots are compared against the
+#           *-chromium-linux.png baselines; regenerate them with
+#           .github/workflows/update-snapshots.yml (the `update-snapshots` PR label or
+#           workflow_dispatch). The PW_IGNORE_SNAPSHOTS=1 opt-out in playwright.config.ts is for
+#           emergencies only.
 #
 # CI never contacts X, Reddit, YouTube or LinkedIn: the e2e suite uses the
 # local fixture servers in e2e/fake-*-server.ts only.
@@ -69,11 +72,9 @@ jobs:
       - run: pnpm build:e2e
 
       # The suite is headless via e2e/fixtures.ts. CI=true turns on the html reporter, and the
-      # opt-in eval specs skip themselves.
+      # opt-in eval specs skip themselves. Screenshots are compared against the committed
+      # *-chromium-linux.png baselines.
       - run: pnpm exec playwright test
-        env:
-          # Removed by the commit that adds the linux baselines.
-          PW_IGNORE_SNAPSHOTS: '1'
 
       - uses: actions/upload-artifact@v7
         if: failure()
