@@ -2,10 +2,11 @@
 #
 # Jobs:
 #   check - lint, typecheck and unit tests (the same gate as `pnpm check`).
-#   e2e   - uses the shared setup action (.github/actions/e2e-setup), which recreates the
-#           gitignored runtime assets (public/ort, public/models with only the shipped model,
+#   e2e   - 4 shards (--shard=N/4, one worker each). Each uses the shared setup action
+#           (.github/actions/e2e-setup), which recreates the gitignored runtime assets (public/ort, public/models with only the shipped model,
 #           sha-verified) and installs Playwright, then builds both variants and runs the
-#           Playwright suite headless. Screenshots are compared against the
+#           Playwright suite headless; e2e-report merges the shard reports and is the single
+#           "End-to-end (Playwright)" check. Screenshots are compared against the
 #           *-chromium-linux.png baselines; regenerate them with
 #           .github/workflows/update-snapshots.yml (the `update-snapshots` PR label or
 #           workflow_dispatch). The PW_IGNORE_SNAPSHOTS=1 opt-out in playwright.config.ts is for
@@ -55,10 +56,18 @@ jobs:
 
       - run: pnpm test
 
+  # The Playwright suite is split across 4 runners with --shard. Each shard still runs one test
+  # at a time (workers: 1 in playwright.config.ts), so the timing budgets in perf.spec.ts,
+  # palette-perf.spec.ts and the pixel checks are measured on an otherwise idle machine.
   e2e:
-    name: End-to-end (Playwright)
+    name: End-to-end shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
     steps:
       - uses: actions/checkout@v7
 
@@ -71,17 +80,76 @@ jobs:
       # Writes .output/chrome-mv3-e2e, which e2e/fixtures.ts loads.
       - run: pnpm build:e2e
 
-      # The suite is headless via e2e/fixtures.ts. CI=true turns on the html reporter, and the
-      # opt-in eval specs skip themselves. Screenshots are compared against the committed
-      # *-chromium-linux.png baselines.
-      - run: pnpm exec playwright test
+      # The suite is headless via e2e/fixtures.ts, and the opt-in eval specs skip themselves.
+      # PW_BLOB=1 switches the reporter to blob so the e2e-report job can merge all shards.
+      # Screenshots are compared against the committed *-chromium-linux.png baselines.
+      - name: Playwright shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        env:
+          PW_BLOB: '1'
+        run: pnpm exec playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shardIndex }}
+          path: blob-report/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          name: test-results-${{ matrix.shardIndex }}
+          path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # One status check for the whole suite. It keeps the pre-sharding check name, so a branch
+  # rule that requires "End-to-end (Playwright)" still works, merges the shard reports into a
+  # single HTML report, and fails unless every shard passed.
+  e2e-report:
+    name: End-to-end (Playwright)
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Only the Playwright CLI is needed to merge reports; no browsers are installed here.
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+
+      - name: Merge shard reports
+        run: |
+          if [ -d all-blob-reports ] && [ -n "$(ls -A all-blob-reports)" ]; then
+            pnpm exec playwright merge-reports --reporter html ./all-blob-reports
+          else
+            echo "No shard reports to merge."
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: All shards passed
+        env:
+          SHARDS_RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "Shard jobs: $SHARDS_RESULT"
+          test "$SHARDS_RESULT" = "success"

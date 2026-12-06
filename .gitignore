@@ -3,6 +3,7 @@ node_modules
 .wxt
 test-results
 playwright-report
+blob-report
 .DS_Store
 
 # Raw live Reddit recordings (personal data): never committed. Sanitise with scripts/sanitize-reddit-fixture.mjs.
