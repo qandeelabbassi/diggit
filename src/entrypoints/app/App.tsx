@@ -18,7 +18,7 @@ import { useBrowseIds } from '@/hooks/use-browse-ids';
 import { parseRoute, useRoute } from '@/hooks/use-route';
 import { useSemanticStatus } from '@/hooks/use-semantic-status';
 import { useSearch } from '@/hooks/use-search';
-import { useAllDerivedStatus } from '@/hooks/use-sync-status';
+import { importingLabels, useAllDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { awaitSeedGate, seedFailureProbe, useFirstReadHeld } from '@/lib/test-hooks';
@@ -135,19 +135,10 @@ function Library() {
   const attentionLabels = entries.filter((entry) => entry.status.attention).map((entry) => entry.info.label);
   const attention = attentionText(attentionLabels);
   const syncingAny = entries.some((entry) => entry.status.syncing);
-  // A first import is running for these platforms: connected, syncing, the first full walk has not
-  // finished, and not parked as a partial import (a permanently partial row never claims to import).
-  const importingLabels = entries
-    .filter(
-      (entry) =>
-        entry.status.syncing &&
-        entry.row?.connected === true &&
-        entry.row.firstImportDone === false &&
-        !entry.row.partialImport,
-    )
-    .map((entry) => entry.info.label);
-  const firstImportRunning = importingLabels.length > 0;
-  const importing = importingCopy(importingLabels);
+  // The platforms whose first import is running (one rule, shared with the palette).
+  const importingNow = importingLabels(entries);
+  const firstImportRunning = importingNow.length > 0;
+  const importing = importingCopy(importingNow);
 
   // Toast once when Reddit's first import finishes while this page is open.
   const reddit = entries.find((entry) => entry.info.id === 'reddit');

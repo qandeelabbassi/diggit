@@ -23,10 +23,12 @@ import { db, type Item } from '@/db/db';
 import { useRecentIds } from '@/hooks/use-recent-ids';
 import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
+import { importingLabels, useAllDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, echoQuery, formatCount } from '@/lib/format';
 import { safeHref } from '@/lib/safe-href';
 import { cn } from '@/lib/utils';
 import { bgMsg } from '@/messaging/protocol';
+import { importingCopy } from '@/sync/status';
 
 export interface PaletteProps {
   /** `overlay` floats over a host page inside the injected frame; `popup` fills the extension popup window. */
@@ -436,11 +438,16 @@ export function Palette({ variant, onClose }: PaletteProps) {
   // meaning ceiling (`useSearch` keeps the previous list while `noMatchVisible` is false), so reading that response is
   // the same `Nothing matches` gate the full page uses.
   const libraryEmpty = recentIds !== undefined && recentIds.length === 0;
+  // A first import running with nothing saved yet is its own state (the same rule as the full page, one helper).
+  const { ready: syncReady, entries } = useAllDerivedStatus();
+  const importingNow = importingLabels(entries);
+  const importing = importingCopy(importingNow);
+  const firstImportRunning = importingNow.length > 0;
   const total = searching ? (search.response?.total ?? 0) : 0;
   let state: PaletteState;
   if (dbFailed || search.status === 'error') state = 'error';
   else if (recentIds === undefined) state = 'pending';
-  else if (libraryEmpty) state = 'first-run';
+  else if (libraryEmpty) state = !syncReady ? 'pending' : firstImportRunning ? 'importing' : 'first-run';
   else if (!browsing && !searching) state = 'pending';
   else if (searching && total === 0) state = 'no-match';
   else state = 'list';
@@ -453,8 +460,10 @@ export function Palette({ variant, onClose }: PaletteProps) {
   const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, optionIds.length - 1));
   const openAllIndex = showOpenAll ? ids.length : -1;
 
-  const fieldDisabled = dbFailed || state === 'first-run';
-  const placeholder = state === 'first-run' ? 'Load a library to search' : SEARCH_PLACEHOLDER;
+  const fieldDisabled = dbFailed || state === 'first-run' || state === 'importing';
+  let placeholder = SEARCH_PLACEHOLDER;
+  if (state === 'importing') placeholder = importing.placeholder;
+  else if (state === 'first-run') placeholder = 'Load a library to search';
 
   // The field takes focus when it mounts, whenever it becomes usable again, and whenever the frame window gets focus
   // (the host page can hold it when the frame loads). The host script never focuses the frame: that would wipe the
@@ -481,6 +490,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
   // The label row is the one polite live region: what the list holds, at most one change per 500 ms.
   let labelText: string | undefined;
   if (state === 'first-run' || state === 'error') labelText = '';
+  else if (state === 'importing') labelText = importing.status;
   else if (browsing) labelText = 'Recent saves';
   else if (searching) labelText = countLabel(total, 'search', query);
   const label = useThrottledText(labelText, 'Recent saves');

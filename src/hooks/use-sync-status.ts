@@ -82,3 +82,20 @@ export function useAllDerivedStatus(): { ready: boolean; entries: PlatformStatus
   }));
   return { ready: loaded !== undefined, entries };
 }
+
+/**
+ * The labels of the platforms whose first import is running: connected, syncing, the first full walk has not
+ * finished, and not parked as a partial import (a permanently partial row never claims to import). The one importing
+ * rule: the full page and the palette both read it, so they agree on when a first import is running.
+ */
+export function importingLabels(entries: readonly PlatformStatusEntry[]): string[] {
+  return entries
+    .filter(
+      (entry) =>
+        entry.status.syncing &&
+        entry.row?.connected === true &&
+        entry.row.firstImportDone === false &&
+        !entry.row.partialImport,
+    )
+    .map((entry) => entry.info.label);
+}
