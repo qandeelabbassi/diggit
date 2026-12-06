@@ -228,7 +228,7 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 10/11 plans executed
+**Plans**: 11/11 plans executed
 
 Plans:
 **Wave 1**
@@ -254,7 +254,7 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [x] 06-10-PLAN.md — Kitchen-sink Phase 6 view: every palette and hint state, screenshots and axe in both schemes
-- [ ] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
+- [x] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
 
 **UI hint**: yes
 
@@ -298,5 +298,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 10/11 | In Progress | - |
+| 6. Quick Search Palette | 11/11 | In Progress | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
