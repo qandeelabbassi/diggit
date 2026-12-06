@@ -461,7 +461,7 @@ export default function Phase6Sink() {
 
         <Group id="sink-p6-popup" title="Popup palette (640px, at most 592px high)">
           <Sample name="popup" caption="Recent saves in the popup">
-            <div className="w-160 max-w-full overflow-hidden border border-border @container" data-testid="p6-popup-panel">
+            <div className="w-160 max-w-full overflow-hidden ring-1 ring-border @container" data-testid="p6-popup-panel">
               <div className="flex flex-col bg-popover text-popover-foreground">
                 <PaletteView
                   variant="popup"
