@@ -143,10 +143,10 @@ export default defineConfig(
     },
   },
   {
-    // CONTEXT UI Lint Decision (user, 2026-11-01): the generated sheet and alert-dialog carry
-    // `bg-black/10` on their scrims and are never hand-edited. Exempt exactly these two files from
+    // CONTEXT UI Lint Decision (user, 2026-11-01): the generated sheet, alert-dialog and dialog carry
+    // `bg-black/10` on their scrims and are never hand-edited. Exempt exactly these three files from
     // the black/white rule only; every other colour rule still applies, and app code keeps the lot.
-    files: ['src/components/ui/sheet.tsx', 'src/components/ui/alert-dialog.tsx'],
+    files: ['src/components/ui/sheet.tsx', 'src/components/ui/alert-dialog.tsx', 'src/components/ui/dialog.tsx'],
     rules: {
       'better-tailwindcss/no-restricted-classes': [
         'error',

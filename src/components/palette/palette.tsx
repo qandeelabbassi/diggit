@@ -1,8 +1,10 @@
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { PaletteRow } from '@/components/palette/palette-row';
 import { optionId } from '@/components/result-list';
 import { SearchField } from '@/components/search-field';
+import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from '@/components/ui/dialog';
 import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
 import type { Item } from '@/db/db';
@@ -24,6 +26,20 @@ const LIST_ID = 'palette-results';
 const MAX_RESULTS = 50;
 
 const NO_IDS: string[] = [];
+
+/**
+ * The overlay panel (UI-SPEC "Overlay palette"): 640px, 20 percent from the top, over the dialog's own scrim. The
+ * generated dialog is not edited; these classes replace its centring, padding, gap and fade, and nothing animates.
+ */
+export const PALETTE_PANEL_CLASS = [
+  'fixed inset-x-4 top-1/5 z-50 mx-auto sm:max-w-160',
+  'flex max-h-3/4 flex-col overflow-hidden rounded-xl bg-popover p-0 text-popover-foreground outline-none',
+  'ring-1 shadow-lg ring-foreground/10 scheme-light @container dark:scheme-dark',
+  'duration-0 data-open:animate-none data-closed:animate-none',
+].join(' ');
+
+/** The scrim keeps the generated look but never fades. */
+const PALETTE_SCRIM_CLASS = 'duration-0 data-open:animate-none data-closed:animate-none';
 
 /** The selection id of the "Open all" option; item ids are `platform:id`, so none looks like this. */
 const OPEN_ALL_ID = 'palette:open-all';
@@ -72,18 +88,32 @@ export function Palette({ variant, onClose }: PaletteProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [now] = useState(() => Date.now());
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [fieldNode, setFieldNode] = useState<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const marked = useRef(false);
+  const closed = useRef(false);
 
-  // The field takes focus on mount and whenever the frame window gets focus (the host page can hold it when the frame
-  // loads). The host script never focuses the frame: that would wipe the focus set here.
+  // Enter, Esc and the scrim can race; the palette closes once.
+  const close = useCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  }, [onClose]);
+
+  // The field sits in the dialog's portal, so it mounts after the palette does: the ref callback hands it over.
+  const fieldRef = useCallback((node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    setFieldNode(node);
+  }, []);
+
+  // The field takes focus when it mounts and whenever the frame window gets focus (the host page can hold it when the
+  // frame loads). The host script never focuses the frame: that would wipe the focus set here.
   useEffect(() => {
+    if (!fieldNode) return;
     const focus = () => {
-      const input = inputRef.current;
-      if (!input) return;
-      input.focus();
-      if (!marked.current && document.activeElement === input) {
+      fieldNode.focus();
+      if (!marked.current && document.activeElement === fieldNode) {
         marked.current = true;
         performance.mark('palette-ready');
       }
@@ -91,7 +121,19 @@ export function Palette({ variant, onClose }: PaletteProps) {
     focus();
     window.addEventListener('focus', focus);
     return () => window.removeEventListener('focus', focus);
-  }, []);
+  }, [fieldNode]);
+
+  // The popup has no dialog around it, so Esc is read on the window; in the overlay the dialog owns Esc.
+  useEffect(() => {
+    if (variant !== 'popup') return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      close();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [variant, close]);
 
   // The same engine, and so the same ids in the same order, as the full page: the palette only slices.
   const search = useSearch(query);
@@ -133,7 +175,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
     void bgMsg
       .sendMessage('palette.open', { url: safeHref(item.url), background: false })
       .catch(() => undefined)
-      .finally(onClose);
+      .finally(close);
   }
 
   // The service worker opens (or refocuses) the full page with the query, then the palette goes away.
@@ -141,7 +183,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
     void bgMsg
       .sendMessage('palette.openApp', { query })
       .catch(() => undefined)
-      .finally(onClose);
+      .finally(close);
   }
 
   function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -157,9 +199,6 @@ export function Palette({ variant, onClose }: PaletteProps) {
       event.preventDefault();
       if (selected === openAllIndex) openAll();
       else if (hasRows) open(rows.get(ids[selected]!));
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
     }
   }
 
@@ -173,7 +212,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
   const field = (
     <div className="p-2">
       <SearchField
-        ref={inputRef}
+        ref={fieldRef}
         value={query}
         onValueChange={changeQuery}
         onClear={() => {
@@ -239,18 +278,23 @@ export function Palette({ variant, onClose }: PaletteProps) {
   }
 
   return (
-    <div className="h-screen w-screen">
-      <div
-        data-testid="palette-panel"
-        className={cn(
-          'fixed inset-x-4 top-1/5 mx-auto max-w-160',
-          'flex max-h-3/4 flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground',
-          'ring-1 shadow-lg ring-foreground/10 scheme-light @container dark:scheme-dark',
-        )}
-      >
-        {field}
-        {list}
-      </div>
-    </div>
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogPortal>
+        <DialogOverlay className={PALETTE_SCRIM_CLASS} />
+        <DialogPrimitive.Popup
+          data-slot="dialog-content"
+          data-testid="palette-panel"
+          initialFocus={() => inputRef.current}
+          className={PALETTE_PANEL_CLASS}
+        >
+          <DialogTitle className="sr-only">Search Diggit</DialogTitle>
+          <DialogDescription className="sr-only">
+            Search everything you&apos;ve saved. Use the arrow keys to move through results and Enter to open one.
+          </DialogDescription>
+          {field}
+          {list}
+        </DialogPrimitive.Popup>
+      </DialogPortal>
+    </Dialog>
   );
 }

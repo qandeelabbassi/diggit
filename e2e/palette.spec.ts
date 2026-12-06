@@ -57,6 +57,52 @@ test('a non-HTML document takes the no-overlay path and draws nothing (D-09)', a
   await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
 });
 
+test('the overlay is a modal dialog that never animates; a scrim click and Esc close it (QS-02, D-04)', async ({
+  context,
+  sw,
+}) => {
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  const iframes = page.locator('iframe[title="Diggit search"]');
+  const frame = paletteFrame(page);
+  const field = frame.locator('#search-input');
+
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  // The dialog is labelled and modal, and nothing fades or zooms in.
+  const panel = frame.getByTestId('palette-panel');
+  await expect(panel).toHaveAttribute('role', 'dialog');
+  await expect(panel).toHaveAccessibleName('Search Diggit');
+  // Right after opening, only the field's own 150 ms focus colour transition may run (never a fade or zoom of the
+  // dialog); it settles to nothing.
+  const running = await frame.locator('body').evaluate(() =>
+    document
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSAnimation || !(animation.effect as KeyframeEffect).target?.closest('[data-slot="input-group"]'))
+      .map((animation) => animation.id || (animation as CSSAnimation).animationName || 'transition'),
+  );
+  expect(running).toEqual([]);
+  await expect.poll(() => frame.locator('body').evaluate(() => document.getAnimations().length)).toBe(0);
+
+  // A click on the scrim, outside the panel, closes the frame.
+  await page.mouse.click(20, 20);
+  await expect(iframes).toHaveCount(0);
+
+  // Esc closes whatever the query, and the next open starts empty.
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('pricing');
+  await expect(field).toHaveValue('pricing');
+  await page.keyboard.press('Escape');
+  await expect(iframes).toHaveCount(0);
+
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await hostKeys(page)).toEqual([]);
+});
+
 /** The hrefs of the first `n` rows the full page lists for a query (it virtualizes, so only the top rows are in the DOM). */
 async function fullPageHrefs(app: Page, query: string, n: number): Promise<string[]> {
   await app.locator('#search-input').fill(query);
