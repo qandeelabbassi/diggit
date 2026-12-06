@@ -1,7 +1,7 @@
 # Update Linux screenshots.
 #
-# Generates the `*-chromium-linux.png` baselines for e2e/sink.spec.ts and
-# e2e/eval-helper.spec.ts on the same runner image CI uses (ubuntu-latest), and uploads them as
+# Generates the `*-chromium-linux.png` baselines for e2e/sink.spec.ts, e2e/eval-helper.spec.ts,
+# e2e/sink-palette.spec.ts and e2e/palette-visual.spec.ts on the same runner image CI uses (ubuntu-latest), and uploads them as
 # the `linux-snapshots` artifact. It never produces or touches darwin files, and it never
 # commits anything: a person downloads the artifact, reviews the PNGs and commits them.
 #
@@ -68,7 +68,7 @@ jobs:
       - name: Update Linux screenshots
         env:
           UPDATE_MODE: ${{ inputs.mode || 'changed' }}
-        run: pnpm exec playwright test e2e/sink.spec.ts e2e/eval-helper.spec.ts --update-snapshots="$UPDATE_MODE"
+        run: pnpm exec playwright test e2e/sink.spec.ts e2e/eval-helper.spec.ts e2e/sink-palette.spec.ts e2e/palette-visual.spec.ts --update-snapshots="$UPDATE_MODE"
 
       - name: List generated baselines
         if: always()

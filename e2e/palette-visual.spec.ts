@@ -1,5 +1,8 @@
-import type { Page, Worker } from '@playwright/test';
-import { expect, loadLibrary, openApp, test } from './fixtures';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, launchExtension, loadLibrary, openApp, test } from './fixtures';
 import { hostPage, paletteCommand, paletteFrame, startFakeHost, tabIdFor, type FakeHost } from './palette-fixtures';
 
 /**
@@ -62,12 +65,13 @@ async function openPalette(sw: Worker, context: Parameters<typeof openApp>[1], p
 
 /** Two animation frames and no running animation: a transition has settled before a screenshot or a measurement. */
 async function settled(page: Page): Promise<void> {
-  const frame = page.frames().find((f) => f.url().endsWith('/palette.html'));
-  await frame?.evaluate(() => document.fonts.ready);
-  await frame?.evaluate(
+  // The overlay's document is the palette frame; the popup page and the full page are the page itself.
+  const target = page.frames().find((f) => f.url().endsWith('/palette.html')) ?? page;
+  await target.evaluate(() => document.fonts.ready);
+  await target.evaluate(
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   );
-  await expect.poll(() => frame?.evaluate(() => document.getAnimations().length)).toBe(0);
+  await expect.poll(() => target.evaluate(() => document.getAnimations().length)).toBe(0);
 }
 
 test.describe('geometry in the real frame', () => {
@@ -132,3 +136,214 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveScreenshot(`palette-overlay-${theme}.png`, { maxDiffPixelRatio: 0.01 });
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The popup page (QS-04): a constant 640 by 592 in every state.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Opens the popup page in a popup-type window the way 06-04 does (Playwright does not expose the real popup as a Page). */
+async function openPopupPage(sw: Worker, context: BrowserContext): Promise<Page> {
+  const opened = context.waitForEvent('page', (page) => page.url().endsWith('/palette-popup.html'));
+  await sw.evaluate(async () => {
+    const api = (
+      globalThis as unknown as {
+        chrome: { runtime: { getURL(path: string): string }; windows: { create(options: object): Promise<unknown> } };
+      }
+    ).chrome;
+    await api.windows.create({ url: api.runtime.getURL('palette-popup.html'), type: 'popup', width: 640, height: 592 });
+  });
+  const popup = await opened;
+  await popup.waitForLoadState('domcontentloaded');
+  return popup;
+}
+
+/** The document's scroll size: the popup must never need a scrollbar. */
+function scrollSize(popup: Page): Promise<{ width: number; height: number; clientWidth: number }> {
+  return popup.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+    clientWidth: document.documentElement.clientWidth,
+  }));
+}
+
+async function expectPopupSize(popup: Page, state: string): Promise<void> {
+  // Let the list reach its final state (the skeleton shows first) before measuring. The first-run pickaxe strike and the
+  // skeleton pulse run forever, so this waits for two frames only, not for the animations to end.
+  await popup.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const size = await scrollSize(popup);
+  expect(size.width, `${state}: scroll width`).toBe(640);
+  expect(size.height, `${state}: scroll height is at most 592, never above 600`).toBeLessThanOrEqual(592);
+  expect(size.height).toBeLessThanOrEqual(600);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`popup page: 640 wide and at most 592 tall in recent saves, results and no match; baseline, ${theme} theme (QS-04)`, async ({
+    context,
+    sw,
+  }) => {
+    await withLibrary(sw, context, theme);
+    const popup = await openPopupPage(sw, context);
+    await popup.setViewportSize({ width: 640, height: 592 });
+    await expect(popup.locator('#search-input')).toBeFocused();
+    await expect(popup.getByTestId('palette-row').first()).toBeVisible();
+    await expect(popup.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*dark).*$/);
+    await expectPopupSize(popup, 'recent saves');
+    await expect(popup).toHaveScreenshot(`palette-popup-${theme}.png`, { maxDiffPixelRatio: 0.01 });
+
+    await popup.keyboard.type('pricing');
+    await expect.poll(() => popup.getByTestId('palette-row').count()).toBeGreaterThanOrEqual(3);
+    await expectPopupSize(popup, 'results for pricing');
+
+    await popup.locator('#search-input').fill('zzqxv');
+    await expect(popup.getByText('Nothing matches')).toBeVisible();
+    await expectPopupSize(popup, 'no match');
+  });
+}
+
+test('popup page in a fresh profile (first run) is 640 wide and at most 592 tall (QS-04)', async ({ context, sw }) => {
+  const popup = await openPopupPage(sw, context);
+  await popup.setViewportSize({ width: 640, height: 592 });
+  await expect(popup.getByRole('button', { name: 'Open Diggit' })).toBeVisible();
+  await expectPopupSize(popup, 'first run');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The full page: the sticky block stays 116px with the shortcut hint (QS-05).
+// ---------------------------------------------------------------------------------------------------------------------
+
+type FailHooks = { diggitPageHooks: { failEmbed(kind: string | null): Promise<void> } };
+
+const HINT_NAME = /^Quick search shortcut: .* from any page$/;
+
+/** The box of a locator, or undefined when it is not rendered. */
+async function boxOf(locator: ReturnType<Page['locator']>): Promise<{ x: number; y: number; width: number; height: number } | undefined> {
+  if ((await locator.count()) === 0 || !(await locator.first().isVisible())) return undefined;
+  return (await locator.first().boundingBox()) ?? undefined;
+}
+
+/** Every control of the status row that is rendered lies inside the row's own box. */
+async function expectInsideRow(page: Page, names: { hint: boolean; retry: boolean; info: boolean }): Promise<void> {
+  const row = page.locator('p[role="status"]').locator('xpath=..');
+  const rowBox = (await row.boundingBox())!;
+  const parts: Record<string, ReturnType<Page['locator']>> = {
+    hint: page.getByRole('button', { name: HINT_NAME }),
+    retry: page.getByRole('button', { name: 'Retry meaning search' }),
+    info: page.getByRole('button', { name: /^Meaning search:/ }),
+  };
+  for (const [part, locator] of Object.entries(parts)) {
+    const expected = names[part as keyof typeof names];
+    const box = await boxOf(locator);
+    expect(box !== undefined, `${part} is ${expected ? 'present' : 'absent'}`).toBe(expected);
+    if (!box) continue;
+    expect(box.x, `${part} left edge`).toBeGreaterThanOrEqual(rowBox.x - 0.5);
+    expect(box.x + box.width, `${part} right edge`).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+    expect(box.y, `${part} top edge`).toBeGreaterThanOrEqual(rowBox.y - 0.5);
+    expect(box.y + box.height, `${part} bottom edge`).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
+  }
+}
+
+async function stickyHeight(page: Page): Promise<number> {
+  return (await page.locator('main > div.sticky').boundingBox())!.height;
+}
+
+test('full page: the sticky block stays 116px with the hint at 1280, 640 and 520, ready and unavailable (QS-05)', async ({
+  context,
+  sw,
+}) => {
+  test.setTimeout(180_000);
+  const page = await openApp(sw, context, { meaning: true });
+  await loadLibrary(page, 'standard');
+  // Ready: meaning search is on, so the info icon sits in the row beside the hint.
+  await expect(page.getByRole('button', { name: /^Meaning search:/ })).toBeVisible({ timeout: 90_000 });
+
+  for (const width of [1280, 640, 520]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole('button', { name: HINT_NAME }), `hint at ${width}`).toBeVisible();
+    expect(await stickyHeight(page), `ready at ${width}`).toBe(116);
+    await expectInsideRow(page, { hint: true, retry: false, info: true });
+  }
+
+  await page.evaluate(() => (globalThis as unknown as FailHooks).diggitPageHooks.failEmbed('load'));
+  // The model is already loaded in this offscreen document, so the hook alone shows nothing: reload so the next init fails.
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
+  await expect(page.getByRole('button', { name: 'Retry meaning search' })).toBeVisible({ timeout: 60_000 });
+
+  for (const width of [1280, 640, 520]) {
+    await page.setViewportSize({ width, height: 800 });
+    // Under 560px the whole hint gives way to the unavailable sentence (UI-SPEC); wider, it sits beside it.
+    const hintVisible = width >= 640;
+    await expect(page.getByRole('button', { name: HINT_NAME }), `hint at ${width} while unavailable`).toBeVisible({
+      visible: hintVisible,
+    });
+    expect(await stickyHeight(page), `unavailable at ${width}`).toBe(116);
+    await expectInsideRow(page, { hint: hintVisible, retry: true, info: false });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reduced motion (UI-SPEC Interaction Contract, Motion).
+// ---------------------------------------------------------------------------------------------------------------------
+
+test.describe('reduced motion', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  /**
+   * A profile launched with the browser's own reduced-motion switch. This Chromium build ignores the switch (measured:
+   * `matchMedia` stays false with it), so every page here ALSO gets Playwright's media emulation, which reaches the
+   * out-of-process palette frame as well; each test asserts the media query in the document it measures.
+   */
+  async function withReducedMotion(run: (context: BrowserContext, sw: Worker) => Promise<void>): Promise<void> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diggit-pw-rm-'));
+    const context = await launchExtension(dir, ['--force-prefers-reduced-motion']);
+    try {
+      let [sw] = context.serviceWorkers();
+      if (!sw) sw = await context.waitForEvent('serviceworker');
+      await run(context, sw);
+    } finally {
+      await context.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const animations = (frame: { evaluate<R>(fn: () => R): Promise<R> }) =>
+    frame.evaluate(() => document.getAnimations().map((animation) => animation.id || animation.constructor.name));
+
+  test('nothing animates in the palette frame on recent saves, with results and on no match', async () => {
+    host = await startFakeHost({ '/': { body: LIGHT_HOSTILE } });
+    await withReducedMotion(async (context, sw) => {
+      await withLibrary(sw, context, 'light');
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(host!.url('/'));
+      await page.bringToFront();
+      expect(await paletteCommand(sw, await tabIdFor(sw, host!.url('/')))).toBe('opened');
+      await expect(paletteFrame(page).locator('#search-input')).toBeFocused();
+      await expect(paletteFrame(page).getByTestId('palette-row').first()).toBeVisible();
+      const inFrame = page.frames().find((f) => f.url().endsWith('/palette.html'))!;
+      expect(await inFrame.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+
+      await expect.poll(() => animations(inFrame), { message: 'recent saves' }).toEqual([]);
+
+      await page.keyboard.type('pricing');
+      await expect.poll(() => inFrame.locator('[data-testid="palette-row"]').count()).toBeGreaterThanOrEqual(1);
+      await expect.poll(() => animations(inFrame), { message: 'results' }).toEqual([]);
+
+      await inFrame.locator('#search-input').fill('zzqxv');
+      await expect(paletteFrame(page).getByText('Nothing matches')).toBeVisible();
+      await expect.poll(() => animations(inFrame), { message: 'no match' }).toEqual([]);
+    });
+  });
+
+  test('nothing animates on the full page with the shortcut Popover open', async () => {
+    await withReducedMotion(async (context, sw) => {
+      const app = await openApp(sw, context);
+      await app.emulateMedia({ reducedMotion: 'reduce' });
+      await loadLibrary(app, 'standard');
+      expect(await app.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+      await app.getByRole('button', { name: HINT_NAME }).click();
+      await expect(app.getByRole('button', { name: 'Change shortcut' })).toBeVisible();
+      await expect.poll(() => animations(app), { message: 'popover open' }).toEqual([]);
+    });
+  });
+});
