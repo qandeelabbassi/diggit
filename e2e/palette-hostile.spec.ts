@@ -28,13 +28,17 @@ async function withLibrary(sw: Parameters<typeof openApp>[0], context: Parameter
   await loadLibrary(app, 'standard');
 }
 
-/** The centre pixel of the panel in a screenshot of the host tab. */
-async function panelCentre(page: Page, context: Parameters<typeof pixelAt>[0]): Promise<[number, number, number]> {
+/**
+ * One pixel of the panel's own background in a screenshot of the host tab: horizontally centred, 4px below the panel's
+ * top edge, inside its padding above the search field (the same point e2e/palette-theme.spec.ts samples). The panel's
+ * centre falls on the result list, where a row tint or anti-aliased text can pull a channel just under the threshold.
+ */
+async function panelPixel(page: Page, context: Parameters<typeof pixelAt>[0]): Promise<[number, number, number]> {
   const box = await paletteFrame(page).locator(PANEL).boundingBox();
   if (!box) throw new Error('The palette panel has no bounding box');
   // The box is in the frame's own coordinates; the frame covers the viewport from (0, 0), so they are page coordinates.
   const png = await page.screenshot();
-  return pixelAt(context, png, Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+  return pixelAt(context, png, Math.round(box.x + box.width / 2), Math.round(box.y + 4));
 }
 
 async function fullscreenElementTag(page: Page): Promise<string | undefined> {
@@ -65,7 +69,7 @@ for (const kind of ['div', 'video'] as const) {
     await expect(field).toBeFocused();
     await expect(paletteFrame(page).locator(PANEL)).toBeVisible();
 
-    const [r, g, b] = await panelCentre(page, context);
+    const [r, g, b] = await panelPixel(page, context);
     expect(Math.min(r, g, b)).toBeGreaterThanOrEqual(245);
     expect([r, g, b]).not.toEqual([0, 128, 0]);
 
