@@ -59,13 +59,16 @@ function SemanticStatusLine({
     focusSearch();
     void status.retry();
   };
+  // The unavailable sentence and Retry need the whole row, so the inline hint is not shown while they are
+  // (G-6-9, user decision 2026-12-06). The palette footer keeps the shortcut.
+  const unavailable = allowed && status.view?.kind === 'unavailable';
   return (
     <StatusLine
       text={text}
       semantic={allowed ? status.view : undefined}
       onRetry={onRetry}
       retrying={status.retrying}
-      trailing={<ShortcutHint variant="inline" hideWhenNarrow={allowed && status.view?.kind === 'unavailable'} />}
+      trailing={unavailable ? undefined : <ShortcutHint variant="inline" />}
     />
   );
 }

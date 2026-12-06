@@ -54,12 +54,14 @@ export function StatusLine({ text, semantic, onRetry, retrying = false, trailing
   }, [text, shown]);
 
   const showSegment = semantic !== undefined && semantic.kind !== 'ready';
-  // The unavailable sentence needs the whole row on a narrow page, so the count segment gives way there.
+  // The unavailable sentence needs the whole row on a narrow page, so the count segment gives way there. At any
+  // width it also gives way first: flex-shrink is proportional to size, so a factor that dwarfs the sentence's makes
+  // the count collapse completely before the sentence shows an ellipsis (a factor of 100 still clipped it at 1280px).
   const unavailable = semantic?.kind === 'unavailable';
   return (
     <div className="flex min-h-9 items-center gap-2 pt-2 pb-3 text-xs text-muted-foreground">
       <p role="status" aria-live="polite" className="flex min-w-0 items-center">
-        <span className={cn('min-w-0 truncate', unavailable && '@max-narrow:hidden')}>{shown}</span>
+        <span className={cn('min-w-0 truncate', unavailable && 'shrink-100000 @max-narrow:hidden')}>{shown}</span>
         {showSegment && shown !== '' && (
           <span className={cn('shrink-0 whitespace-pre', unavailable && '@max-narrow:hidden')}> · </span>
         )}

@@ -246,11 +246,64 @@ async function stickyHeight(page: Page): Promise<number> {
   return (await page.locator('main > div.sticky').boundingBox())!.height;
 }
 
-test('full page: the sticky block stays 116px with the hint at 1280, 640 and 520, ready and unavailable (QS-05)', async ({
+/** The three failure reasons and their exact sentences (src/lib/semantic-copy.ts `unavailableText`). */
+const UNAVAILABLE_SENTENCES: Record<'load' | 'oom' | 'lost', string> = {
+  load: "Meaning search unavailable: the on-device model didn't load. Keyword search still works.",
+  oom: 'Meaning search unavailable: the device ran out of memory. Keyword search still works.',
+  lost: 'Meaning search unavailable: the on-device model stopped unexpectedly. Keyword search still works.',
+};
+
+interface UnavailableMeasure {
+  statusScroll: number;
+  statusClient: number;
+  leafRight: number;
+  leafHeight: number;
+  leafLineHeight: number;
+  leafClipped: boolean;
+  countWidth: number;
+  retryLeft: number;
+  retryWidth: number;
+  retryShrink: string;
+}
+
+/**
+ * Measures the unavailable sentence leaf (the childless span inside the status line whose text starts with the
+ * sentence; the wrapper span's text starts the same way, so it cannot be picked by text alone), Retry and the count
+ * span, after one frame so a width change has laid out.
+ */
+async function measureUnavailable(page: Page): Promise<UnavailableMeasure> {
+  return page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const status = document.querySelector('p[role="status"]') as HTMLElement;
+    const leaf = [...status.querySelectorAll('span')].find(
+      (el) => el.children.length === 0 && (el.textContent ?? '').startsWith('Meaning search unavailable:'),
+    ) as HTMLElement;
+    const count = status.firstElementChild as HTMLElement;
+    const retry = [...document.querySelectorAll('button')].find(
+      (el) => el.getAttribute('aria-label') === 'Retry meaning search',
+    ) as HTMLElement;
+    const leafBox = leaf.getBoundingClientRect();
+    const retryBox = retry.getBoundingClientRect();
+    return {
+      statusScroll: status.scrollWidth,
+      statusClient: status.clientWidth,
+      leafRight: leafBox.right,
+      leafHeight: leafBox.height,
+      leafLineHeight: parseFloat(getComputedStyle(leaf).lineHeight),
+      leafClipped: leaf.scrollWidth > leaf.clientWidth,
+      countWidth: count.getBoundingClientRect().width,
+      retryLeft: retryBox.left,
+      retryWidth: retryBox.width,
+      retryShrink: getComputedStyle(retry).flexShrink,
+    };
+  });
+}
+
+test('full page: the sticky block stays 116px, with the hint when ready and without it while unavailable (load, oom, lost), and the sentence never runs into Retry at 1280 to 520 (QS-05, G-6-9)', async ({
   context,
   sw,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const page = await openApp(sw, context, { meaning: true });
   await loadLibrary(page, 'standard');
   // Ready: meaning search is on, so the info icon sits in the row beside the hint.
@@ -269,16 +322,45 @@ test('full page: the sticky block stays 116px with the hint at 1280, 640 and 520
   await page.waitForLoadState('domcontentloaded');
   await expect(page.getByRole('button', { name: 'Retry meaning search' })).toBeVisible({ timeout: 60_000 });
 
-  for (const width of [1280, 640, 520]) {
-    await page.setViewportSize({ width, height: 800 });
-    // Under 560px the whole hint gives way to the unavailable sentence (UI-SPEC); wider, it sits beside it.
-    const hintVisible = width >= 640;
-    await expect(page.getByRole('button', { name: HINT_NAME }), `hint at ${width} while unavailable`).toBeVisible({
-      visible: hintVisible,
-    });
-    expect(await stickyHeight(page), `unavailable at ${width}`).toBe(116);
-    await expectInsideRow(page, { hint: hintVisible, retry: true, info: false });
+  const status = page.locator('p[role="status"]');
+  const measured: string[] = [];
+  for (const reason of ['load', 'oom', 'lost'] as const) {
+    if (reason !== 'load') {
+      // The next model init fails with this reason; Retry runs it and the new sentence replaces the old one.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.evaluate((kind) => (globalThis as unknown as FailHooks).diggitPageHooks.failEmbed(kind), reason);
+      await page.getByRole('button', { name: 'Retry meaning search' }).click();
+      await expect(status).toContainText(UNAVAILABLE_SENTENCES[reason], { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: 'Retry meaning search' })).toBeVisible();
+    }
+    for (const width of [1280, 640, 600, 560, 520]) {
+      await page.setViewportSize({ width, height: 800 });
+      const at = `${reason} at ${width}`;
+      // (a) The unavailable sentence and Retry keep the whole row: no inline hint at any width (G-6-9).
+      await expect(page.getByRole('button', { name: HINT_NAME }), `hint ${at}`).toHaveCount(0);
+      // (b), (c) The sticky block keeps its height and Retry stays inside the row.
+      expect(await stickyHeight(page), `sticky ${at}`).toBe(116);
+      await expectInsideRow(page, { hint: false, retry: true, info: false });
+      // (g) The full sentence is always in the live region, text and accessibility tree.
+      await expect(status, `text ${at}`).toContainText(UNAVAILABLE_SENTENCES[reason]);
+      expect(await status.ariaSnapshot(), `aria ${at}`).toContain(UNAVAILABLE_SENTENCES[reason]);
+      const m = await measureUnavailable(page);
+      measured.push(
+        `${at}: status ${m.statusScroll}/${m.statusClient}, gap ${(m.retryLeft - m.leafRight).toFixed(1)}, retry ${m.retryWidth.toFixed(1)} flex-shrink ${m.retryShrink}, clipped ${m.leafClipped}, count ${m.countWidth.toFixed(1)}`,
+      );
+      // (d) The status text never overflows its box.
+      expect(m.statusScroll, `status overflow ${at}`).toBeLessThanOrEqual(m.statusClient);
+      // (e) The sentence ends at or before Retry.
+      expect(m.leafRight, `sentence meets Retry ${at}`).toBeLessThanOrEqual(m.retryLeft + 0.5);
+      // (f) The sentence is exactly one line.
+      expect(m.leafHeight, `sentence is one line ${at}`).toBeLessThan(m.leafLineHeight * 2);
+      // (h) The count segment keeps its priority: it is gone before the sentence shows an ellipsis.
+      if (m.leafClipped) expect(m.countWidth, `count first ${at}`).toBeLessThanOrEqual(1);
+      // (i) At 1280 no reason is truncated.
+      if (width === 1280) expect(m.leafClipped, `sentence clipped ${at}`).toBe(false);
+    }
   }
+  console.log(measured.join('\n'));
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

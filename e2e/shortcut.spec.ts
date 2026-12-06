@@ -127,7 +127,7 @@ test('returning to the page after changing the shortcut shows the new keys witho
   await expect(page.getByRole('button', { name: NAME })).toHaveCount(0);
 });
 
-test('narrow: from any page hides and the key caps stay; the whole hint gives way to the unavailable sentence', async ({
+test('narrow: from any page hides and the key caps stay; the hint gives way to the unavailable sentence at every width and returns when it goes (G-6-9)', async ({
   sw,
   context,
 }) => {
@@ -142,11 +142,17 @@ test('narrow: from any page hides and the key caps stay; the whole hint gives wa
   await expect(hint.getByText('from any page')).toBeHidden();
   await expect(hint.locator('kbd').first()).toBeVisible();
 
-  // The unavailable sentence needs the row at a narrow width: the hint hides there and shows again when wide.
+  // The unavailable sentence and Retry need the whole row (G-6-9): the hint is hidden at every width while it shows.
   await page.evaluate(() => (globalThis as unknown as ShortcutHooks).diggitPageHooks.failEmbed('load'));
   await expect(page.getByRole('button', { name: 'Retry meaning search' })).toBeVisible({ timeout: 30_000 });
   await expect(hint).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(hint).toBeHidden();
+
+  // It hides only while the sentence shows: once Retry starts loading the sentence goes and the hint returns.
+  await page.evaluate(() => (globalThis as unknown as ShortcutHooks).diggitPageHooks.failEmbed(null));
+  await page.getByRole('button', { name: 'Retry meaning search' }).click();
+  await expect(page.locator('p[role="status"]')).toContainText('Getting meaning search ready…', { timeout: 10_000 });
   await expect(hint).toBeVisible();
 });
 

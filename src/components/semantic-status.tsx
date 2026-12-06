@@ -15,8 +15,9 @@ import {
 /**
  * The semantic segment inside the status line's live region (loading, building, unavailable). The digits of the
  * progress count are `aria-hidden`: they change several times a second, and the milestone region speaks instead.
- * It does not truncate: the count segment next to it gives way first (the one exception is the long unavailable
- * sentence on a narrow page, where it cannot fit beside Retry).
+ * It does not truncate: the count segment next to it gives way first. The one exception is the unavailable
+ * sentence: one line at every width, it gives way with an ellipsis, but only after the count has gone completely;
+ * the live region always holds the whole sentence for screen readers (G-6-9).
  */
 export function SemanticSegment({ view }: { view: SemanticView }) {
   if (view.kind === 'loading') {
@@ -32,12 +33,13 @@ export function SemanticSegment({ view }: { view: SemanticView }) {
     );
   }
   if (view.kind === 'unavailable') {
-    // The icon is decorative; the sentence carries the meaning and is read from the live region. On a narrow
-    // page a sentence this long cannot fit beside Retry, so there (and only there) it gives way with an ellipsis.
+    // The icon is decorative; the sentence carries the meaning and is read from the live region. It is always one
+    // line and never runs into Retry: when the row is short it gives way with an ellipsis, after the count segment
+    // has collapsed (G-6-9). The full text stays in the DOM, so screen readers hear it whole.
     return (
-      <span className="flex shrink-0 items-center gap-1 text-foreground @max-narrow:min-w-0 @max-narrow:shrink">
+      <span className="flex min-w-0 items-center gap-1 text-foreground">
         <TriangleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-        <span className="whitespace-nowrap @max-narrow:truncate">{unavailableText(view.reason)}</span>
+        <span className="truncate">{unavailableText(view.reason)}</span>
       </span>
     );
   }
