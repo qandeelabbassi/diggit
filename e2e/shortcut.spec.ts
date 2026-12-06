@@ -7,8 +7,8 @@ import { hostPage, paletteCommand, paletteFrame, startFakeHost, tabIdFor } from 
 // Chrome reports the suggested key as it is spelled on the OS it runs on (RESEARCH Pattern 5).
 const NAME =
   process.platform === 'darwin'
-    ? 'Quick search shortcut: Shift Command K, from any page'
-    : 'Quick search shortcut: Control Shift K, from any page';
+    ? 'Quick search shortcut: Shift Command K from any page'
+    : 'Quick search shortcut: Ctrl Shift K from any page';
 
 const PALETTE_KEYS =
   process.platform === 'darwin' ? 'Quick search shortcut: Shift Command K' : 'Quick search shortcut: Control Shift K';
@@ -123,7 +123,7 @@ test('returning to the page after changing the shortcut shows the new keys witho
   await expect(page.getByRole('button', { name: NAME })).toBeVisible();
 
   await changeShortcut(page, 'Alt+Shift+P');
-  await expect(page.getByRole('button', { name: 'Quick search shortcut: Alt Shift P, from any page' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quick search shortcut: Alt Shift P from any page' })).toBeVisible();
   await expect(page.getByRole('button', { name: NAME })).toHaveCount(0);
 });
 

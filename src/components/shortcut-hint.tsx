@@ -1,5 +1,5 @@
 import { ArrowBigUp, ChevronUp, Command, Option } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
+import { Fragment, type ComponentProps, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
@@ -20,13 +20,25 @@ export function ShortcutKeys({ keys }: { keys: ShortcutKey[] }) {
       {keys.map((key, index) => {
         const Icon = key.icon ? ICONS[key.icon] : undefined;
         return (
-          <Kbd key={`${index}:${key.label}`} className="group-hover/button:bg-background group-aria-expanded/button:bg-background">
-            {Icon ? <Icon aria-hidden="true" /> : key.label}
-          </Kbd>
+          <Fragment key={`${index}:${key.label}`}>
+            {/* Whitespace between caps is invisible in the flex row, but keeps the button's text readable as words. */}
+            {index > 0 && ' '}
+            <Kbd className="group-hover/button:bg-background group-aria-expanded/button:bg-background">
+              {Icon ? <Icon aria-hidden="true" /> : key.label}
+            </Kbd>
+          </Fragment>
         );
       })}
     </>
   );
+}
+
+/**
+ * The keys as the hint's button shows them: a key with text says that text (`Ctrl`), an icon key says its word. The
+ * button's accessible name is built from it, so it contains the button's visible text (WCAG 2.5.3, Label in Name).
+ */
+function visibleKeys(keys: ShortcutKey[]): string {
+  return keys.map((key) => (key.icon ? key.spoken : key.label)).join(' ');
 }
 
 export interface ChangeShortcutButtonProps {
@@ -107,9 +119,9 @@ export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false 
     <Popover>
       <PopoverTrigger
         render={<Button variant="ghost" size="xs" className={cn('-my-1', hideWhenNarrow && '@max-narrow:hidden')} />}
-        aria-label={`Quick search shortcut: ${shortcut.spoken}, from any page`}
+        aria-label={`Quick search shortcut: ${visibleKeys(shortcut.keys)} from any page`}
       >
-        <ShortcutKeys keys={shortcut.keys} />
+        <ShortcutKeys keys={shortcut.keys} />{' '}
         <span className="@max-narrow:hidden">from any page</span>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end">

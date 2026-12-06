@@ -239,6 +239,8 @@ export interface PaletteViewProps {
   shortcut?: ShortcutState;
   /** Called after Change shortcut asked for Chrome's shortcut settings. */
   onShortcutOpened?(): void;
+  /** Prefixes the field and list element ids. Only the kitchen sink sets it: many palettes on one page need unique ids. */
+  idPrefix?: string;
 }
 
 const NOOP = () => undefined;
@@ -278,7 +280,9 @@ export function PaletteView({
   onOpenApp = NOOP,
   shortcut,
   onShortcutOpened,
+  idPrefix,
 }: PaletteViewProps) {
+  const listId = idPrefix ? `${idPrefix}-results` : LIST_ID;
   const hasRows = state === 'list' && ids.length > 0;
   const optionCount = ids.length + (showOpenAll ? 1 : 0);
   const openAllIndex = showOpenAll ? ids.length : -1;
@@ -294,8 +298,9 @@ export function PaletteView({
           onValueChange={onQueryChange}
           onClear={onClear}
           onKeyDown={onKeyDown}
-          listId={LIST_ID}
-          activeDescendant={hasRows ? optionId(LIST_ID, selected) : undefined}
+          listId={listId}
+          inputId={idPrefix ? `${idPrefix}-input` : undefined}
+          activeDescendant={hasRows ? optionId(listId, selected) : undefined}
           expanded={hasRows}
           placeholder={placeholder}
           disabled={fieldDisabled}
@@ -317,7 +322,7 @@ export function PaletteView({
       {hasRows && (
         <div
           ref={listRef}
-          id={LIST_ID}
+          id={listId}
           role="listbox"
           aria-label="Results"
           // Chrome makes a scroll container a tab stop; the field drives the list (aria-activedescendant), so Tab skips it.
@@ -336,7 +341,7 @@ export function PaletteView({
                 terms={terms}
                 meaningOnly={meaningOnly.has(id)}
                 selected={index === selected}
-                id={optionId(LIST_ID, index)}
+                id={optionId(listId, index)}
                 posInSet={index + 1}
                 setSize={optionCount}
                 onClick={onRowClick ? (event) => onRowClick(event, item) : undefined}
@@ -350,7 +355,7 @@ export function PaletteView({
             <PaletteOpenAll
               total={total}
               selected={selected === openAllIndex}
-              id={optionId(LIST_ID, openAllIndex)}
+              id={optionId(listId, openAllIndex)}
               posInSet={optionCount}
               setSize={optionCount}
               onActivate={onOpenAll}
