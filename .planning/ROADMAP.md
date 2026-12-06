@@ -258,7 +258,7 @@ Plans:
 
 **Gap closure (UAT)**
 - [ ] 06-12-PLAN.md — G-6-7: overlay follows System dark (owner and frame root `color-scheme: light dark`), live theme/OS following in both palette surfaces, non-emulated e2e regression, UI-SPEC host frame contract
-- [ ] 06-13-PLAN.md — G-6-9 *(after 06-12: shared UI-SPEC and e2e build)*: no inline shortcut hint while the meaning-search-unavailable sentence shows, the sentence truncates to one line at every width (count gives way first) so no reason ever overlaps Retry at 1280/640/600/560, sink baselines, UI-SPEC rules, deferred item 1 closed
+- [ ] 06-13-PLAN.md — G-6-9 *(after 06-12: shared UI-SPEC and e2e build)*: no inline shortcut hint while the meaning-search-unavailable sentence shows, the sentence truncates to one line at every width (count gives way first, full text in a shadcn Tooltip while truncated) so no reason ever overlaps Retry at 1280/640/600/560, sink baselines, UI-SPEC rules, deferred item 1 closed
 
 **UI hint**: yes
 
