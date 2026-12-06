@@ -48,14 +48,24 @@ if (names.some((n) => n.includes('eval-helper'))) fail('an eval-helper file is i
 pass('no eval helper');
 
 // 2. Required files.
-for (const required of ['app.html', 'offscreen.html', 'theme-init.js', 'icon/128.png', 'manifest.json', 'background.js']) {
+for (const required of [
+  'app.html',
+  'offscreen.html',
+  'palette.html',
+  'theme-init.js',
+  'theme-init-palette.js',
+  'palette-host.js',
+  'icon/128.png',
+  'manifest.json',
+  'background.js',
+]) {
   if (!names.includes(required)) fail(`${required} is missing from the production build`);
 }
 const workers = names.filter((n) => /^assets\/search\.worker-.*\.js$/.test(n));
 if (workers.length !== 1) fail(`expected exactly one assets/search.worker-*.js, found ${workers.length}`);
 const embedWorkers = names.filter((n) => /^assets\/embed\.worker-.*\.js$/.test(n));
 if (embedWorkers.length !== 1) fail(`expected exactly one assets/embed.worker-*.js, found ${embedWorkers.length}`);
-pass('app.html, offscreen.html, theme-init.js, icon/128.png, the search worker and the embed worker are present');
+pass('app.html, offscreen.html, palette.html, theme-init.js, theme-init-palette.js, palette-host.js, icon/128.png, the search worker and the embed worker are present');
 
 // 2b. Capture hooks (T-04-10): the page hooks that sync registers on a platform's site only OBSERVE. They must
 // ship, and none may start a request of its own (no `.send(`, no `new XMLHttpRequest`) or point at an
@@ -82,7 +92,7 @@ pass(`capture hooks present (${hookFiles.join(', ')}) and none starts a request 
 // reddit.com grant covers).
 const manifest = JSON.parse(read(path.join(OUT, 'manifest.json')));
 const permissions = [...(manifest.permissions ?? [])].sort().join(',');
-if (permissions !== 'alarms,offscreen,scripting,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
+if (permissions !== 'activeTab,alarms,offscreen,scripting,storage,unlimitedStorage') fail(`manifest permissions are "${permissions}"`);
 if ('host_permissions' in manifest) fail('manifest has "host_permissions" (production must hold no install-time host access)');
 // X's only host is x.com (user decision 2026-11-12): no host pattern anywhere in the manifest may name the
 // old domain. Checked per field so the message names the offending pattern (T-04-26).
@@ -106,14 +116,30 @@ const EXPECTED_OPTIONAL_HOSTS = [
 if (optionalHosts !== JSON.stringify(EXPECTED_OPTIONAL_HOSTS)) {
   fail(`optional_host_permissions are ${optionalHosts}, expected ${JSON.stringify(EXPECTED_OPTIONAL_HOSTS)}`);
 }
-for (const key of ['content_scripts', 'externally_connectable', 'web_accessible_resources']) {
+for (const key of ['content_scripts', 'externally_connectable']) {
   if (key in manifest) fail(`manifest has "${key}"`);
 }
+// The palette (Phase 6): one dynamic-URL web resource on http(s) pages (the dynamic URL stops a page framing the palette
+// by the known extension id), one shortcut, a minimum Chrome that has action.openPopup, and no default popup (a toolbar
+// click still opens the full page; the popup only appears through the no-overlay fallback).
+const EXPECTED_WAR = [{ resources: ['palette.html'], matches: ['http://*/*', 'https://*/*'], use_dynamic_url: true }];
+const war = JSON.stringify(manifest.web_accessible_resources ?? null);
+if (war !== JSON.stringify(EXPECTED_WAR)) fail(`web_accessible_resources are ${war}, expected ${JSON.stringify(EXPECTED_WAR)}`);
+const EXPECTED_COMMANDS = {
+  'open-palette': {
+    suggested_key: { default: 'Ctrl+Shift+K', mac: 'Command+Shift+K' },
+    description: 'Search your saved items from any page',
+  },
+};
+const commands = JSON.stringify(manifest.commands ?? null);
+if (commands !== JSON.stringify(EXPECTED_COMMANDS)) fail(`commands are ${commands}, expected ${JSON.stringify(EXPECTED_COMMANDS)}`);
+if (manifest.minimum_chrome_version !== '127') fail(`minimum_chrome_version is ${manifest.minimum_chrome_version}, expected 127`);
+if (manifest.action && 'default_popup' in manifest.action) fail('manifest action has "default_popup" (the toolbar must keep opening the full page)');
 const manifestText = JSON.stringify(manifest);
 for (const forbidden of ['"cookies"', '"tabs"', '"webRequest"', '<all_urls>', 'localhost', '127.0.0.1']) {
   if (manifestText.includes(forbidden)) fail(`manifest contains ${forbidden}`);
 }
-pass('manifest permissions are alarms, offscreen, scripting, storage, unlimitedStorage; reddit.com, youtube.com, x.com and linkedin.com only as optional hosts (no twitter.com anywhere); no host_permissions, cookies or <all_urls>');
+pass('manifest permissions are activeTab, alarms, offscreen, scripting, storage, unlimitedStorage; the open-palette command, one dynamic-URL web resource, minimum Chrome 127 and no default_popup; reddit.com, youtube.com, x.com and linkedin.com only as optional hosts (no twitter.com anywhere); no host_permissions, cookies or <all_urls>');
 
 // 3b. CSP: wasm compilation allowed, no remote script source (T-03-06). Exact string, so a loosened policy fails.
 const csp = JSON.stringify(manifest.content_security_policy ?? null);
@@ -215,13 +241,18 @@ const NETWORK = [
   { name: 'WebSocket(', pattern: /WebSocket\(/ },
   { name: 'sendBeacon', pattern: /sendBeacon/ },
 ];
-for (const file of [...workers.map((w) => path.join(OUT, w)), ...offscreenChunks]) {
+const paletteHost = path.join(OUT, 'palette-host.js');
+for (const file of [...workers.map((w) => path.join(OUT, w)), ...offscreenChunks, paletteHost]) {
   const text = read(file);
   for (const { name, pattern } of NETWORK) {
     if (pattern.test(text)) fail(`${rel(file)} contains ${name}`);
   }
 }
-pass('search worker and offscreen chunk contain no network calls');
+pass('search worker, offscreen chunk and palette-host.js contain no network calls');
+// The palette host script runs on the visitor's page: it must have no channel to that page (no window message API).
+const WINDOW_MESSAGE_API = 'post' + 'Message';
+if (read(paletteHost).includes(WINDOW_MESSAGE_API)) fail(`palette-host.js uses ${WINDOW_MESSAGE_API}`);
+pass('palette-host.js has no window message channel to the host page');
 
 // 6. No remote URLs in built HTML or CSS.
 const REMOTE = [
