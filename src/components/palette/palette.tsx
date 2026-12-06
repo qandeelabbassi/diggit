@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { ArrowUpRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { PaletteFooter, isMacPlatform } from '@/components/palette/palette-footer';
 import { PaletteRow } from '@/components/palette/palette-row';
 import { optionId } from '@/components/result-list';
 import { SearchField } from '@/components/search-field';
@@ -260,6 +261,8 @@ export function Palette({ variant, onClose }: PaletteProps) {
     </div>
   );
 
+  const footer = <PaletteFooter mac={isMacPlatform()} />;
+
   const labelRow = (
     <p
       role="status"
@@ -318,6 +321,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
         {field}
         {labelRow}
         {list}
+        {footer}
       </main>
     );
   }
@@ -339,6 +343,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
           {field}
           {labelRow}
           {list}
+          {footer}
         </DialogPrimitive.Popup>
       </DialogPortal>
     </Dialog>

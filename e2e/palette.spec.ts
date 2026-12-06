@@ -243,6 +243,58 @@ test('before typing the palette lists the 8 newest saves, in the full page order
   await expect(frame.getByTestId('palette-open-all')).toBeVisible();
 });
 
+test('the footer lists labelled key hints that shrink below 560px, and Tab stays inside the panel (D-04)', async ({
+  context,
+  sw,
+}) => {
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  const frame = paletteFrame(page);
+  const field = frame.locator('#search-input');
+  await expect(field).toBeFocused();
+
+  const shortcuts = frame.getByRole('list', { name: 'Keyboard shortcuts' });
+  await expect(shortcuts).toBeVisible();
+  for (const label of ['Up arrow', 'Down arrow', 'Escape']) await expect(shortcuts.getByRole('img', { name: label })).toHaveCount(1);
+  // Enter appears twice (open, and background with the modifier before it).
+  await expect(shortcuts.getByRole('img', { name: 'Enter' })).toHaveCount(2);
+  const mac = await frame.locator('body').evaluate(() => {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    return /mac/i.test(nav.userAgentData?.platform || nav.platform || '');
+  });
+  await expect(shortcuts.getByRole('img', { name: mac ? 'Command' : 'Control' })).toHaveCount(1);
+  await expect(shortcuts.getByRole('img', { name: mac ? 'Control' : 'Command' })).toHaveCount(0);
+  for (const word of ['move', 'open', 'background', 'close']) await expect(shortcuts.getByText(word, { exact: true })).toBeVisible();
+
+  // Tab never leaves the panel, with an empty field and with a query (the clear button is a second stop).
+  const panel = frame.getByTestId('palette-panel');
+  // The dialog's focus guards hand focus back to the panel a moment after the key, so poll for it.
+  const insidePanel = () => panel.evaluate((el) => el.contains(document.activeElement));
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    await expect.poll(insidePanel).toBe(true);
+  }
+  await field.focus();
+  await page.keyboard.type('pri');
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    await expect.poll(insidePanel).toBe(true);
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(insidePanel).toBe(true);
+  }
+
+  // Narrower than 560px the move and background hints give way; open and close stay.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  await page.setViewportSize({ width: 500, height: 700 });
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  for (const word of ['move', 'background']) await expect(shortcuts.getByText(word, { exact: true })).toBeHidden();
+  for (const word of ['open', 'close']) await expect(shortcuts.getByText(word, { exact: true })).toBeVisible();
+});
+
 /** Opens the palette on the host tab and types `query`; resolves once the Open all option shows. */
 async function typeInPalette(sw: Worker, page: Page, tabId: number, query: string) {
   // The host tab is in front, as it is when a user presses the shortcut (Open all brings the full page forward).
