@@ -84,6 +84,7 @@ test('a host modal dialog holds the frame, the palette takes the keys, and the d
   context,
   sw,
 }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({
     '/': {
       body: hostPage(`<dialog id="d"><input id="dialog-input"></dialog>
@@ -173,6 +174,7 @@ for (const declaration of ['font-size: 6px', 'font-size: 40px']) {
 }
 
 test('under a strict page CSP the palette opens, is focused and takes typing (Host frame contract 3)', async ({ context, sw }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({
     '/': {
       body: hostPage('<h1>Strict CSP</h1>'),
@@ -190,6 +192,7 @@ test('under a strict page CSP the palette opens, is focused and takes typing (Ho
 });
 
 test('a page that listens for j, k, /, ?, space and f never hears them typed in the palette (QS-03)', async ({ context, sw }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({
     '/': {
       body: hostPage(
@@ -243,6 +246,7 @@ test('the palette leaves the host html, body, overflow and scroll as they were, 
   context,
   sw,
 }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({ '/': { body: TALL_PAGE } });
   const page = await context.newPage();
   await page.goto(host.url('/'));
@@ -276,6 +280,7 @@ test('closing gives focus back without a page error: nothing focused before, and
   context,
   sw,
 }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({
     '/': { body: hostPage('<h1>Nothing focused</h1>') },
     '/modal': {
@@ -314,6 +319,7 @@ test('a host with a JS focus trap: the toggle still closes and the host DOM surv
   context,
   sw,
 }) => {
+  await withLibrary(sw, context);
   host = await startFakeHost({
     '/': {
       body: hostPage(`<div id="trap" role="dialog" aria-modal="true"><input id="trap-input"></div>

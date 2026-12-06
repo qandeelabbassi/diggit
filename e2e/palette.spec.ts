@@ -20,7 +20,19 @@ test.afterEach(async () => {
   await host.close();
 });
 
+/**
+ * Loads the standard library through the full page first. On an empty profile the palette opens in its pending state
+ * with the field focused, then switches to first run once the empty library is known: the field is disabled and the
+ * first-run button takes focus (06-08). A test that types or checks field focus without a library races that switch;
+ * the slower CI runner lost it (2026-12-07).
+ */
+async function withLibrary(sw: Worker, context: BrowserContext): Promise<void> {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+}
+
 test('the command opens one focused palette and the host page sees no key (QS-01, QS-03)', async ({ context, sw }) => {
+  await withLibrary(sw, context);
   const page = await context.newPage();
   await page.goto(host.url('/'));
   const outcome = await paletteCommand(sw, await tabIdFor(sw, host.url('/')));
@@ -36,6 +48,7 @@ test('the command opens one focused palette and the host page sees no key (QS-01
 });
 
 test('a second press closes the palette and gives focus back to the host element (D-08)', async ({ context, sw }) => {
+  await withLibrary(sw, context);
   const page = await context.newPage();
   await page.goto(host.url('/'));
   await page.locator('#host-input').focus();
@@ -250,6 +263,7 @@ test('the footer lists labelled key hints that shrink below 560px, and Tab stays
   context,
   sw,
 }) => {
+  await withLibrary(sw, context);
   const page = await context.newPage();
   await page.goto(host.url('/'));
   const tabId = await tabIdFor(sw, host.url('/'));
