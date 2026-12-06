@@ -65,7 +65,7 @@ function SemanticStatusLine({
       semantic={allowed ? status.view : undefined}
       onRetry={onRetry}
       retrying={status.retrying}
-      trailing={<ShortcutHint variant="inline" />}
+      trailing={<ShortcutHint variant="inline" hideWhenNarrow={allowed && status.view?.kind === 'unavailable'} />}
     />
   );
 }

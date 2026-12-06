@@ -25,6 +25,7 @@ let seedGate: Gate | null = null;
 let failNext = false;
 let failSearchOn = false;
 let denyPermissionOn = false;
+let shortcutValue: string | null = null;
 let firstReadReleased = !(enabled && typeof location !== 'undefined' && new URLSearchParams(location.search).get('e2e') === 'hold-first-read');
 const listeners = new Set<() => void>();
 
@@ -56,6 +57,15 @@ export function permissionOverride(): boolean | null {
   return import.meta.env.MODE === 'e2e' ? true : null;
 }
 
+/**
+ * The shortcut string the hint reads in place of `commands.getAll` after `setShortcut` (`''` is unassigned), or `null`
+ * (always, in production) to read Chrome's real binding. Only the value changes: the re-read still happens on focus and
+ * visibilitychange, so the e2e exercises the real path.
+ */
+export function shortcutOverride(): string | null {
+  return enabled ? shortcutValue : null;
+}
+
 /** True while `?e2e=hold-first-read` is set and `releaseFirstRead` has not been called. */
 export function useFirstReadHeld(): boolean {
   return useSyncExternalStore(
@@ -85,6 +95,10 @@ if (enabled) {
     },
     denyPermission: () => {
       denyPermissionOn = true;
+    },
+    /** Sets what this document's shortcut hint reads (`''` unassigned, `'Alt+Shift+P'`); read again on the next focus. */
+    setShortcut: (value: string | null) => {
+      shortcutValue = value;
     },
     /**
      * Makes the on-device model fail now with a closed kind (`load`, `oom`, `lost`, `other`), which shows the

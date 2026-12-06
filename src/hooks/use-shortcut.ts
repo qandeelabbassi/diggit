@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parseShortcut, type ShortcutKey } from '@/lib/shortcut';
+import { shortcutOverride } from '@/lib/test-hooks';
 import { PALETTE_COMMAND } from '@/palette/command';
 
 export interface ShortcutState {
@@ -13,8 +14,10 @@ const LOADING: ShortcutState = { status: 'loading', keys: [], spoken: '' };
 
 async function readShortcut(): Promise<ShortcutState> {
   try {
-    const all = await browser.commands.getAll();
-    const raw = all.find((command) => command.name === PALETTE_COMMAND)?.shortcut ?? '';
+    // A test build can stand in for Chrome's answer; production always asks Chrome.
+    const override = shortcutOverride();
+    const raw =
+      override ?? (await browser.commands.getAll()).find((command) => command.name === PALETTE_COMMAND)?.shortcut ?? '';
     const parsed = parseShortcut(raw);
     return parsed ? { status: 'assigned', keys: parsed.keys, spoken: parsed.spoken } : { status: 'unassigned', keys: [], spoken: '' };
   } catch {
