@@ -32,6 +32,10 @@ const NO_IDS: string[] = [];
 /** Before anything is typed the palette lists this many of the newest saves (D-02). */
 const RECENT_COUNT = 8;
 
+/** What the hidden polite region says after a background open; it clears after `OPENED_CLEAR_MS`. */
+const OPENED_MESSAGE = 'Opened in a background tab';
+const OPENED_CLEAR_MS = 2_000;
+
 /** Screen readers hear the label row change at most this often, so per-keystroke counts never chatter (as StatusLine). */
 const ANNOUNCE_EVERY_MS = 500;
 
@@ -117,6 +121,11 @@ export function Palette({ variant, onClose }: PaletteProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const marked = useRef(false);
   const closed = useRef(false);
+  // Items opened in a background tab during this palette session (the row keeps its Check), and the hidden announcement.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [announcement, setAnnouncement] = useState('');
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(announceTimer.current), []);
 
   // Enter, Esc and the scrim can race; the palette closes once.
   const close = useCallback(() => {
@@ -202,13 +211,25 @@ export function Palette({ variant, onClose }: PaletteProps) {
     if (listRef.current) listRef.current.scrollTop = 0;
   }
 
-  // The service worker opens the tab (it re-checks the URL), then the palette goes away.
-  function open(item: Item | undefined) {
+  // The service worker opens the tab (it re-checks the URL). A foreground open then closes the palette; a background
+  // open leaves it as it is (focus, selection, query), marks the row and says so once the tab is really open.
+  function open(item: Item | undefined, background: boolean) {
     if (!item) return;
-    void bgMsg
-      .sendMessage('palette.open', { url: safeHref(item.url), background: false })
-      .catch(() => undefined)
-      .finally(close);
+    const sent = bgMsg.sendMessage('palette.open', { url: safeHref(item.url), background });
+    if (!background) {
+      void sent.catch(() => undefined).finally(close);
+      return;
+    }
+    void sent.then(
+      () => {
+        setOpened((previous) => new Set(previous).add(item.id));
+        // A trailing no-break space makes a repeated message a change, so each open is announced.
+        setAnnouncement((previous) => (previous === OPENED_MESSAGE ? `${OPENED_MESSAGE}\u00a0` : OPENED_MESSAGE));
+        clearTimeout(announceTimer.current);
+        announceTimer.current = setTimeout(() => setAnnouncement(''), OPENED_CLEAR_MS);
+      },
+      () => undefined,
+    );
   }
 
   // The service worker opens (or refocuses) the full page with the query, then the palette goes away.
@@ -231,15 +252,27 @@ export function Palette({ variant, onClose }: PaletteProps) {
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (selected === openAllIndex) openAll();
-      else if (hasRows) open(rows.get(ids[selected]!));
+      else if (hasRows) open(rows.get(ids[selected]!), event.metaKey || event.ctrlKey);
     }
   }
 
   function onRowClick(event: MouseEvent<HTMLAnchorElement>, item: Item | undefined) {
-    // Only a plain left click is the palette's: modified clicks keep the browser's own behaviour.
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (event.button !== 0 || event.shiftKey || event.altKey) return;
+    // Cmd or Ctrl plus click is a background open through the service worker: one validated path (never the anchor's own).
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      open(item, true);
+      return;
+    }
     event.preventDefault();
-    open(item);
+    open(item, false);
+  }
+
+  // A middle click is the same background open; preventing the default stops the browser's own tab.
+  function onRowAuxClick(event: MouseEvent<HTMLAnchorElement>, item: Item | undefined) {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    open(item, true);
   }
 
   const field = (
@@ -274,6 +307,13 @@ export function Palette({ variant, onClose }: PaletteProps) {
     </p>
   );
 
+  // A second, visually hidden polite region (the label row is the first): it confirms a background open to a screen reader.
+  const openedRegion = (
+    <div aria-live="polite" className="sr-only">
+      {announcement}
+    </div>
+  );
+
   const list = hasRows && (
     <div
       ref={listRef}
@@ -298,6 +338,8 @@ export function Palette({ variant, onClose }: PaletteProps) {
             posInSet={index + 1}
             setSize={optionIds.length}
             onClick={(event) => onRowClick(event, item)}
+            onAuxClick={(event) => onRowAuxClick(event, item)}
+            opened={opened.has(id)}
             now={now}
           />
         );
@@ -320,6 +362,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
       <main aria-label="Search Diggit" className="flex w-160 flex-col bg-popover">
         {field}
         {labelRow}
+        {openedRegion}
         {list}
         {footer}
       </main>
@@ -342,6 +385,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
           </DialogDescription>
           {field}
           {labelRow}
+          {openedRegion}
           {list}
           {footer}
         </DialogPrimitive.Popup>

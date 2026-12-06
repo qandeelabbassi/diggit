@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import type { Item } from '@/db/db';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,10 @@ export interface PaletteRowProps {
   setSize?: number;
   /** A plain left click. The palette opens the item through the service worker, so it prevents the anchor's own navigation. */
   onClick?(event: MouseEvent<HTMLAnchorElement>): void;
+  /** A middle click arrives here (`button` 1): the palette opens the item in a background tab through the service worker. */
+  onAuxClick?(event: MouseEvent<HTMLAnchorElement>): void;
+  /** The item was opened in a background tab during this palette session: a muted Check shows after the date. */
+  opened?: boolean;
   /** Epoch ms the relative dates are measured from. */
   now: number;
 }
@@ -55,6 +60,8 @@ export function PaletteRow({
   posInSet,
   setSize,
   onClick,
+  onAuxClick,
+  opened = false,
   now,
 }: PaletteRowProps) {
   if (!item) return <SkeletonPaletteRow />;
@@ -77,6 +84,7 @@ export function PaletteRow({
       data-testid="palette-row"
       data-item-id={item.id}
       onClick={onClick}
+      onAuxClick={onAuxClick}
       // Focus stays in the search field when a row is pressed.
       onMouseDown={(event) => event.preventDefault()}
       className={cn(
@@ -103,6 +111,8 @@ export function PaletteRow({
           {highlight(title, highlightTerms)}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground @max-narrow:hidden">{dateLabel(item, now)}</span>
+        {/* Decorative: the palette's hidden live region says "Opened in a background tab". */}
+        {opened && <Check aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       </div>
       {item.text !== '' && (
         <span className="block truncate text-sm leading-5 text-muted-foreground">

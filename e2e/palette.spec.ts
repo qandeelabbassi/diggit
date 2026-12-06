@@ -413,3 +413,75 @@ test('the same query seeds twice, and a reload never seeds again (A11)', async (
   await expect(app.locator('#search-input')).toHaveValue('');
   expect(new URL(app.url()).hash).toBe('#/');
 });
+
+/** Which tabs are active, by URL (Playwright pages always report themselves visible, so ask the browser). */
+function activeTabUrls(sw: Worker): Promise<string[]> {
+  return sw.evaluate(async () => {
+    const api = (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<{ url?: string; active: boolean }[]> } } }).chrome;
+    const tabs = await api.tabs.query({});
+    return tabs.filter((tab) => tab.active).map((tab) => tab.url ?? '');
+  });
+}
+
+test('Cmd/Ctrl+Enter, Cmd/Ctrl-click and middle-click open in the background and the palette stays (QS-02)', async ({
+  context,
+  sw,
+}) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  await page.bringToFront();
+  const tabId = await tabIdFor(sw, host.url('/'));
+  const iframes = page.locator('iframe[title="Diggit search"]');
+  const frame = paletteFrame(page);
+  const field = frame.locator('#search-input');
+  const rows = frame.getByTestId('palette-row');
+
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('pricing');
+  await expect.poll(() => rows.count()).toBeGreaterThan(3);
+
+  // (a) Cmd/Ctrl+Enter on row 2: a new page opens, the host tab stays active, the palette keeps focus and selection.
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  const openedA = context.waitForEvent('page');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  const tabA = await openedA;
+  await tabA.waitForLoadState('domcontentloaded');
+  expect(tabA.url()).toContain('/app.html#/sample/');
+  expect(await activeTabUrls(sw)).toEqual([host.url('/')]);
+  await expect(iframes).toHaveCount(1);
+  await expect(field).toBeFocused();
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows.nth(1).locator('svg.lucide-check')).toHaveCount(1);
+  await expect(rows.nth(0).locator('svg.lucide-check')).toHaveCount(0);
+  await expect(frame.getByText('Opened in a background tab')).toHaveCount(1);
+  // The confirmation clears after about 2 s; the Check stays for the rest of the session.
+  await expect(frame.getByText('Opened in a background tab')).toHaveCount(0, { timeout: 5_000 });
+  await expect(rows.nth(1).locator('svg.lucide-check')).toHaveCount(1);
+
+  // (b) A Cmd/Ctrl click and a middle click on row 3 do the same, and the selection does not move.
+  const openedB = context.waitForEvent('page');
+  await rows.nth(2).click({ modifiers: ['ControlOrMeta'] });
+  const tabB = await openedB;
+  await tabB.waitForLoadState('domcontentloaded');
+  expect(tabB.url()).toContain('/app.html#/sample/');
+  expect(await activeTabUrls(sw)).toEqual([host.url('/')]);
+  await expect(iframes).toHaveCount(1);
+  await expect(rows.nth(2).locator('svg.lucide-check')).toHaveCount(1);
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+
+  const openedC = context.waitForEvent('page');
+  await rows.nth(3).click({ button: 'middle' });
+  const tabC = await openedC;
+  await tabC.waitForLoadState('domcontentloaded');
+  expect(tabC.url()).toContain('/app.html#/sample/');
+  expect(await activeTabUrls(sw)).toEqual([host.url('/')]);
+  await expect(iframes).toHaveCount(1);
+  await expect(rows.nth(3).locator('svg.lucide-check')).toHaveCount(1);
+  await expect(field).toBeFocused();
+  expect(await hostKeys(page)).toEqual([]);
+});
