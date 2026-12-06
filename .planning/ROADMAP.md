@@ -228,7 +228,7 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 11/11 plans executed
+**Plans**: 11/13 plans executed (06-12, 06-13: UAT gap closure)
 
 Plans:
 **Wave 1**
@@ -255,6 +255,10 @@ Plans:
 **Wave 7** *(blocked on Wave 6 completion)*
 - [x] 06-10-PLAN.md — Kitchen-sink Phase 6 view: every palette and hint state, screenshots and axe in both schemes
 - [x] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
+
+**Gap closure (UAT)**
+- [ ] 06-12-PLAN.md — G-6-7: overlay follows System dark (owner and frame root `color-scheme: light dark`), live theme/OS following in both palette surfaces, non-emulated e2e regression, UI-SPEC host frame contract
+- [ ] 06-13-PLAN.md — G-6-9 *(after 06-12: shared UI-SPEC and e2e build)*: no inline shortcut hint while the meaning-search-unavailable sentence shows, no overlap with Retry at 1280/640, sink baselines, UI-SPEC rule, deferred item 1 closed
 
 **UI hint**: yes
 
