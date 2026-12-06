@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 6
 current_phase_name: Quick Search Palette
 status: executing
-stopped_at: Completed 06-07-PLAN.md
-last_updated: "2026-12-06T13:08:50.133Z"
+stopped_at: Completed 06-08-PLAN.md
+last_updated: "2026-12-06T13:23:25.514Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 6 execution started
-state_head: a251846b3f8a9920b31c94988b238d93e8256d65
+state_head: fbc4a7e4001a931be3916278cb8c50fbf34643ff
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 57
-  completed_plans: 52
+  completed_plans: 53
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-02)
 ## Current Position
 
 Phase: 6 (Quick Search Palette) — EXECUTING
-Plan: 8 of 11
+Plan: 9 of 11
 Status: Ready to execute
 Last activity: 2026-12-06 — Phase 6 execution started
 
@@ -70,6 +70,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 6 P05 | 10min | 2 tasks | 10 files |
 | Phase 6 P06 | 11min | 3 tasks | 9 files |
 | Phase 6 P07 | 14 min | 2 tasks | 11 files |
+| Phase 06 P08 | 13 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -109,6 +110,8 @@ Recent decisions affecting current work:
 - [Phase 6]: 06-06: palette label row keeps its last text while a search is in flight and announces at most once per 500 ms; footer key caps are role=img with aria-labels
 - [Phase 6]: 06-07: the shortcut is shown in Chrome's own key order (Shift Command K on Mac) so Diggit and chrome://extensions/shortcuts agree
 - [Phase 6]: 06-07: a failed commands.getAll read renders nothing instead of 'No shortcut set'; the footer variant and unassigned line stay 06-09's
+- [Phase 06]: Palette background opens mark the row and announce only after palette.open resolves; a rejected URL never shows as opened
+- [Phase 06]: PaletteView is panel content only (shell stays in Palette) so the kitchen sink renders every state from props; one importingLabels rule shared by the full page and the palette
 
 ### Pending Todos
 
@@ -137,6 +140,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T13:08:49.775Z
-Stopped at: Completed 06-07-PLAN.md
+Last session: 2026-12-06T13:23:15.735Z
+Stopped at: Completed 06-08-PLAN.md
 Resume file: None
