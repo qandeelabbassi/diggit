@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 6
 current_phase_name: Quick Search Palette
 status: executing
-stopped_at: Phase 6 UI-SPEC approved
-last_updated: "2026-12-06T12:08:48.390Z"
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-12-06T12:16:32.584Z"
 last_activity: 2026-12-06
-last_activity_desc: Phase 04 execution started
-state_head: d4ba9dcc989bad499bda58d1fc1798bc344e1b10
+last_activity_desc: Phase 6 execution started
+state_head: 1a45614754258a6051bc5c4148bb2e69659d317a
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 57
-  completed_plans: 45
+  completed_plans: 46
   percent: 29
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-02)
 
 **Core value:** A vague half-memory finds the right saved item in the top few results, instantly, no matter which platform it was saved on.
-**Current focus:** Phase 04 — YouTube, X and LinkedIn
+**Current focus:** Phase 6 — Quick Search Palette
 
 ## Current Position
 
-Phase: 6 (Quick Search Palette) — READY TO EXECUTE
-Plan: 11 of 16
+Phase: 6 (Quick Search Palette) — EXECUTING
+Plan: 2 of 11
 Status: Ready to execute
-Last activity: 2026-12-06 - Completed quick task 261206-1go: Fix CI flakes and add Linux baselines
+Last activity: 2026-12-06 — Phase 6 execution started
 
 Progress: [███░░░░░░░] 29%
 
@@ -63,6 +63,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 01 P04 | 25min | 3 tasks | 26 files |
 | Phase 01 P05 | 20 min | 3 tasks | 26 files |
 | Phase 01 P06 | 30 min | 3 tasks | 13 files |
+| Phase 6 P01 | 5 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -90,6 +91,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Test seams live in src/lib/test-hooks.ts and every call site is guarded by MODE !== 'production', so production bundles contain no hooks
 - [Phase 01]: 01-06: build:e2e sets NODE_ENV=production so e2e and perf specs run React's production runtime — Dev JSX made 10% of 10k-scroll frames take 33ms or more (p95 49.9ms); production p95 is 16.7ms
 - [Phase 01]: 01-06: kitchen sink omits destructive Button and Badge variants — UI-SPEC has no destructive button in Phase 1 and both fail axe colour-contrast in light mode with #dc2626
+- [Phase 6]: [Phase 06 P01]: executeScript files path built as /palette-host.js (WXT types public script paths with a leading slash); the exported PALETTE_HOST_FILE stays palette-host.js
+- [Phase 6]: [Phase 06 P01]: every no-overlay outcome (no tab, unsupported page, any executeScript rejection) goes through one deps.noOverlay function; error text is never read
 
 ### Pending Todos
 
@@ -118,6 +121,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T00:03:26.179Z
-Stopped at: Phase 6 UI-SPEC approved
-Resume file: .planning/phases/06-quick-search-palette/06-UI-SPEC.md
+Last session: 2026-12-06T12:16:31.984Z
+Stopped at: Completed 06-01-PLAN.md
+Resume file: None

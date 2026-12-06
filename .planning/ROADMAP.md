@@ -228,11 +228,11 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 11 plans
+**Plans**: 1/11 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 06-01-PLAN.md — Overlay shell tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with a focused field, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
+- [x] 06-01-PLAN.md — Overlay shell tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with a focused field, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 06-02-PLAN.md — Search in the frame: same results as the full page capped at 50 (D-03), 56px PaletteRow (D-01), arrows/Enter/Esc, palette.open/close with sender and URL guards
@@ -255,6 +255,7 @@ Plans:
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 06-10-PLAN.md — Kitchen-sink Phase 6 view: every palette and hint state, screenshots and axe in both schemes
 - [ ] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
+
 **UI hint**: yes
 
 ### Phase 7: Onboarding and Web Store Launch
@@ -297,5 +298,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 0/TBD | Not started | - |
+| 6. Quick Search Palette | 1/11 | In Progress | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
