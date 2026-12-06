@@ -287,7 +287,8 @@ export function PaletteView({
   const optionCount = ids.length + (showOpenAll ? 1 : 0);
   const openAllIndex = showOpenAll ? ids.length : -1;
   // The state messages and skeleton rows sit in a region that keeps the list's height in the popup.
-  const region = cn('min-h-0 flex-1 overflow-y-auto', variant === 'overlay' ? 'min-h-48' : 'h-114');
+  // `flex-1` would override the height as the flex basis and let the popup grow with its content: the popup is exactly h-114.
+  const region = cn('min-h-0 overflow-y-auto', variant === 'overlay' ? 'min-h-48 flex-1' : 'h-114 flex-none');
 
   return (
     <>
@@ -328,8 +329,8 @@ export function PaletteView({
           // Chrome makes a scroll container a tab stop; the field drives the list (aria-activedescendant), so Tab skips it.
           tabIndex={-1}
           className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 px-2 pb-2',
-            variant === 'overlay' ? 'max-h-114' : 'h-114',
+            'min-h-0 overflow-y-auto overscroll-contain scroll-py-2 px-2 pb-2',
+            variant === 'overlay' ? 'max-h-114 flex-1' : 'h-114 flex-none',
           )}
         >
           {ids.map((id, index) => {
