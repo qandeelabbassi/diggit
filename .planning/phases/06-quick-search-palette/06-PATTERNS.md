@@ -6,6 +6,8 @@
 
 Note: RESEARCH.md was not re-read for this map beyond the orchestrator's summary; file list is derived from CONTEXT.md, UI-SPEC.md and the live code. Planner should reconcile with RESEARCH.md names (message names, frame host structure).
 
+> **Superseded names (plan-check note, 2026-12-06):** the plans follow RESEARCH.md, not the names below where they differ. The injected script is `public/palette-host.js`, a classic script run via `scripting.executeScript` (RESEARCH Pattern 2: WXT `registration: 'runtime'` would add host permissions). The popup entrypoint is `src/entrypoints/palette-popup/` (a `popup` name would make WXT set `default_popup`). The shortcut parser is `src/lib/shortcut.ts`. The analogs cited for those rows still apply.
+
 ## File Classification
 
 | New/Modified File | Role | Data Flow | Closest Analog | Match |

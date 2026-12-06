@@ -393,7 +393,9 @@ const shortcut = cmd?.shortcut ?? '';               // '' = unassigned (D-07)
 | A10 | React/Dexie/Base UI frame meets the 200 ms typeable target | Pitfall 8 | Medium: measure; budget may need a lighter entry |
 | A11 | `history.replaceState` to `#/` after seeding the query fires no event and avoids re-seeding on reload | Pattern 4 | Low |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Resolved 2026-12-06: Q1 → CONTEXT D-09 (popup on PDFs via the contentType check), Q2 → D-10 (accept; second Esc closes), Q3 → D-11 (fixture + known limitation), Q4 → plan 06-04 Task 2 (second press closes the popup; headed check in 06-11).
 
 1. **PDFs: overlay or popup?**
    - What we know: on an http(s) PDF the overlay opens and works in headless Chrome 156; QS-04 and ROADMAP SC4 say PDFs open the popup.
