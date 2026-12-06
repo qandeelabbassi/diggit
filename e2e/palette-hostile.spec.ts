@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, loadLibrary, openApp, test } from './fixtures';
 import { hostKeys, hostPage, paletteCommand, paletteFrame, pixelAt, startFakeHost, tabIdFor, type FakeHost } from './palette-fixtures';
 
 /**
@@ -17,6 +17,16 @@ test.afterEach(async () => {
 });
 
 const PANEL = '[data-testid="palette-panel"]';
+
+/**
+ * Loads the standard library through the full page, so the palette opens on recent saves with a usable field. An empty
+ * profile opens the first-run state instead (06-08): the field is disabled and the first-run button holds focus, which
+ * is not the surface the tests that call this prove their contract on.
+ */
+async function withLibrary(sw: Parameters<typeof openApp>[0], context: Parameters<typeof openApp>[1]): Promise<void> {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+}
 
 /** The centre pixel of the panel in a screenshot of the host tab. */
 async function panelCentre(page: Page, context: Parameters<typeof pixelAt>[0]): Promise<[number, number, number]> {
@@ -43,6 +53,7 @@ for (const kind of ['div', 'video'] as const) {
 <script>document.getElementById('go').addEventListener('click', function () { document.getElementById('fs').requestFullscreen(); });</script>`),
       },
     });
+    await withLibrary(sw, context);
     const page = await context.newPage();
     await page.goto(host.url('/'));
     await page.bringToFront();
@@ -139,8 +150,11 @@ for (const declaration of ['font-size: 6px', 'font-size: 40px']) {
         ),
       },
     });
+    await withLibrary(sw, context);
     const page = await context.newPage();
     await page.goto(host.url('/'));
+    // The full page tab was in front; the palette field focuses itself only in a focused tab.
+    await page.bringToFront();
     expect(await paletteCommand(sw, await tabIdFor(sw, host.url('/')))).toBe('opened');
 
     const panel = paletteFrame(page).locator(PANEL);
