@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 3: Half-Memory Search** - On-device meaning-based search merged with keyword results, tuned and proven on a real half-memory test set
 - [ ] **Phase 4: YouTube, X and LinkedIn** - The remaining platforms land as self-contained connectors, from least to most fragile (LinkedIn last, opt-in), with failures isolated per platform
 - [ ] **Phase 5: Full View and Settings** - Filter, sort and browse everything, see platform health and coverage, choose an embedding provider, and delete data
-- [ ] **Phase 6: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run
+- [x] **Phase 6: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run (completed 2026-12-06)
 - [ ] **Phase 7: Onboarding and Web Store Launch** - First-run onboarding with up-front privacy disclosure, a compliant packaged build, and Chrome Web Store submission
 
 ## Phase Details
@@ -228,7 +228,7 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 13/13 plans executed (06-12, 06-13: UAT gap closure)
+**Plans**: 13/13 plans complete (06-12, 06-13: UAT gap closure)
 
 Plans:
 **Wave 1**
@@ -302,5 +302,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 13/13 | In Progress | - |
+| 6. Quick Search Palette | 13/13 | Complete    | 2026-12-06 |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |

@@ -26,6 +26,7 @@ A vague half-memory finds the right saved item in the top few results, instantly
 - ✓ Per-platform status (connected / syncing with count / last synced / plain-language error with next step) — Phase 2
 - ✓ Read-only against Reddit: GET-only transport, limited to two endpoints — Phase 2
 - ✓ Disconnect a platform, with the option to delete only that platform's items — Phase 2
+- ✓ Global keyboard shortcut (Ctrl/⌘+Shift+K) opens a command-palette search as an extension-origin iframe overlay isolated from the page; falls back to the extension popup on chrome://, Web Store and PDF pages; shortcut shown in-app with a link to change it — Phase 6
 
 ### Active
 
@@ -48,7 +49,6 @@ A vague half-memory finds the right saved item in the top few results, instantly
 - [ ] Each result shows its source platform and links back to the original
 
 **Experience**
-- [ ] Global keyboard shortcut opens a command-palette style search: an overlay on the current page where possible, falling back to the extension popup where overlays can't run (chrome:// pages, Web Store, etc.)
 - [ ] Full view (extension page) with filters by platform and date, connected-platform status, and sync trigger
 - [ ] First-run onboarding: explains what Diggit does and what stays private, shows which platforms are detected as logged in, starts the first sync
 
@@ -95,7 +95,7 @@ A vague half-memory finds the right saved item in the top few results, instantly
 | On-device embeddings by default; opt-in user-supplied API key | Keeps "private by default" while allowing higher quality for users who choose it; no Diggit server | — Pending |
 | Index what the platform shows (no transcripts/articles) in v1 | Fast and reliable; deeper content deferred | — Pending |
 | Auto background sync + manual "Sync now" | Saved items stay fresh without user effort | ✓ Phase 2: 30-min persisted alarm, leased resumable slices, 2-5 s pacing, Retry-After and persisted back-off |
-| Quick search: page overlay with popup fallback | Command-palette feel where possible; works everywhere | — Pending |
+| Quick search: page overlay with popup fallback | Command-palette feel where possible; works everywhere | ✓ Phase 6: activeTab + runtime-injected iframe overlay (no host permissions), top-layer popover, tab-scoped popup fallback; UAT 9/9 incl. real sites, fullscreen and dark mode |
 | WXT + React + TypeScript | MV3-native, Vite-based; mature command-palette ecosystem | ✓ Confirmed by research |
 | MiniSearch + own vector scan + RRF instead of Orama | ~3x faster hybrid at 50k, exact vector search, tunable fusion | — Pending |
 | Search quality is measured: half-memory test set picks the model, tunes fusion, and decides whether a local re-ranker ships | Quality claims need numbers, not guesses | — Pending |
@@ -126,4 +126,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-02 after Phase 2*
+*Last updated: 2026-12-06 after Phase 6*
