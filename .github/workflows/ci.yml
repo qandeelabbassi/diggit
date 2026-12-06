@@ -3,10 +3,11 @@
 # Jobs:
 #   check - lint, typecheck and unit tests (the same gate as `pnpm check`).
 #   e2e   - 4 shards (--shard=N/4, one worker each). Each uses the shared setup action
-#           (.github/actions/e2e-setup), which recreates the gitignored runtime assets (public/ort, public/models with only the shipped model,
-#           sha-verified) and installs Playwright, then builds both variants and runs the
-#           Playwright suite headless; e2e-report merges the shard reports and is the single
-#           "End-to-end (Playwright)" check. Screenshots are compared against the
+#           (.github/actions/e2e-setup), which recreates the gitignored runtime assets
+#           (public/ort, public/models with only the shipped model, sha-verified) and installs
+#           Playwright, then builds both variants and runs its part of the suite headless.
+#   e2e-report ("End-to-end: all shards") - merges the shard reports into one HTML report and
+#           passes only when every shard passed. Screenshots are compared against the
 #           *-chromium-linux.png baselines; regenerate them with
 #           .github/workflows/update-snapshots.yml (the `update-snapshots` PR label or
 #           workflow_dispatch). The PW_IGNORE_SNAPSHOTS=1 opt-out in playwright.config.ts is for
@@ -104,11 +105,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # One status check for the whole suite. It keeps the pre-sharding check name, so a branch
-  # rule that requires "End-to-end (Playwright)" still works, merges the shard reports into a
-  # single HTML report, and fails unless every shard passed.
+  # One status check for the whole suite: it merges the shard reports into a single HTML report
+  # and fails unless every shard passed. It runs no tests itself.
   e2e-report:
-    name: End-to-end (Playwright)
+    name: 'End-to-end: all shards'
     needs: e2e
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
