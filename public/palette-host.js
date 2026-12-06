@@ -22,10 +22,15 @@
 
   // The frame covers the viewport and every declaration is !important so a hostile stylesheet cannot move, hide or
   // shrink it. all:initial first also cancels inherited rules such as a host `body { pointer-events: none }`.
+  // color-scheme is `light dark` on purpose (G-6-7): Chromium makes the embedded document's prefers-color-scheme follow
+  // its owner element's scheme, so a light-only element hid the real browser preference from the frame and System
+  // always resolved to light. With `light dark` the frame sees the real preference. The frame root carries the same
+  // `light dark` (public/theme-init-palette.js), so both used schemes always match and the frame canvas stays
+  // transparent (the D-04 scrim over the visible host page); a mismatch would paint an opaque slab.
   var HOST_FRAME_STYLE =
     'all:initial !important;position:fixed !important;inset:0 !important;width:100vw !important;' +
     'height:100vh !important;border:0 !important;margin:0 !important;padding:0 !important;' +
-    'color-scheme:light !important;background:transparent !important;z-index:2147483647 !important;';
+    'color-scheme:light dark !important;background:transparent !important;z-index:2147483647 !important;';
 
   var frame = document.createElementNS('http://www.w3.org/1999/xhtml', 'iframe');
   frame.src = chrome.runtime.getURL('palette.html'); // a dynamic URL, because use_dynamic_url is set

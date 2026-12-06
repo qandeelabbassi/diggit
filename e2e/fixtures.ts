@@ -5,12 +5,22 @@ import path from 'node:path';
 
 const EXT = path.resolve(import.meta.dirname, '..', '.output', 'chrome-mv3-e2e');
 
-/** Launches the e2e extension build in a persistent profile (the same call the `context` fixture uses). */
-export function launchExtension(userDataDir: string, extraArgs: string[] = []): Promise<BrowserContext> {
+/**
+ * Launches the e2e extension build in a persistent profile (the same call the `context` fixture uses). Playwright's
+ * default is a `light` colour-scheme emulation on every page; pass `{ colorScheme: null }` to turn emulation off, which
+ * a frame-theme test needs because emulation reaches the out-of-process palette frame directly and masks the owner
+ * element's colour scheme (G-6-7). Callers that do not pass the option keep Playwright's default.
+ */
+export function launchExtension(
+  userDataDir: string,
+  extraArgs: string[] = [],
+  options: { colorScheme?: 'light' | 'dark' | null } = {},
+): Promise<BrowserContext> {
   return chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: true,
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, ...extraArgs],
+    ...('colorScheme' in options ? { colorScheme: options.colorScheme } : {}),
   });
 }
 
