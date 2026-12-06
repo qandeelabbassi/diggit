@@ -145,6 +145,15 @@ describe('palette-host.js', () => {
     expect(world.created[0]!.style.cssText).toContain('position:fixed !important');
   });
 
+  it('declares exactly one color-scheme, light dark, so the frame sees the real browser preference (G-6-7)', () => {
+    const world = makeWorld();
+    world.run();
+    const declarations = world.created[0]!.style.cssText.split(';').filter((rule) => rule.trim() !== '');
+    const schemes = declarations.filter((rule) => rule.trim().startsWith('color-scheme:'));
+    // A single scheme on the owner element would hide a dark preference from the frame's prefers-color-scheme.
+    expect(schemes).toEqual(['color-scheme:light dark !important']);
+  });
+
   it('mounts inside the last of several open modal dialogs', () => {
     const first = new FakeElement('dialog', 'first');
     const second = new FakeElement('dialog', 'second');
