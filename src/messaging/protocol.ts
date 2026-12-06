@@ -15,6 +15,13 @@ export interface BackgroundProtocol {
    * with `deleteData`, deletes only its real (non-demo) items. Returns how many items were deleted.
    */
   'sync.disconnect'(data: { platform: Platform; deleteData: boolean }): { deleted: number };
+  /**
+   * The palette asks the service worker to open a result in a new tab. The worker re-checks the URL (https, or the
+   * app's own library and sample pages) and the sender; `background` opens the tab without switching to it.
+   */
+  'palette.open'(data: { url: string; background: boolean }): { opened: boolean };
+  /** The palette frame asks the service worker to remove it from its tab (the page script owns the frame element). */
+  'palette.close'(): void;
 }
 
 /** The on-device model as the offscreen document reports it to the page (SRCH-05, D-14, D-15). */

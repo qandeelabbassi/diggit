@@ -2,6 +2,7 @@ import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
 import { PALETTE_COMMAND, browserPaletteDeps, handlePaletteCommand } from '@/palette/command';
+import { browserPaletteMessageDeps, registerPaletteMessages } from '@/palette/messages';
 import { xScrollLastIntoView } from '@/connectors/x';
 import {
   closeCaptureSession,
@@ -103,6 +104,7 @@ export default defineBackground(() => {
   browser.commands.onCommand.addListener((command, tab) => {
     if (command === PALETTE_COMMAND) void handlePaletteCommand(tab, paletteDeps).catch(() => undefined);
   });
+  registerPaletteMessages(browserPaletteMessageDeps());
   bgMsg.onMessage('offscreen.ensure', async ({ sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return { created: await ensureOffscreen() };

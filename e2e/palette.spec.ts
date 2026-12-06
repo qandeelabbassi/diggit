@@ -1,4 +1,5 @@
-import { expect, test } from './fixtures';
+import type { Page } from '@playwright/test';
+import { expect, loadLibrary, openApp, test } from './fixtures';
 import { hostKeys, hostPage, paletteCommand, paletteFrame, startFakeHost, tabIdFor, type FakeHost } from './palette-fixtures';
 
 /**
@@ -54,4 +55,42 @@ test('a non-HTML document takes the no-overlay path and draws nothing (D-09)', a
   const outcome = await paletteCommand(sw, await tabIdFor(sw, host.url('/notes.txt')));
   expect(outcome).toBe('fallback');
   await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+});
+
+/** The hrefs of the first `n` rows the full page lists for a query (it virtualizes, so only the top rows are in the DOM). */
+async function fullPageHrefs(app: Page, query: string, n: number): Promise<string[]> {
+  await app.locator('#search-input').fill(query);
+  const rows = app.getByTestId('item-row');
+  await expect(app.getByText(new RegExp(`results? for .${query}.`))).toBeVisible();
+  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(n);
+  return Promise.all(Array.from({ length: n }, (_, i) => rows.nth(i).getAttribute('href').then((href) => href ?? '')));
+}
+
+test('the palette lists what the full page lists and Enter opens the item (QS-01, QS-02, D-03)', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+  const expected = await fullPageHrefs(app, 'pricing', 8);
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  expect(await paletteCommand(sw, await tabIdFor(sw, host.url('/')))).toBe('opened');
+  const frame = paletteFrame(page);
+  await expect(frame.locator('#search-input')).toBeFocused();
+
+  await page.keyboard.type('pricing');
+  const rows = frame.getByTestId('palette-row');
+  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(8);
+  expect(await rows.count()).toBeLessThanOrEqual(50);
+  const hrefs = await Promise.all(Array.from({ length: 8 }, (_, i) => rows.nth(i).getAttribute('href').then((href) => href ?? '')));
+  expect(hrefs).toEqual(expected);
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+  expect(await hostKeys(page)).toEqual([]);
+
+  const opened = context.waitForEvent('page');
+  await page.keyboard.press('Enter');
+  const tab = await opened;
+  await tab.waitForLoadState('domcontentloaded');
+  expect(tab.url()).toContain('/app.html#/sample/');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  expect(await hostKeys(page)).toEqual([]);
 });
