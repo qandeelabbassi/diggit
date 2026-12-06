@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 6
 current_phase_name: Quick Search Palette
 status: verifying
-stopped_at: Completed 06-11-PLAN.md
-last_updated: "2026-12-06T14:35:41.587Z"
+stopped_at: Completed 06-12-PLAN.md
+last_updated: "2026-12-06T17:31:03.211Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 6 execution started
-state_head: a0e5d47eb2a96d8820f82744aa11929f319c604f
+state_head: b69753fbd81e0057c7d3cdba6c9eb4e74a725d51
 progress:
   total_phases: 7
   completed_phases: 2
-  total_plans: 57
-  completed_plans: 56
+  total_plans: 59
+  completed_plans: 57
   percent: 29
 ---
 
@@ -74,6 +74,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 06 P09 | 20 min | 2 tasks | 7 files |
 | Phase 06 P10 | 22 min | 2 tasks | 22 files |
 | Phase 06 P11 | 34 min | 3 tasks | 8 files |
+| Phase 06 P12 | 25min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -121,6 +122,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-10: the unavailable-sentence overflow beside the inline shortcut hint is deferred (deferred-items.md) pending a UI-SPEC decision; the sink shows the unavailable state at 520px only
 - [Phase 06]: 06-11: popup list and state region are flex-none h-114 (flex-1 overrode the height and grew the popup to 632px)
 - [Phase 06]: 06-11: reduced motion asserted with page.emulateMedia as well as the launch flag, because this Chromium ignores --force-prefers-reduced-motion
+- [Phase 06]: 06-12: overlay iframe element and frame root both carry color-scheme light dark (F1b); System follows the real browser preference and the canvas stays transparent. Real-preference e2e uses --blink-settings=preferredColorScheme with colorScheme null
 
 ### Pending Todos
 
@@ -149,6 +151,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T14:35:41.123Z
-Stopped at: Completed 06-11-PLAN.md
+Last session: 2026-12-06T17:31:02.685Z
+Stopped at: Completed 06-12-PLAN.md
 Resume file: None

@@ -228,7 +228,7 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 11/13 plans executed (06-12, 06-13: UAT gap closure)
+**Plans**: 12/13 plans executed (06-12, 06-13: UAT gap closure)
 
 Plans:
 **Wave 1**
@@ -257,7 +257,7 @@ Plans:
 - [x] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
 
 **Gap closure (UAT)**
-- [ ] 06-12-PLAN.md — G-6-7: overlay follows System dark (owner and frame root `color-scheme: light dark`), live theme/OS following in both palette surfaces, non-emulated e2e regression, UI-SPEC host frame contract
+- [x] 06-12-PLAN.md — G-6-7: overlay follows System dark (owner and frame root `color-scheme: light dark`), live theme/OS following in both palette surfaces, non-emulated e2e regression, UI-SPEC host frame contract
 - [ ] 06-13-PLAN.md — G-6-9 *(after 06-12: shared UI-SPEC and e2e build)*: no inline shortcut hint while the meaning-search-unavailable sentence shows, the sentence truncates to one line at every width (count gives way first, full text in a shadcn Tooltip while truncated) so no reason ever overlaps Retry at 1280/640/600/560, sink baselines, UI-SPEC rules, deferred item 1 closed
 
 **UI hint**: yes
@@ -302,5 +302,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 11/11 | In Progress | - |
+| 6. Quick Search Palette | 12/13 | In Progress | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
