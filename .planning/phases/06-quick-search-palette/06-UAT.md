@@ -1,5 +1,5 @@
 ---
-status: complete
+status: diagnosed
 phase: 06-quick-search-palette
 source: [06-VERIFICATION.md]
 started: 2026-12-06
@@ -69,14 +69,45 @@ blocked: 0
   reason: "User reported: my chrome is in dark mode already but palette shows white"
   severity: major
   test: 7
-  artifacts: []  # Filled by diagnosis
-  missing: []    # Filled by diagnosis
-  notes: "Suspected cause (unconfirmed): palette-host.js forces color-scheme:light on the iframe element, so prefers-color-scheme inside the frame always reports light; theme-init-palette.js then resolves System to light. Linux baselines (Part B of test 7) remain a follow-up after push."
+  root_cause: "public/palette-host.js pins color-scheme:light !important on the iframe element; Chromium derives the embedded document's prefers-color-scheme from its owner element, so matchMedia in palette.html always reports light and public/theme-init-palette.js resolves System to light. Neither palette surface listens for matchMedia or themeItem changes after first paint. Playwright emulateMedia overrides the frame query, so emulated tests cannot catch it."
+  artifacts:
+    - path: "public/palette-host.js"
+      issue: "owner element color-scheme:light hides the real preference from the frame"
+    - path: "public/theme-init-palette.js"
+      issue: "resolves System from the frame-local media query; sets no root scheme"
+    - path: "src/entrypoints/palette/index.html"
+      issue: "frame root has no color-scheme"
+    - path: "src/entrypoints/palette/main.tsx"
+      issue: "no live theme/OS listener"
+    - path: "src/entrypoints/palette-popup/main.tsx"
+      issue: "no live theme/OS listener"
+    - path: ".planning/phases/06-quick-search-palette/06-UI-SPEC.md"
+      issue: "host frame contract requires owner color-scheme light with no root scheme; amend"
+    - path: "e2e/palette-visual.spec.ts"
+      issue: "no System + real-dark (non-emulated) case"
+  missing:
+    - "Owner element color-scheme: light dark !important plus fixed frame root color-scheme: light dark (F1b, measured transparent on light, dark-scheme and plain hosts)"
+    - "Live listener in both palette surfaces re-applying .dark on matchMedia change and themeItem change"
+    - "E2E regression launching with colorScheme null plus --force-dark-mode / --blink-settings=preferredColorScheme=0|1, asserting frame .dark, dark panel pixel and ~10% scrim dim over a color-scheme:dark host"
+    - "UI-SPEC host frame contract amended"
+  debug_session: ".planning/debug/palette-overlay-ignores-dark.md"
+  notes: "Linux baselines (Part B of test 7) remain a follow-up after push."
 - gap_id: G-6-9
   truth: "With meaning search unavailable, the full page status line never overflows: the inline shortcut hint is hidden while the unavailable sentence and Retry show"
   status: failed
   reason: "User decided option 1: hide the inline shortcut hint whenever the meaning-search-unavailable sentence shows (UI-SPEC rule change; deferred-items.md item 1)"
   severity: cosmetic
   test: 9
-  artifacts: []  # Filled by diagnosis
-  missing: []    # Filled by diagnosis
+  root_cause: "The full-page status line shows the inline ShortcutHint beside the meaning-search-unavailable sentence and Retry; at 640-1280px the sentence overflows about 57px into Retry (deferred-items.md item 1). No debugging needed: user chose option 1."
+  artifacts:
+    - path: "src/entrypoints/app/App.tsx"
+      issue: "status row renders the inline shortcut hint alongside the unavailable sentence"
+    - path: ".planning/phases/06-quick-search-palette/06-UI-SPEC.md"
+      issue: "status-line rule needs: hint hidden while the unavailable sentence shows"
+    - path: ".planning/phases/06-quick-search-palette/deferred-items.md"
+      issue: "item 1 to be closed"
+  missing:
+    - "Hide the inline shortcut hint whenever the meaning-search-unavailable sentence shows; palette footer keeps the shortcut"
+    - "E2E/visual check that the unavailable sentence and Retry do not overlap at 640 and 1280px"
+    - "UI-SPEC rule amended; deferred-items.md item 1 closed"
+  debug_session: ""
