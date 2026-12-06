@@ -228,7 +228,22 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+**Wave 1**
+- [ ] 06-01-PLAN.md — Overlay tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with PaletteRow, palette.open/close, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 06-02-PLAN.md — Hostile pages: top layer over fullscreen, inside host modals, dark-host transparency, 6px/40px roots, strict CSP, global hotkeys, host untouched, JS focus trap (D-11), PRIVACY-NOTES (D-10, D-11)
+- [ ] 06-03-PLAN.md — Palette body: Open all N results carries the query to the full page, Dialog over the scrim, recent saves (D-02), Cmd/Ctrl+Enter background opens, list states, label row, footer hints
+- [ ] 06-04-PLAN.md — Popup fallback (QS-04): chrome://, Web Store and PDFs open palette-popup.html for one press, toggle closes it, one in-flight attempt, toolbar unchanged
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 06-05-PLAN.md — Shortcut hint (D-06, D-07): live commands.getAll, status-row hint with popover and Change shortcut, palette footer variant, unassigned state
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 06-06-PLAN.md — Proof: kitchen-sink Phase 6 view, real-frame geometry and baselines, reduced motion, 10k perf budgets, headed UAT list
 **UI hint**: yes
 
 ### Phase 7: Onboarding and Web Store Launch
