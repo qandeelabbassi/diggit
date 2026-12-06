@@ -197,3 +197,139 @@ test('a page that listens for j, k, /, ?, space and f never hears them typed in 
   expect(await hostKeys(page)).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __fired: string[] }).__fired)).toEqual([]);
 });
+
+interface HostState {
+  html: [string | null, string | null];
+  body: [string | null, string | null];
+  overflow: string;
+  scrollY: number;
+}
+
+/** Everything about the host page the palette must leave alone. */
+function hostState(page: Page): Promise<HostState> {
+  return page.evaluate(() => ({
+    html: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')] as [string | null, string | null],
+    body: [document.body.getAttribute('class'), document.body.getAttribute('style')] as [string | null, string | null],
+    overflow: getComputedStyle(document.body).overflow,
+    scrollY: window.scrollY,
+  }));
+}
+
+const TALL_PAGE = hostPage(
+  '<h1>Tall page</h1><div style="height: 4000px">Lots of content</div>',
+  '<style>.host-root { scroll-behavior: auto; }</style>',
+).replace('<html>', '<html class="host-root theme-x" style="--host-var: 1">').replace('<body>', '<body class="host-body" style="margin: 8px">');
+
+test('the palette leaves the host html, body, overflow and scroll as they were, and wheel never scrolls the host (Host frame contract 4 and 5, T-06-10)', async ({
+  context,
+  sw,
+}) => {
+  host = await startFakeHost({ '/': { body: TALL_PAGE } });
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
+  const before = await hostState(page);
+  expect(before.html[0]).toBe('host-root theme-x');
+  expect(before.body[0]).toBe('host-body');
+  const tabId = await tabIdFor(sw, host.url('/'));
+
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(paletteFrame(page).locator('#search-input')).toBeFocused();
+  expect(await hostState(page)).toEqual(before);
+
+  // Wheel over the panel, then over the dimmed area outside it: the host stays where it was.
+  const box = await paletteFrame(page).locator(PANEL).boundingBox();
+  if (!box) throw new Error('The palette panel has no bounding box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 400);
+  await page.mouse.move(60, 760);
+  await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(300);
+  expect(await hostState(page)).toEqual(before);
+
+  expect(await paletteCommand(sw, tabId)).toBe('closed');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  expect(await hostState(page)).toEqual(before);
+});
+
+test('closing gives focus back without a page error: nothing focused before, and an input inside a host modal (D-08)', async ({
+  context,
+  sw,
+}) => {
+  host = await startFakeHost({
+    '/': { body: hostPage('<h1>Nothing focused</h1>') },
+    '/modal': {
+      body: hostPage(`<dialog id="d"><input id="dialog-input"></dialog>
+<script>document.getElementById('d').showModal(); document.getElementById('dialog-input').focus();</script>`),
+    },
+  });
+  const errors: string[] = [];
+
+  const plain = await context.newPage();
+  plain.on('pageerror', (error) => errors.push(error.message));
+  await plain.goto(host.url('/'));
+  expect(await plain.evaluate(() => document.activeElement === document.body)).toBe(true);
+  const plainTab = await tabIdFor(sw, host.url('/'));
+  expect(await paletteCommand(sw, plainTab)).toBe('opened');
+  await expect(paletteFrame(plain).locator('#search-input')).toBeFocused();
+  expect(await paletteCommand(sw, plainTab)).toBe('closed');
+  await expect(plain.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  expect(await plain.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  const modal = await context.newPage();
+  modal.on('pageerror', (error) => errors.push(error.message));
+  await modal.goto(host.url('/modal'));
+  await expect(modal.locator('#dialog-input')).toBeFocused();
+  const modalTab = await tabIdFor(sw, host.url('/modal'));
+  expect(await paletteCommand(sw, modalTab)).toBe('opened');
+  await expect(paletteFrame(modal).locator('#search-input')).toBeFocused();
+  expect(await paletteCommand(sw, modalTab)).toBe('closed');
+  await expect(modal.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  await expect(modal.locator('#dialog-input')).toBeFocused();
+
+  expect(errors).toEqual([]);
+});
+
+test('a host with a JS focus trap: the toggle still closes and the host DOM survives; the typing outcome is measured (D-11)', async ({
+  context,
+  sw,
+}) => {
+  host = await startFakeHost({
+    '/': {
+      body: hostPage(`<div id="trap" role="dialog" aria-modal="true"><input id="trap-input"></div>
+<script>
+var trap = document.getElementById('trap');
+var input = document.getElementById('trap-input');
+input.focus();
+document.addEventListener('focusin', function (event) {
+  if (!trap.contains(event.target)) input.focus();
+});
+</script>`),
+    },
+  });
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  await expect(page.locator('#trap-input')).toBeFocused();
+  const tabId = await tabIdFor(sw, host.url('/'));
+
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await page.waitForTimeout(500); // let the trap and the frame's own focus settle against each other
+  await page.keyboard.type('abc');
+  const fieldValue = await paletteFrame(page)
+    .locator('#search-input')
+    .inputValue()
+    .catch(() => '(unreadable)');
+  const typedInHost = await page.locator('#trap-input').inputValue();
+  const keys = await hostKeys(page);
+  test.info().annotations.push({
+    type: 'D-11 focus trap outcome',
+    description: `palette field value ${JSON.stringify(fieldValue)}; host trap input value ${JSON.stringify(typedInHost)}; host capture-phase keys ${JSON.stringify(keys)}`,
+  });
+
+  // Only the deterministic part is asserted: the shortcut closes the palette and the trap is untouched.
+  expect(await paletteCommand(sw, tabId)).toBe('closed');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  await expect(page.locator('#trap')).toHaveCount(1);
+  await expect(page.locator('#trap-input')).toHaveCount(1);
+});
