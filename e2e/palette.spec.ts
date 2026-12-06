@@ -1,4 +1,4 @@
-import type { Page, Worker } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { expect, loadLibrary, openApp, test } from './fixtures';
 import { hostKeys, hostPage, paletteCommand, paletteFrame, startFakeHost, tabIdFor, type FakeHost } from './palette-fixtures';
 
@@ -159,6 +159,8 @@ test('arrows clamp, Esc closes and forgets the query, a click opens, and the hos
 
 /** Opens the palette on the host tab and types `query`; resolves once the Open all option shows. */
 async function typeInPalette(sw: Worker, page: Page, tabId: number, query: string) {
+  // The host tab is in front, as it is when a user presses the shortcut (Open all brings the full page forward).
+  await page.bringToFront();
   expect(await paletteCommand(sw, tabId)).toBe('opened');
   const frame = paletteFrame(page);
   await expect(frame.locator('#search-input')).toBeFocused();
@@ -204,4 +206,72 @@ test('Open all opens the full page with the query seeded, focused and row 1 sele
   await expectSeeded(app, 'pricing');
   await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
   expect(await hostKeys(page)).toEqual([]);
+});
+
+/** Whether the browser's active tab of its window is the full page (Playwright pages always report themselves visible). */
+function appTabActive(sw: Worker): Promise<boolean> {
+  return sw.evaluate(async () => {
+    const api = (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<{ url?: string; active: boolean }[]> } } }).chrome;
+    const tabs = await api.tabs.query({});
+    return tabs.find((tab) => new URL(tab.url ?? 'about:blank').pathname === '/app.html')?.active ?? false;
+  });
+}
+
+/** The pages of this context that show the full page. */
+const appPages = (context: BrowserContext) => context.pages().filter((p) => new URL(p.url()).pathname === '/app.html');
+
+test('Open all refocuses the open full page without reloading it (QS-01, D-03)', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+  await app.evaluate(() => {
+    (window as unknown as { __diggitMarker: string }).__diggitMarker = 'alive';
+  });
+
+  // The host tab opens last, so the full page is in the background when Open all runs.
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  await expect.poll(() => appTabActive(sw)).toBe(false);
+  const tabId = await tabIdFor(sw, host.url('/'));
+  const { openAll } = await typeInPalette(sw, page, tabId, 'agency');
+  await openAll.click();
+
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+  await expectSeeded(app, 'agency');
+  await expect.poll(() => appTabActive(sw)).toBe(true);
+  // The same document: nothing reloaded, and no second full page opened.
+  expect(await app.evaluate(() => (window as unknown as { __diggitMarker?: string }).__diggitMarker)).toBe('alive');
+  expect(appPages(context)).toHaveLength(1);
+});
+
+test('the same query seeds twice, and a reload never seeds again (A11)', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+
+  const first = await typeInPalette(sw, page, tabId, 'agency');
+  await first.openAll.click();
+  await expectSeeded(app, 'agency');
+
+  // Clear the field in the full page, then send the very same query again: it seeds again.
+  await app.locator('#search-input').fill('');
+  await expect(app.locator('#search-input')).toHaveValue('');
+  const second = await typeInPalette(sw, page, tabId, 'agency');
+  await second.openAll.click();
+  await expectSeeded(app, 'agency');
+
+  // Sending it while the field still holds it seeds again too (no change of state to render from).
+  const third = await typeInPalette(sw, page, tabId, 'agency');
+  await third.openAll.click();
+  await expectSeeded(app, 'agency');
+  expect(appPages(context)).toHaveLength(1);
+
+  // The hash is cleared, so a reload shows the plain library: field empty, nothing re-seeded.
+  expect(new URL(app.url()).hash).toBe('#/');
+  await app.reload();
+  await app.waitForLoadState('domcontentloaded');
+  await expect(app.locator('#search-input')).toBeEnabled();
+  await expect(app.locator('#search-input')).toHaveValue('');
+  expect(new URL(app.url()).hash).toBe('#/');
 });
