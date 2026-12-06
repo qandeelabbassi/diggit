@@ -31,7 +31,25 @@
   frame.src = chrome.runtime.getURL('palette.html'); // a dynamic URL, because use_dynamic_url is set
   frame.title = 'Diggit search';
   frame.style.cssText = HOST_FRAME_STYLE;
-  document.documentElement.appendChild(frame);
+  // The top layer is what draws above a fullscreen element; no z-index can (RESEARCH Pitfall 1). A manual popover is
+  // not light-dismissed by clicks or Esc in the page, so only the palette decides when it goes.
+  frame.setAttribute('popover', 'manual');
+
+  // A host native modal dialog makes everything outside it inert, so the frame goes inside the top-most open one
+  // (D-11, Pitfall 3); otherwise it is a child of <html>, which touches neither the body nor its classes and styles.
+  var parent = document.documentElement;
+  try {
+    var modals = document.querySelectorAll('dialog:modal');
+    if (modals.length > 0) parent = modals[modals.length - 1];
+  } catch {
+    // :modal is not understood: keep the document element.
+  }
+  parent.appendChild(frame);
+  try {
+    frame.showPopover();
+  } catch {
+    // Without the top layer the frame stays a fixed iframe, which is still the palette.
+  }
   // No focus call on the frame from here: it wipes the input focus the frame sets for itself on mount.
 
   function close() {
