@@ -29,16 +29,17 @@ async function withLibrary(sw: Parameters<typeof openApp>[0], context: Parameter
 }
 
 /**
- * One pixel of the panel's own background in a screenshot of the host tab: horizontally centred, 4px below the panel's
- * top edge, inside its padding above the search field (the same point e2e/palette-theme.spec.ts samples). The panel's
- * centre falls on the result list, where a row tint or anti-aliased text can pull a channel just under the threshold.
+ * One pixel of the panel's own background in a screenshot of the host tab: 4px in from the panel's left edge, halfway
+ * down, inside its side padding (rows start 8px in). The panel's centre falls 1px above snippet text, whose
+ * anti-aliasing read 244 on Linux; the top padding sits 1px above the search field's focus glow. The side padding has
+ * clear background on both sides.
  */
 async function panelPixel(page: Page, context: Parameters<typeof pixelAt>[0]): Promise<[number, number, number]> {
   const box = await paletteFrame(page).locator(PANEL).boundingBox();
   if (!box) throw new Error('The palette panel has no bounding box');
   // The box is in the frame's own coordinates; the frame covers the viewport from (0, 0), so they are page coordinates.
   const png = await page.screenshot();
-  return pixelAt(context, png, Math.round(box.x + box.width / 2), Math.round(box.y + 4));
+  return pixelAt(context, png, Math.round(box.x + 4), Math.round(box.y + box.height / 2));
 }
 
 async function fullscreenElementTag(page: Page): Promise<string | undefined> {
