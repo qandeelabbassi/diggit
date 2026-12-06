@@ -1,5 +1,7 @@
 import { ArrowDown, ArrowUp, Command, CornerDownLeft } from 'lucide-react';
+import { ShortcutHint } from '@/components/shortcut-hint';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import type { ShortcutState } from '@/hooks/use-shortcut';
 import { cn } from '@/lib/utils';
 
 interface NavigatorWithUserAgentData extends Navigator {
@@ -32,9 +34,19 @@ function Hint({ word, className, children }: { word: string; className?: string;
 
 /**
  * The palette's key hints (UI-SPEC "Footer"): each is key caps plus a word. Below 560px of panel width the move and
- * background hints give way. The right end stays free for the shortcut hint (06-09).
+ * background hints give way. The right end holds the shortcut hint (D-06): the live key caps (gone when narrow) and
+ * Change shortcut, which opens Chrome's page and then `onShortcutOpened` closes the palette. `shortcut` replaces the live
+ * read (the kitchen sink).
  */
-export function PaletteFooter({ mac }: { mac: boolean }) {
+export function PaletteFooter({
+  mac,
+  shortcut,
+  onShortcutOpened,
+}: {
+  mac: boolean;
+  shortcut?: ShortcutState;
+  onShortcutOpened?: () => void;
+}) {
   return (
     <div className="flex h-10 shrink-0 items-center gap-4 border-t px-4 text-xs text-muted-foreground">
       <ul aria-label="Keyboard shortcuts" className="flex items-center gap-4">
@@ -67,6 +79,7 @@ export function PaletteFooter({ mac }: { mac: boolean }) {
           <Cap label="Escape">esc</Cap>
         </Hint>
       </ul>
+      <ShortcutHint variant="footer" state={shortcut} onOpened={onShortcutOpened} />
     </div>
   );
 }

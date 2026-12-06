@@ -5,6 +5,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { useShortcut, type ShortcutState } from '@/hooks/use-shortcut';
 import type { ShortcutKey } from '@/lib/shortcut';
+import { cn } from '@/lib/utils';
 import { bgMsg } from '@/messaging/protocol';
 
 const ICONS = { command: Command, shift: ArrowBigUp, option: Option, control: ChevronUp } as const;
@@ -58,21 +59,54 @@ export interface ShortcutHintProps {
   /** A given state (the kitchen sink) replaces the live read. */
   state?: ShortcutState;
   onOpened?: () => void;
+  /** Hides the whole hint below the container's narrow width (the status row's unavailable sentence needs the room). */
+  hideWhenNarrow?: boolean;
 }
 
 /**
  * The active quick-search shortcut. `inline` is the full page's status-row hint: key caps and `from any page`, with a
- * popover that explains it and links to Chrome's shortcut settings. The footer variant and the unassigned line belong
- * to the palette plan (06-09).
+ * popover that explains it and links to Chrome's shortcut settings. `footer` is the palette's: key caps (gone when
+ * narrow) and a Change shortcut button that stays. When Chrome left the command unassigned both say so quietly:
+ * `No shortcut set · Set one`, with no banner, toast or icon. Nothing renders until the first read finishes.
  */
-export function ShortcutHint({ variant, state, onOpened }: ShortcutHintProps) {
+export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false }: ShortcutHintProps) {
   const live = useShortcut();
   const shortcut = state ?? live;
-  if (variant !== 'inline' || shortcut.status !== 'assigned') return null;
+  if (shortcut.status === 'loading') return null;
+  const footer = variant === 'footer';
+
+  if (shortcut.status === 'unassigned') {
+    return (
+      <span className={cn('flex items-center', footer && 'ml-auto', hideWhenNarrow && '@max-narrow:hidden')}>
+        <span className="whitespace-pre">No shortcut set · </span>
+        <ChangeShortcutButton variant="ghost" size="xs" className="-my-1 underline" onOpened={onOpened}>
+          Set one
+        </ChangeShortcutButton>
+      </span>
+    );
+  }
+
+  if (footer) {
+    return (
+      <div className={cn('ml-auto flex items-center gap-1', hideWhenNarrow && '@max-narrow:hidden')}>
+        <span
+          role="img"
+          aria-label={`Quick search shortcut: ${shortcut.spoken}`}
+          className="flex items-center gap-1 @max-narrow:hidden"
+        >
+          <ShortcutKeys keys={shortcut.keys} />
+        </span>
+        <ChangeShortcutButton variant="ghost" size="xs" onOpened={onOpened}>
+          Change shortcut
+        </ChangeShortcutButton>
+      </div>
+    );
+  }
+
   return (
     <Popover>
       <PopoverTrigger
-        render={<Button variant="ghost" size="xs" className="-my-1" />}
+        render={<Button variant="ghost" size="xs" className={cn('-my-1', hideWhenNarrow && '@max-narrow:hidden')} />}
         aria-label={`Quick search shortcut: ${shortcut.spoken}, from any page`}
       >
         <ShortcutKeys keys={shortcut.keys} />

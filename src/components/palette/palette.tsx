@@ -23,6 +23,7 @@ import { db, type Item } from '@/db/db';
 import { useRecentIds } from '@/hooks/use-recent-ids';
 import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
+import type { ShortcutState } from '@/hooks/use-shortcut';
 import { importingLabels, useAllDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, echoQuery, formatCount } from '@/lib/format';
 import { safeHref } from '@/lib/safe-href';
@@ -234,6 +235,10 @@ export interface PaletteViewProps {
   onRowAuxClick?(event: MouseEvent<HTMLAnchorElement>, item: Item | undefined): void;
   onOpenAll?(): void;
   onOpenApp?(): void;
+  /** Replaces the live shortcut read in the footer (the kitchen sink). */
+  shortcut?: ShortcutState;
+  /** Called after Change shortcut asked for Chrome's shortcut settings. */
+  onShortcutOpened?(): void;
 }
 
 const NOOP = () => undefined;
@@ -271,6 +276,8 @@ export function PaletteView({
   onRowAuxClick,
   onOpenAll = NOOP,
   onOpenApp = NOOP,
+  shortcut,
+  onShortcutOpened,
 }: PaletteViewProps) {
   const hasRows = state === 'list' && ids.length > 0;
   const optionCount = ids.length + (showOpenAll ? 1 : 0);
@@ -313,6 +320,8 @@ export function PaletteView({
           id={LIST_ID}
           role="listbox"
           aria-label="Results"
+          // Chrome makes a scroll container a tab stop; the field drives the list (aria-activedescendant), so Tab skips it.
+          tabIndex={-1}
           className={cn(
             'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 px-2 pb-2',
             variant === 'overlay' ? 'max-h-114' : 'h-114',
@@ -359,7 +368,7 @@ export function PaletteView({
           <PaletteMessage state={state} query={query.trim()} onOpenApp={onOpenApp} openButtonRef={openButtonRef} />
         </div>
       )}
-      <PaletteFooter mac={mac ?? isMacPlatform()} />
+      <PaletteFooter mac={mac ?? isMacPlatform()} shortcut={shortcut} onShortcutOpened={onShortcutOpened} />
     </>
   );
 }
@@ -595,6 +604,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
       onRowAuxClick={onRowAuxClick}
       onOpenAll={() => openApp(query)}
       onOpenApp={() => openApp('')}
+      onShortcutOpened={close}
     />
   );
 
