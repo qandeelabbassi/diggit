@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DemoSwitch } from '@/components/demo-switch';
 import { Header } from '@/components/header';
 import { PlatformsButton } from '@/components/platforms-button';
@@ -14,7 +14,7 @@ import { seedDemo } from '@/db/items';
 import { iterateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { useBrowseIds } from '@/hooks/use-browse-ids';
-import { useRoute } from '@/hooks/use-route';
+import { parseRoute, useRoute } from '@/hooks/use-route';
 import { useSemanticStatus } from '@/hooks/use-semantic-status';
 import { useSearch } from '@/hooks/use-search';
 import { useAllDerivedStatus } from '@/hooks/use-sync-status';
@@ -98,6 +98,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 type SeedPhase = 'idle' | 'running' | 'settling';
 
+/** The query the palette handed over in the hash (`#/?q=…`), or an empty string. */
+function hashQuery(): string {
+  const route = parseRoute(window.location.hash);
+  return route.name === 'library' ? (route.q ?? '') : '';
+}
+
 function Library() {
   const held = useFirstReadHeld();
   const browseIds = useBrowseIds();
@@ -107,7 +113,8 @@ function Library() {
   const [seedSize, setSeedSize] = useState(STANDARD_LIBRARY);
   const [seedError, setSeedError] = useState(false);
   const [dbFailed, setDbFailed] = useState(false);
-  const [query, setQuery] = useState('');
+  // A page opened by the palette's Open all starts with its query (read once; the hash is cleared below).
+  const [query, setQuery] = useState(hashQuery);
   const [selectedIndex, setSelectedIndex] = useState(0);
   // Once the user moves the selection it follows that item, so rows arriving above it never move it.
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
@@ -212,6 +219,29 @@ function Library() {
     setSelectedId(undefined);
     window.scrollTo({ top: 0 });
   }
+
+  // The palette's query arrives in the hash. It is read once per arrival: the field takes it, focused with row 1
+  // selected, and the hash goes back to `#/` (replaceState fires no hashchange) so a reload never searches again.
+  // A page that opens with the hash does the same from its initial state; a page that is open gets a hashchange.
+  const takeSeed = useEffectEvent(() => {
+    const route = parseRoute(window.location.hash);
+    if (route.name !== 'library' || route.q === undefined) return;
+    changeQuery(route.q);
+    const input = inputRef.current;
+    // A field that is still disabled (the library is loading) takes focus the moment it is usable.
+    if (input && !input.disabled) input.focus();
+    else forceFocus.current = true;
+    window.history.replaceState(null, '', '#/');
+  });
+  useEffect(() => {
+    if (parseRoute(window.location.hash).name === 'library' && hashQuery() !== '') {
+      forceFocus.current = true;
+      window.history.replaceState(null, '', '#/');
+    }
+    const onArrive = () => takeSeed();
+    window.addEventListener('hashchange', onArrive);
+    return () => window.removeEventListener('hashchange', onArrive);
+  }, []);
 
   function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;

@@ -1,4 +1,5 @@
 import { db, type Platform } from '@/db/db';
+import { appQueryHash } from '@/lib/app-url';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
 import { PALETTE_COMMAND, browserPaletteDeps, handlePaletteCommand } from '@/palette/command';
@@ -83,13 +84,15 @@ export default defineBackground(() => {
     return true;
   }
 
-  // Open the full page, or focus it if a tab already shows it.
-  async function openApp(): Promise<void> {
-    const url = browser.runtime.getURL('/app.html');
+  // Open the full page, or focus it if a tab already shows it. With a query (the palette's Open all) the page opens
+  // searching for it: a hash-only update of an open tab fires hashchange without a reload, so the page keeps its state.
+  async function openApp(query = ''): Promise<void> {
+    const base = browser.runtime.getURL('/app.html');
+    const url = base + appQueryHash(query);
     const contexts = await browser.runtime.getContexts({ contextTypes: ['TAB'] });
-    const hit = contexts.find((c) => c.documentUrl?.startsWith(url));
+    const hit = contexts.find((c) => c.documentUrl?.startsWith(base));
     if (hit) {
-      await browser.tabs.update(hit.tabId, { active: true });
+      await browser.tabs.update(hit.tabId, query === '' ? { active: true } : { active: true, url });
       await browser.windows.update(hit.windowId, { focused: true });
     } else {
       await browser.tabs.create({ url });
@@ -104,7 +107,7 @@ export default defineBackground(() => {
   browser.commands.onCommand.addListener((command, tab) => {
     if (command === PALETTE_COMMAND) void handlePaletteCommand(tab, paletteDeps).catch(() => undefined);
   });
-  registerPaletteMessages(browserPaletteMessageDeps());
+  registerPaletteMessages(browserPaletteMessageDeps({ openApp }));
   bgMsg.onMessage('offscreen.ensure', async ({ sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return { created: await ensureOffscreen() };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveOpenUrl } from '@/lib/safe-href';
-import { onPaletteClose, onPaletteOpen, type PaletteMessageDeps } from '@/palette/messages';
+import { onPaletteClose, onPaletteOpen, onPaletteOpenApp, type PaletteMessageDeps } from '@/palette/messages';
 
 const EXTENSION_ID = 'diggit-extension-id';
 const getURL = (path: string) => `chrome-extension://${EXTENSION_ID}${path}`;
@@ -9,6 +9,7 @@ const getURL = (path: string) => `chrome-extension://${EXTENSION_ID}${path}`;
 function fakeDeps() {
   const created: { url: string; active: boolean; openerTabId?: number }[] = [];
   const closed: number[] = [];
+  const openedApp: string[] = [];
   const deps: PaletteMessageDeps = {
     extensionId: EXTENSION_ID,
     getURL,
@@ -18,8 +19,11 @@ function fakeDeps() {
     closeInTab: async (tabId) => {
       closed.push(tabId);
     },
+    openApp: async (query) => {
+      openedApp.push(query);
+    },
   };
-  return { deps, created, closed };
+  return { deps, created, closed, openedApp };
 }
 
 describe('resolveOpenUrl', () => {
@@ -117,5 +121,39 @@ describe('onPaletteClose', () => {
     const { deps, closed } = fakeDeps();
     await onPaletteClose({ id: EXTENSION_ID, tab: { id: 12 } }, deps);
     expect(closed).toEqual([12]);
+  });
+});
+
+describe('onPaletteOpenApp', () => {
+  it('rejects a sender that is not this extension and opens nothing', async () => {
+    const { deps, openedApp } = fakeDeps();
+    await expect(onPaletteOpenApp({ query: 'agency' }, { id: 'someone-else', tab: { id: 3 } }, deps)).rejects.toThrow(
+      'Rejected: sender is not this extension',
+    );
+    expect(openedApp).toEqual([]);
+  });
+
+  it('rejects a sender with no id', async () => {
+    const { deps, openedApp } = fakeDeps();
+    await expect(onPaletteOpenApp({ query: 'agency' }, {}, deps)).rejects.toThrow('Rejected');
+    expect(openedApp).toEqual([]);
+  });
+
+  it('opens the app with the query for a sender with a tab (the overlay frame)', async () => {
+    const { deps, openedApp } = fakeDeps();
+    await onPaletteOpenApp({ query: 'agency pricing' }, { id: EXTENSION_ID, tab: { id: 4 } }, deps);
+    expect(openedApp).toEqual(['agency pricing']);
+  });
+
+  it('opens the app with the query for a sender without a tab (the popup page)', async () => {
+    const { deps, openedApp } = fakeDeps();
+    await onPaletteOpenApp({ query: 'agency' }, { id: EXTENSION_ID }, deps);
+    expect(openedApp).toEqual(['agency']);
+  });
+
+  it('opens the app with no query when the payload carries something that is not text', async () => {
+    const { deps, openedApp } = fakeDeps();
+    await onPaletteOpenApp({ query: 42 as unknown as string }, { id: EXTENSION_ID }, deps);
+    expect(openedApp).toEqual(['']);
   });
 });

@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { PaletteRow } from '@/components/palette/palette-row';
 import { optionId } from '@/components/result-list';
@@ -5,6 +6,7 @@ import { SearchField } from '@/components/search-field';
 import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
 import type { Item } from '@/db/db';
+import { formatCount } from '@/lib/format';
 import { safeHref } from '@/lib/safe-href';
 import { cn } from '@/lib/utils';
 import { bgMsg } from '@/messaging/protocol';
@@ -22,6 +24,47 @@ const LIST_ID = 'palette-results';
 const MAX_RESULTS = 50;
 
 const NO_IDS: string[] = [];
+
+/** The selection id of the "Open all" option; item ids are `platform:id`, so none looks like this. */
+const OPEN_ALL_ID = 'palette:open-all';
+
+/** The last option of the list: the whole result set continues on the full page (D-03). */
+function PaletteOpenAll({
+  total,
+  selected,
+  id,
+  posInSet,
+  setSize,
+  onActivate,
+}: {
+  total: number;
+  selected: boolean;
+  id: string;
+  posInSet: number;
+  setSize: number;
+  onActivate(): void;
+}) {
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={selected}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
+      data-testid="palette-open-all"
+      onClick={onActivate}
+      // Focus stays in the search field when the option is pressed.
+      onMouseDown={(event) => event.preventDefault()}
+      className={cn(
+        'flex h-10 items-center gap-2 rounded-lg px-4 text-sm leading-5 font-semibold transition-colors hover:bg-muted',
+        selected && 'bg-muted',
+      )}
+    >
+      <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      {total === 1 ? 'Open 1 result in Diggit' : `Open all ${formatCount(total)} results in Diggit`}
+    </div>
+  );
+}
 
 /** The palette: the focused search field and the first results for it, driven from the keyboard. */
 export function Palette({ variant, onClose }: PaletteProps) {
@@ -67,9 +110,14 @@ export function Palette({ variant, onClose }: PaletteProps) {
     if (ids.length > 0) ensure(0, ids.length - 1);
   }, [ids, ensure]);
 
-  const followed = selectedId === undefined ? -1 : ids.indexOf(selectedId);
-  const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, ids.length - 1));
+  // With a query and at least one result the list ends in the Open all option; the arrows can rest on it.
+  const total = searching ? (search.response?.total ?? 0) : 0;
   const hasRows = ids.length > 0;
+  const showOpenAll = hasRows && searching;
+  const optionIds = useMemo(() => (showOpenAll ? [...ids, OPEN_ALL_ID] : ids), [ids, showOpenAll]);
+  const followed = selectedId === undefined ? -1 : optionIds.indexOf(selectedId);
+  const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, optionIds.length - 1));
+  const openAllIndex = showOpenAll ? ids.length : -1;
 
   // A new query starts at the first result, at the top of the list.
   function changeQuery(next: string) {
@@ -88,18 +136,27 @@ export function Palette({ variant, onClose }: PaletteProps) {
       .finally(onClose);
   }
 
+  // The service worker opens (or refocuses) the full page with the query, then the palette goes away.
+  function openAll() {
+    void bgMsg
+      .sendMessage('palette.openApp', { query })
+      .catch(() => undefined)
+      .finally(onClose);
+  }
+
   function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (!hasRows) return;
-      const next = Math.min(ids.length - 1, Math.max(0, selected + (event.key === 'ArrowDown' ? 1 : -1)));
+      const next = Math.min(optionIds.length - 1, Math.max(0, selected + (event.key === 'ArrowDown' ? 1 : -1)));
       setSelectedIndex(next);
-      setSelectedId(ids[next]);
+      setSelectedId(optionIds[next]);
       document.getElementById(optionId(LIST_ID, next))?.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (hasRows) open(rows.get(ids[selected]!));
+      if (selected === openAllIndex) openAll();
+      else if (hasRows) open(rows.get(ids[selected]!));
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onClose();
@@ -153,12 +210,22 @@ export function Palette({ variant, onClose }: PaletteProps) {
             selected={index === selected}
             id={optionId(LIST_ID, index)}
             posInSet={index + 1}
-            setSize={ids.length}
+            setSize={optionIds.length}
             onClick={(event) => onRowClick(event, item)}
             now={now}
           />
         );
       })}
+      {showOpenAll && (
+        <PaletteOpenAll
+          total={total}
+          selected={selected === openAllIndex}
+          id={optionId(LIST_ID, openAllIndex)}
+          posInSet={optionIds.length}
+          setSize={optionIds.length}
+          onActivate={openAll}
+        />
+      )}
     </div>
   );
 

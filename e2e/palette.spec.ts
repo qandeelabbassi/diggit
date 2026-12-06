@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Worker } from '@playwright/test';
 import { expect, loadLibrary, openApp, test } from './fixtures';
 import { hostKeys, hostPage, paletteCommand, paletteFrame, startFakeHost, tabIdFor, type FakeHost } from './palette-fixtures';
 
@@ -123,7 +123,16 @@ test('arrows clamp, Esc closes and forgets the query, a click opens, and the hos
   expect(await selectedRow()).toBe(1);
   await page.keyboard.press('ArrowUp');
   expect(await selectedRow()).toBe(0);
+  // The Open all option is the last option: the arrows rest on it, and the option count includes it.
+  const openAll = frame.getByTestId('palette-open-all');
   for (let i = 0; i < count + 3; i++) await page.keyboard.press('ArrowDown');
+  expect(await selectedRow()).toBe(-1);
+  await expect(openAll).toHaveAttribute('aria-selected', 'true');
+  await expect(openAll).toHaveAttribute('aria-posinset', String(count + 1));
+  await expect(openAll).toHaveAttribute('aria-setsize', String(count + 1));
+  await expect(rows.first()).toHaveAttribute('aria-setsize', String(count + 1));
+  await expect(field).toHaveAttribute('aria-activedescendant', `palette-results-option-${count}`);
+  await page.keyboard.press('ArrowUp');
   expect(await selectedRow()).toBe(count - 1);
   await expect(field).toHaveAttribute('aria-activedescendant', `palette-results-option-${count - 1}`);
 
@@ -145,5 +154,54 @@ test('arrows clamp, Esc closes and forgets the query, a click opens, and the hos
   await expect(iframes).toHaveCount(0);
 
   // Typing, moving, Esc and the click never reached the host.
+  expect(await hostKeys(page)).toEqual([]);
+});
+
+/** Opens the palette on the host tab and types `query`; resolves once the Open all option shows. */
+async function typeInPalette(sw: Worker, page: Page, tabId: number, query: string) {
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  const frame = paletteFrame(page);
+  await expect(frame.locator('#search-input')).toBeFocused();
+  await page.keyboard.type(query);
+  const openAll = frame.getByTestId('palette-open-all');
+  await expect(openAll).toBeVisible();
+  return { frame, openAll };
+}
+
+/** The full page shows `query`: the field holds it, focused, row 1 is selected and the hash is back to `#/`. */
+async function expectSeeded(app: Page, query: string) {
+  await expect(app.locator('#search-input')).toHaveValue(query);
+  await expect(app.locator('#search-input')).toBeFocused();
+  await expect(app.getByTestId('item-row').first()).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => new URL(app.url()).hash).toBe('#/');
+}
+
+test('Open all opens the full page with the query seeded, focused and row 1 selected (QS-01, QS-02, D-03)', async ({
+  context,
+  sw,
+  extensionId,
+}) => {
+  // Load the library, then close the full page so none is open when Open all runs.
+  const first = await openApp(sw, context);
+  await loadLibrary(first, 'standard');
+  await first.close();
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  const { frame, openAll } = await typeInPalette(sw, page, tabId, 'pricing');
+  await expect(openAll).toHaveText(/^Open (all [\d,]+ results|1 result) in Diggit$/);
+  const rows = frame.getByTestId('palette-row');
+  const count = await rows.count();
+  for (let i = 0; i < count + 2; i++) await page.keyboard.press('ArrowDown');
+  await expect(openAll).toHaveAttribute('aria-selected', 'true');
+
+  const opened = context.waitForEvent('page');
+  await page.keyboard.press('Enter');
+  const app = await opened;
+  await app.waitForLoadState('domcontentloaded');
+  expect(app.url().startsWith(`chrome-extension://${extensionId}/app.html`)).toBe(true);
+  await expectSeeded(app, 'pricing');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
   expect(await hostKeys(page)).toEqual([]);
 });

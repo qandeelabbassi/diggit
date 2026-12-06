@@ -15,6 +15,8 @@ export interface PaletteMessageDeps {
   createTab(options: { url: string; active: boolean; openerTabId?: number }): Promise<unknown>;
   /** Tells the palette host script in the tab's top frame to remove the frame. Never rejects. */
   closeInTab(tabId: number): Promise<void>;
+  /** Opens the full page, or focuses the open one, with `query` seeded ('' for none). */
+  openApp(query: string): Promise<void>;
 }
 
 /** `palette.open`: opens an allow-listed URL in a new tab. A sender without a tab (the popup page) is fine. */
@@ -38,9 +40,16 @@ export async function onPaletteClose(sender: PaletteSender, deps: PaletteMessage
   await deps.closeInTab(tabId);
 }
 
-/** The real dependencies. */
-export function browserPaletteMessageDeps(): PaletteMessageDeps {
+/** `palette.openApp`: opens the full page with the palette's query. A sender without a tab (the popup page) is fine. */
+export async function onPaletteOpenApp(data: { query: string }, sender: PaletteSender, deps: PaletteMessageDeps): Promise<void> {
+  if (sender.id !== deps.extensionId) throw new Error('Rejected: sender is not this extension');
+  await deps.openApp(typeof data.query === 'string' ? data.query : '');
+}
+
+/** The real dependencies. `openApp` is the service worker's own open-or-focus function. */
+export function browserPaletteMessageDeps(app: { openApp(query: string): Promise<void> }): PaletteMessageDeps {
   return {
+    openApp: app.openApp,
     extensionId: browser.runtime.id,
     getURL: (path) => browser.runtime.getURL(path as '/app.html'),
     createTab: (options) => browser.tabs.create(options),
@@ -55,8 +64,9 @@ export function browserPaletteMessageDeps(): PaletteMessageDeps {
   };
 }
 
-/** Registers both handlers. Call synchronously inside defineBackground so a restarted worker hears them. */
+/** Registers the handlers. Call synchronously inside defineBackground so a restarted worker hears them. */
 export function registerPaletteMessages(deps: PaletteMessageDeps): void {
   bgMsg.onMessage('palette.open', ({ data, sender }) => onPaletteOpen(data, sender, deps));
   bgMsg.onMessage('palette.close', ({ sender }) => onPaletteClose(sender, deps));
+  bgMsg.onMessage('palette.openApp', ({ data, sender }) => onPaletteOpenApp(data, sender, deps));
 }
