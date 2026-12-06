@@ -94,3 +94,56 @@ test('the palette lists what the full page lists and Enter opens the item (QS-01
   await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
   expect(await hostKeys(page)).toEqual([]);
 });
+
+test('arrows clamp, Esc closes and forgets the query, a click opens, and the host sees no key (QS-02, QS-03)', async ({
+  context,
+  sw,
+}) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  const iframes = page.locator('iframe[title="Diggit search"]');
+  const frame = paletteFrame(page);
+  const field = frame.locator('#search-input');
+  const rows = frame.getByTestId('palette-row');
+  const selectedRow = async () => rows.evaluateAll((all) => all.findIndex((row) => row.getAttribute('aria-selected') === 'true'));
+
+  // Clamp: no wrap at either end.
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('pricing');
+  await expect.poll(() => rows.count()).toBeGreaterThan(2);
+  const count = await rows.count();
+  await page.keyboard.press('ArrowUp');
+  expect(await selectedRow()).toBe(0);
+  await page.keyboard.press('ArrowDown');
+  expect(await selectedRow()).toBe(1);
+  await page.keyboard.press('ArrowUp');
+  expect(await selectedRow()).toBe(0);
+  for (let i = 0; i < count + 3; i++) await page.keyboard.press('ArrowDown');
+  expect(await selectedRow()).toBe(count - 1);
+  await expect(field).toHaveAttribute('aria-activedescendant', `palette-results-option-${count - 1}`);
+
+  // Esc closes whatever the query, and the next open starts empty.
+  await page.keyboard.press('Escape');
+  await expect(iframes).toHaveCount(0);
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+
+  // A plain click on a row opens it like Enter.
+  await page.keyboard.type('pricing');
+  await expect.poll(() => rows.count()).toBeGreaterThan(2);
+  const opened = context.waitForEvent('page');
+  await rows.nth(1).click();
+  const tab = await opened;
+  await tab.waitForLoadState('domcontentloaded');
+  expect(tab.url()).toContain('/app.html#/sample/');
+  await expect(iframes).toHaveCount(0);
+
+  // Typing, moving, Esc and the click never reached the host.
+  expect(await hostKeys(page)).toEqual([]);
+});
