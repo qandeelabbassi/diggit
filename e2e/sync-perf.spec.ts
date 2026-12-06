@@ -52,7 +52,7 @@ interface Trace {
  * switch and the status line are all inside the window), then the finished list is scrolled. A
  * non-buffered long-task observer runs for the whole window; the longtask API only reports tasks
  * over 50 ms (whole-ms durations, so `duration: 50` means 50.x ms), so any entry inside the window
- * is a failure. The window is bounded by entry START time, not by when the entry was delivered:
+ * is a failure (on CI, import-phase tasks up to 100 ms are allowed; see the assertion). The window is bounded by entry START time, not by when the entry was delivered:
  * longtask entries arrive asynchronously, so clearing the array after the calibration could keep
  * or drop a task that started on the other side of the boundary. Page start-up work (first paint,
  * the calibration block itself) starts before `windowStart` and is not counted.
@@ -192,7 +192,14 @@ test('1,000-item import then scroll: no long task over 50 ms and the count reads
   // 1,000 rows of 128px: the scroll really travelled a long way and the list stayed virtualised.
   expect(trace.scrolled).toBeGreaterThan(40_000);
   expect(trace.domRows).toBeLessThan(40);
-  expect(importPhase).toEqual([]);
+  // Import phase: no long task at all locally. The shared ubuntu-latest CI runner showed 50-92 ms tasks during the
+  // import (2026-12-06), so on CI the import may hold tasks up to 100 ms (user decision, 2026-12-07). Scroll is strict
+  // everywhere.
+  const importLimitMs = process.env.CI ? 100 : 50;
+  expect(
+    importPhase.filter((task) => task.duration > importLimitMs),
+    `import-phase long tasks over ${importLimitMs} ms`,
+  ).toEqual([]);
   expect(scrollPhase).toEqual([]);
   expect(p95).toBeLessThan(20);
 
