@@ -1,6 +1,7 @@
 import { db, type Platform } from '@/db/db';
 import { bgMsg, searchMsg } from '@/messaging/protocol';
 import type { CaptureMode } from '@/connectors/types';
+import { PALETTE_COMMAND, browserPaletteDeps, handlePaletteCommand } from '@/palette/command';
 import { xScrollLastIntoView } from '@/connectors/x';
 import {
   closeCaptureSession,
@@ -96,6 +97,12 @@ export default defineBackground(() => {
 
   // Listeners are registered synchronously so a restarted service worker still hears them.
   browser.action.onClicked.addListener(() => void openApp());
+  // The open-palette shortcut. Nothing is awaited before the handler runs: the command's gesture grants activeTab for
+  // this press, and a restarted service worker must still hear the event that woke it.
+  const paletteDeps = browserPaletteDeps({ openApp, ensureOffscreen });
+  browser.commands.onCommand.addListener((command, tab) => {
+    if (command === PALETTE_COMMAND) void handlePaletteCommand(tab, paletteDeps).catch(() => undefined);
+  });
   bgMsg.onMessage('offscreen.ensure', async ({ sender }) => {
     if (sender.id !== browser.runtime.id) throw new Error('Rejected: sender is not this extension');
     return { created: await ensureOffscreen() };
@@ -263,8 +270,11 @@ export default defineBackground(() => {
       return { tabId: tab.id, active: tab.active, url: tab.url, session };
     };
     const realItems = (platform: Platform) => db.items.where('[platform+isDemo]').equals([platform, 0]);
+    // The same function the shortcut calls (keyboard commands cannot be simulated). Returns what the press came to.
+    const paletteCommand = (tabId?: number) => handlePaletteCommand(tabId === undefined ? undefined : { id: tabId }, paletteDeps);
     (globalThis as Record<string, unknown>).diggitTestHooks = {
       openApp,
+      paletteCommand,
       ensureOffscreen,
       holdIndex,
       embedDebug,

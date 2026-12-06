@@ -123,6 +123,9 @@ export default defineConfig(
       sourceType: 'script',
       globals: {
         document: 'readonly',
+        // The palette host script (public/palette-host.js) reads chrome.runtime.getURL and listens for its close message.
+        chrome: 'readonly',
+        location: 'readonly',
         localStorage: 'readonly',
         matchMedia: 'readonly',
         // The capture hooks (public/capture) wrap the page's own request functions; they never call the network themselves.

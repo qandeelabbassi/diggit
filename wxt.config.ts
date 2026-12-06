@@ -25,7 +25,25 @@ export default defineConfig({
       'storage',
       'alarms',
       'scripting',
+      // The open-palette shortcut grants access to the current tab for that one press only, which is what lets
+      // `scripting.executeScript` draw the palette with no host permission and no declared content script.
+      'activeTab',
     ],
+    // The one shortcut (D-05). The command name keys any rebinding the user makes at chrome://extensions/shortcuts:
+    // renaming it later silently drops their key.
+    commands: {
+      'open-palette': {
+        suggested_key: { default: 'Ctrl+Shift+K', mac: 'Command+Shift+K' },
+        description: 'Search your saved items from any page',
+      },
+    },
+    // The palette is an extension-origin iframe drawn on http(s) pages. The dynamic URL stops a page framing it by the
+    // known extension id (and hides the id from the page).
+    web_accessible_resources: [
+      { resources: ['palette.html'], matches: ['http://*/*', 'https://*/*'], use_dynamic_url: true },
+    ],
+    // action.openPopup (the no-overlay fallback, 06-04) needs Chrome 127.
+    minimum_chrome_version: '127',
     // Reddit and YouTube access is requested at connect time, never at install (least privilege). The YouTube
     // grant covers the inactive Diggit tab on youtube.com and the page-origin requests that tab makes; it adds
     // nothing to connect-src, because those requests are made by the YouTube page itself, not by an extension page.
