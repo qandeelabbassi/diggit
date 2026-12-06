@@ -71,8 +71,6 @@ export interface ShortcutHintProps {
   /** A given state (the kitchen sink) replaces the live read. */
   state?: ShortcutState;
   onOpened?: () => void;
-  /** Hides the whole hint below the container's narrow width (the status row's unavailable sentence needs the room). */
-  hideWhenNarrow?: boolean;
 }
 
 /**
@@ -81,7 +79,7 @@ export interface ShortcutHintProps {
  * narrow) and a Change shortcut button that stays. When Chrome left the command unassigned both say so quietly:
  * `No shortcut set · Set one`, with no banner, toast or icon. Nothing renders until the first read finishes.
  */
-export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false }: ShortcutHintProps) {
+export function ShortcutHint({ variant, state, onOpened }: ShortcutHintProps) {
   const live = useShortcut();
   const shortcut = state ?? live;
   if (shortcut.status === 'loading') return null;
@@ -89,7 +87,7 @@ export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false 
 
   if (shortcut.status === 'unassigned') {
     return (
-      <span className={cn('flex items-center', footer && 'ml-auto', hideWhenNarrow && '@max-narrow:hidden')}>
+      <span className={cn('flex items-center', footer && 'ml-auto')}>
         <span className="whitespace-pre">No shortcut set · </span>
         <ChangeShortcutButton variant="ghost" size="xs" className="-my-1 underline" onOpened={onOpened}>
           Set one
@@ -100,7 +98,7 @@ export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false 
 
   if (footer) {
     return (
-      <div className={cn('ml-auto flex items-center gap-1', hideWhenNarrow && '@max-narrow:hidden')}>
+      <div className="ml-auto flex items-center gap-1">
         <span
           role="img"
           aria-label={`Quick search shortcut: ${shortcut.spoken}`}
@@ -118,7 +116,7 @@ export function ShortcutHint({ variant, state, onOpened, hideWhenNarrow = false 
   return (
     <Popover>
       <PopoverTrigger
-        render={<Button variant="ghost" size="xs" className={cn('-my-1', hideWhenNarrow && '@max-narrow:hidden')} />}
+        render={<Button variant="ghost" size="xs" className="-my-1" />}
         aria-label={`Quick search shortcut: ${visibleKeys(shortcut.keys)} from any page`}
       >
         <ShortcutKeys keys={shortcut.keys} />{' '}

@@ -306,8 +306,8 @@ const SINGLE_PROPS = {
   showOpenAll: true,
 } as const;
 
-// The unavailable sentence is shown at 520px only (UI-SPEC lists it there): with the hint beside it, the sentence and
-// Retry overflow the status row at every width the hint is visible. See deferred-items.md (06-10).
+// The unavailable sentence shows at 640px (reason lost, the longest, so it is truncated) and 520px, without the hint:
+// the sentence and Retry keep the whole row, as on the full page (G-6-9).
 const SEMANTIC_STATES: { name: string; text: string; semantic: SemanticView }[] = [
   { name: 'loading', text: '40 saved items, newest first', semantic: { kind: 'loading' } },
   { name: 'building-webgpu', text: '1,200 saved items, newest first', semantic: { kind: 'building', n: 340, m: 1200, backend: 'webgpu' } },
@@ -325,7 +325,7 @@ const SEMANTIC_STATES: { name: string; text: string; semantic: SemanticView }[] 
   { name: 'ready-wasm-k', text: '1,200 saved items, newest first', semantic: { kind: 'ready', m: 1196, k: 4, backend: 'wasm' } },
 ];
 
-/** The full page's status row with the hint at its right end, in a container of the given width class. */
+/** The full page's status row with the hint at its right end (none while the unavailable sentence shows, as App does). */
 function HintStatus({
   name,
   text,
@@ -343,7 +343,7 @@ function HintStatus({
         text={text}
         semantic={semantic}
         onRetry={noop}
-        trailing={<ShortcutHint variant="inline" state={MAC} hideWhenNarrow={semantic.kind === 'unavailable'} />}
+        trailing={semantic.kind === 'unavailable' ? undefined : <ShortcutHint variant="inline" state={MAC} />}
       />
     </div>
   );
@@ -359,12 +359,11 @@ function FooterFrame({ name, label, width, mac, shortcut }: { name: string; labe
   );
 }
 
-function InlineHint({ name, label, width, state, hideWhenNarrow }: { name: string; label: string; width: string; state: ShortcutState; hideWhenNarrow?: boolean }) {
+function InlineHint({ name, label, width, state }: { name: string; label: string; width: string; state: ShortcutState }) {
   return (
     <Sample name={`hint-${name}`} caption={label}>
       <div className={cn('@container flex items-center justify-end rounded-lg border bg-background px-6 py-2 text-xs text-muted-foreground', width)}>
-        {hideWhenNarrow && <span className="mr-auto">Status row (the hint is hidden here)</span>}
-        <ShortcutHint variant="inline" state={state} hideWhenNarrow={hideWhenNarrow} />
+        <ShortcutHint variant="inline" state={state} />
       </div>
     </Sample>
   );
@@ -499,13 +498,13 @@ export default function Phase6Sink() {
           <InlineHint name="unassigned" label="Unassigned" width="w-160 max-w-full" state={UNASSIGNED} />
           <InlineHint name="narrow" label="Narrow (400px): key caps stay, from any page goes" width="w-100 max-w-full" state={MAC} />
           <InlineHint name="narrow-unassigned" label="Narrow (400px), unassigned" width="w-100 max-w-full" state={UNASSIGNED} />
-          <InlineHint name="narrow-hidden" label="Narrow (400px) while the unavailable sentence shows: hidden whole" width="w-100 max-w-full" state={MAC} hideWhenNarrow />
         </Group>
 
-        <Group id="sink-p6-status" title="Shortcut hint inside each status state (640px, the unavailable sentence at 520px)">
+        <Group id="sink-p6-status" title="Shortcut hint inside each status state (640px; the unavailable sentence at 640px truncated and 520px, both without the hint)">
           {SEMANTIC_STATES.map((state) => (
             <HintStatus key={state.name} {...state} width="w-160 max-w-full" />
           ))}
+          <HintStatus name="unavailable-640" text="1,200 saved items, newest first" semantic={{ kind: 'unavailable', reason: 'lost' }} width="w-160 max-w-full" />
           <HintStatus name="unavailable-520" text="1,200 saved items, newest first" semantic={{ kind: 'unavailable', reason: 'load' }} width="w-130 max-w-full" />
         </Group>
 

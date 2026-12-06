@@ -341,13 +341,28 @@ for (const scheme of ['light', 'dark'] as const) {
           expect(rect.x + rect.width, `${name} right edge at ${width}`).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
           expect(rect.x, `${name} left edge at ${width}`).toBeGreaterThanOrEqual(rowBox.x - 0.5);
         }
-        // The count segment is the one that truncates: the semantic segment is never clipped by its own box
-        // (the unavailable sentence on a narrow page is the documented exception).
+        // The count segment is the one that truncates: the semantic segment is never clipped by its own box.
+        // The one exception is the unavailable sentence (G-6-9): one line with an ellipsis at every width, clipped
+        // only once the count segment has collapsed completely, and never at 1280.
         const clipped = await block.evaluate((el) => {
-          const segment = el.querySelector('p[role="status"]')?.lastElementChild as HTMLElement | null;
-          return segment ? segment.scrollWidth > segment.clientWidth + 1 : false;
+          const status = el.querySelector('p[role="status"]');
+          const segment = status?.lastElementChild as HTMLElement | null;
+          const leaf = [...(status?.querySelectorAll('span') ?? [])].find(
+            (span) => span.children.length === 0 && (span.textContent ?? '').startsWith('Meaning search unavailable:'),
+          );
+          return {
+            segment: segment ? segment.scrollWidth > segment.clientWidth + 1 : false,
+            leaf: leaf ? leaf.scrollWidth > leaf.clientWidth : false,
+            count: (status?.firstElementChild as HTMLElement | null)?.getBoundingClientRect().width ?? 0,
+          };
         });
-        if (!(name === 'unavailable' && width === 520)) expect(clipped, `${name} segment clipped at ${width}`).toBe(false);
+        expect(clipped.segment, `${name} segment clipped at ${width}`).toBe(false);
+        if (name === 'unavailable') {
+          if (clipped.leaf) expect(clipped.count, `${name} count gives way first at ${width}`).toBeLessThanOrEqual(1);
+          if (width === 1280) expect(clipped.leaf, `${name} sentence clipped at 1280`).toBe(false);
+        } else {
+          expect(clipped.leaf, `${name} sentence clipped at ${width}`).toBe(false);
+        }
         if (width === 520 && ['building-webgpu', 'unavailable', 'ready-wasm-k'].includes(name)) {
           await expect(block).toHaveScreenshot(`status-520-${name}-${scheme}.png`, { maxDiffPixelRatio: 0.001 });
         }

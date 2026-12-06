@@ -61,10 +61,12 @@ export function StatusLine({ text, semantic, onRetry, retrying = false, trailing
   return (
     <div className="flex min-h-9 items-center gap-2 pt-2 pb-3 text-xs text-muted-foreground">
       <p role="status" aria-live="polite" className="flex min-w-0 items-center">
-        <span className={cn('min-w-0 truncate', unavailable && 'shrink-100000 @max-narrow:hidden')}>{shown}</span>
-        {showSegment && shown !== '' && (
-          <span className={cn('shrink-0 whitespace-pre', unavailable && '@max-narrow:hidden')}> · </span>
-        )}
+        <span className={cn('min-w-0 truncate', unavailable && 'shrink-100000 @max-narrow:hidden')}>
+          {shown}
+          {/* While the sentence shows, the separator lives inside the count so it goes with it (no orphan dot). */}
+          {unavailable && showSegment && shown !== '' && <span className="whitespace-pre"> · </span>}
+        </span>
+        {!unavailable && showSegment && shown !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
         {showSegment && <SemanticSegment view={semantic} />}
       </p>
       {semantic !== undefined && <SemanticControl view={semantic} onRetry={onRetry} retrying={retrying} />}

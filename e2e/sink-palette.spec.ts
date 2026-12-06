@@ -55,6 +55,7 @@ for (const scheme of ['light', 'dark'] as const) {
       'hint-windows',
       'hint-unassigned',
       'hint-narrow',
+      'hint-status-unavailable-640',
       'hint-status-unavailable-520',
     ]) {
       await expect(page.getByTestId(`p6-${name}`), `${name} is on the page`).toHaveCount(1);
@@ -224,7 +225,38 @@ for (const scheme of ['light', 'dark'] as const) {
     const footer = page.getByTestId('p6-footer-narrow');
     await expect(footer.getByRole('button', { name: 'Change shortcut' })).toBeVisible();
     await expect(footer.getByRole('img', { name: /^Quick search shortcut:/ })).toBeHidden();
-    await expect(page.getByTestId('p6-hint-narrow-hidden').getByRole('button')).toBeHidden();
+
+    // The status row while meaning search is unavailable (G-6-9): no hint at any width, and the sentence is one line
+    // that ends at or before Retry. At 640px (reason lost, the longest) it is truncated, and only after the count
+    // segment has collapsed completely.
+    for (const name of ['unavailable-640', 'unavailable-520']) {
+      const block = page.getByTestId(`p6-hint-status-${name}`);
+      await block.scrollIntoViewIfNeeded();
+      await expect(block.getByRole('button', { name: /^Quick search shortcut:/ }), `${name} has no hint`).toHaveCount(0);
+      const m = await block.evaluate((el) => {
+        const status = el.querySelector('p[role="status"]') as HTMLElement;
+        const leaf = [...status.querySelectorAll('span')].find(
+          (span) => span.children.length === 0 && (span.textContent ?? '').startsWith('Meaning search unavailable:'),
+        ) as HTMLElement;
+        const retry = [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Retry meaning search') as HTMLElement;
+        const leafBox = leaf.getBoundingClientRect();
+        return {
+          statusScroll: status.scrollWidth,
+          statusClient: status.clientWidth,
+          leafRight: leafBox.right,
+          leafHeight: leafBox.height,
+          leafLineHeight: parseFloat(getComputedStyle(leaf).lineHeight),
+          clipped: leaf.scrollWidth > leaf.clientWidth,
+          count: (status.firstElementChild as HTMLElement).getBoundingClientRect().width,
+          retryLeft: retry.getBoundingClientRect().left,
+        };
+      });
+      expect(m.statusScroll, `${name} status text overflows`).toBeLessThanOrEqual(m.statusClient);
+      expect(m.leafRight, `${name} sentence meets Retry`).toBeLessThanOrEqual(m.retryLeft + 0.5);
+      expect(m.leafHeight, `${name} sentence is one line`).toBeLessThan(m.leafLineHeight * 2);
+      if (name === 'unavailable-640') expect(m.clipped, 'the 640px lost sentence is truncated').toBe(true);
+      if (m.clipped) expect(m.count, `${name} count gives way first`).toBeLessThanOrEqual(1);
+    }
 
     // A 520px full page: the same rules, and nothing scrolls sideways.
     await page.setViewportSize({ width: 520, height: 900 });
