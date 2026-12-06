@@ -228,7 +228,7 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 5/11 plans executed
+**Plans**: 6/11 plans executed
 
 Plans:
 **Wave 1**
@@ -243,7 +243,7 @@ Plans:
 - [x] 06-05-PLAN.md — Open all N results (D-03): carries the query to the full page, reuses an open Diggit tab without a reload, hash reset, openApp guards
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 06-06-PLAN.md — Palette shell: modal Dialog over the scrim (D-04), recent saves (D-02), throttled label row, no slash hint, footer key hints
+- [x] 06-06-PLAN.md — Palette shell: modal Dialog over the scrim (D-04), recent saves (D-02), throttled label row, no slash hint, footer key hints
 - [ ] 06-07-PLAN.md — Shortcut hint on the full page (D-06): live commands.getAll, status-row hint with popover and Change shortcut, parser unit tests
 
 **Wave 5** *(blocked on Wave 4 completion)*
@@ -298,5 +298,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 5/11 | In Progress | - |
+| 6. Quick Search Palette | 6/11 | In Progress | - |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |
