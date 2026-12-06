@@ -207,3 +207,87 @@ test.describe('palette theme follows the real browser preference (G-6-7)', () =>
     });
   });
 });
+
+/** Polls until the open overlay's `html` has (or lacks) the `dark` class and the panel shows the matching background. */
+async function expectFrameDark(page: Page, dark: boolean): Promise<void> {
+  const frame = paletteFrame(page);
+  if (dark) await expect(frame.locator('html')).toHaveClass(/dark/);
+  else await expect(frame.locator('html')).not.toHaveClass(/dark/);
+  await expect
+    .poll(() => frame.locator(PANEL).evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe(dark ? 'rgb(23, 23, 23)' : 'rgb(255, 255, 255)');
+}
+
+/** Opens the popup page in a popup-type window the way 06-04 and 06-11 do. */
+async function openPopupPage(sw: Worker, context: BrowserContext): Promise<Page> {
+  const opened = context.waitForEvent('page', (page) => page.url().endsWith('/palette-popup.html'));
+  await sw.evaluate(async () => {
+    const api = (
+      globalThis as unknown as {
+        chrome: { runtime: { getURL(path: string): string }; windows: { create(options: object): Promise<unknown> } };
+      }
+    ).chrome;
+    await api.windows.create({ url: api.runtime.getURL('palette-popup.html'), type: 'popup', width: 640, height: 592 });
+  });
+  const popup = await opened;
+  await popup.waitForLoadState('domcontentloaded');
+  return popup;
+}
+
+test.describe('palette follows theme and preference changes while open (G-6-7)', () => {
+  test('overlay: a Diggit theme change made elsewhere applies at once, and the canvas stays transparent', async () => {
+    await withBrowser('light', 'system', async (session) => {
+      const opened = await openOverlay(session, '/dark-scheme');
+      await expectFrameDark(opened.page, false);
+
+      await setTheme(session.app, 'dark');
+      await expectFrameDark(opened.page, true);
+      await expectScrimOnly(session.context, opened);
+
+      await setTheme(session.app, 'system');
+      await expectFrameDark(opened.page, false);
+      await expectScrimOnly(session.context, opened);
+    });
+  });
+
+  test('overlay: under System a browser preference change on the host page reaches the open frame, canvas still transparent', async () => {
+    await withBrowser('light', 'system', async (session) => {
+      const opened = await openOverlay(session, '/dark-scheme');
+      await expectFrameDark(opened.page, false);
+
+      // A raw CDP session on the HOST page only: the preference reaches the frame through its owner element, as a real
+      // appearance change does. (A session on the frame itself would hand the media query to it directly.)
+      const cdp = await session.context.newCDPSession(opened.page);
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await expectFrameDark(opened.page, true);
+      await expectScrimOnly(session.context, opened);
+
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await expectFrameDark(opened.page, false);
+      await expectScrimOnly(session.context, opened);
+    });
+  });
+
+  test('popup: a Diggit theme change applies at once, and under System its own media change applies', async () => {
+    await withBrowser('light', 'system', async ({ context, sw, app }) => {
+      const popup = await openPopupPage(sw, context);
+      const root = popup.locator('html');
+      await expect(popup.getByTestId('palette-row').first()).toBeVisible();
+      await expect(root).not.toHaveClass(/dark/);
+
+      await setTheme(app, 'dark');
+      await expect(root).toHaveClass(/dark/);
+      await expect.poll(() => popup.evaluate(() => document.documentElement.style.colorScheme)).toBe('dark');
+
+      await setTheme(app, 'system');
+      await expect(root).not.toHaveClass(/dark/);
+      await expect.poll(() => popup.evaluate(() => document.documentElement.style.colorScheme)).toBe('light');
+
+      // A top-level page, so media emulation is a valid stand-in for the OS preference changing here.
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await expect(root).toHaveClass(/dark/);
+      await popup.emulateMedia({ colorScheme: 'light' });
+      await expect(root).not.toHaveClass(/dark/);
+    });
+  });
+});

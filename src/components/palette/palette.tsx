@@ -25,6 +25,7 @@ import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
 import type { ShortcutState } from '@/hooks/use-shortcut';
 import { importingLabels, useAllDerivedStatus } from '@/hooks/use-sync-status';
+import { useFollowTheme } from '@/hooks/use-theme';
 import { countLabel, echoQuery, formatCount } from '@/lib/format';
 import { safeHref } from '@/lib/safe-href';
 import { cn } from '@/lib/utils';
@@ -381,6 +382,9 @@ export function PaletteView({
 
 /** The palette: the focused search field and the first results for it, driven from the keyboard. */
 export function Palette({ variant, onClose }: PaletteProps) {
+  // Follows Diggit's theme and, under System, the browser preference while open (G-6-7). The popup is a top-level page and
+  // owns its root colour scheme like theme-init.js; the overlay frame keeps its fixed `light dark` root.
+  useFollowTheme(variant === 'overlay' ? 'overlay-frame' : 'page');
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
