@@ -46,6 +46,17 @@ function SkeletonPaletteRow() {
   );
 }
 
+/** Five skeleton rows under a busy region: the first read, or an import with nothing to show yet. */
+export function PaletteSkeletonRows({ className }: { className?: string }) {
+  return (
+    <div aria-busy="true" data-testid="palette-skeleton" className={cn('px-2 pb-2', className)}>
+      {Array.from({ length: 5 }, (_, index) => (
+        <SkeletonPaletteRow key={index} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * One palette result: a fixed 56px, two-line anchor (so middle-click and Cmd/Ctrl-click stay native). Platform and title
  * and date on line 1, a one-line snippet on line 2. Never a thumbnail. Presentational only: the data comes from the

@@ -61,6 +61,9 @@ test('the overlay is a modal dialog that never animates; a scrim click and Esc c
   context,
   sw,
 }) => {
+  // A library, so the palette opens on recent saves: the first-run state keeps its pickaxe strike and button transitions.
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
   const page = await context.newPage();
   await page.goto(host.url('/'));
   const tabId = await tabIdFor(sw, host.url('/'));
@@ -484,4 +487,68 @@ test('Cmd/Ctrl+Enter, Cmd/Ctrl-click and middle-click open in the background and
   await expect(rows.nth(3).locator('svg.lucide-check')).toHaveCount(1);
   await expect(field).toBeFocused();
   expect(await hostKeys(page)).toEqual([]);
+});
+
+test('an empty library shows first run: disabled field, Open Diggit focused, Esc still closes (QS-01)', async ({ context, sw }) => {
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  const frame = paletteFrame(page);
+
+  await expect(frame.getByRole('heading', { name: 'Nothing saved here yet' })).toBeVisible();
+  await expect(frame.getByText('Open Diggit to connect a platform or try the sample library.')).toBeVisible();
+  await expect(frame.locator('#search-input')).toBeDisabled();
+  const openDiggit = frame.getByRole('button', { name: 'Open Diggit' });
+  await expect(openDiggit).toBeFocused();
+  // No list, so no Open all and no rows.
+  await expect(frame.getByTestId('palette-row')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+});
+
+test('a failed search shows the error state, never a blank palette (QS-01)', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  const frame = paletteFrame(page);
+  await expect(frame.locator('#search-input')).toBeFocused();
+  await expect(frame.getByTestId('palette-row')).toHaveCount(8);
+
+  // The palette frame is its own document: the page-side test hook lives there.
+  const palette = page.frames().find((candidate) => candidate.url().includes('/palette.html'));
+  if (!palette) throw new Error('The palette frame is not in the page');
+  await palette.evaluate(() => (globalThis as unknown as { diggitPageHooks: { failSearch(): void } }).diggitPageHooks.failSearch());
+  await page.keyboard.type('pricing');
+
+  await expect(frame.getByRole('heading', { name: "Search isn't available right now" })).toBeVisible();
+  await expect(frame.getByText("Diggit couldn't open its local library. Open Diggit to try again.")).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'Open Diggit' })).toBeVisible();
+  await expect(frame.getByTestId('palette-row')).toHaveCount(0);
+});
+
+test('a query with no match shows Nothing matches and no Open all (QS-01, D-16)', async ({ context, sw }) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  const tabId = await tabIdFor(sw, host.url('/'));
+  expect(await paletteCommand(sw, tabId)).toBe('opened');
+  const frame = paletteFrame(page);
+  await expect(frame.locator('#search-input')).toBeFocused();
+  await expect(frame.getByTestId('palette-row')).toHaveCount(8);
+
+  await page.keyboard.type('zzqxv');
+  await expect(frame.getByRole('heading', { name: 'Nothing matches “zzqxv”' })).toBeVisible();
+  await expect(frame.getByText('Try fewer words, or a word you remember from the post itself rather than its title.')).toBeVisible();
+  await expect(frame.getByTestId('palette-open-all')).toHaveCount(0);
+  await expect(frame.getByTestId('palette-row')).toHaveCount(0);
+  // The field stays live and focused.
+  await expect(frame.locator('#search-input')).toBeFocused();
 });
