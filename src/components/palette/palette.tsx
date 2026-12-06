@@ -5,10 +5,11 @@ import { PaletteRow } from '@/components/palette/palette-row';
 import { optionId } from '@/components/result-list';
 import { SearchField } from '@/components/search-field';
 import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from '@/components/ui/dialog';
+import { useRecentIds } from '@/hooks/use-recent-ids';
 import { useRows } from '@/hooks/use-rows';
 import { useSearch } from '@/hooks/use-search';
 import type { Item } from '@/db/db';
-import { formatCount } from '@/lib/format';
+import { countLabel, formatCount } from '@/lib/format';
 import { safeHref } from '@/lib/safe-href';
 import { cn } from '@/lib/utils';
 import { bgMsg } from '@/messaging/protocol';
@@ -26,6 +27,28 @@ const LIST_ID = 'palette-results';
 const MAX_RESULTS = 50;
 
 const NO_IDS: string[] = [];
+
+/** Before anything is typed the palette lists this many of the newest saves (D-02). */
+const RECENT_COUNT = 8;
+
+/** Screen readers hear the label row change at most this often, so per-keystroke counts never chatter (as StatusLine). */
+const ANNOUNCE_EVERY_MS = 500;
+
+/** `text` once per `ANNOUNCE_EVERY_MS` at most; `undefined` keeps what is shown (a search still in flight). */
+function useThrottledText(text: string | undefined, initial: string): string {
+  const [shown, setShown] = useState(initial);
+  const lastChange = useRef(0);
+  useEffect(() => {
+    if (text === undefined || text === shown) return;
+    const wait = Math.max(0, ANNOUNCE_EVERY_MS - (Date.now() - lastChange.current));
+    const timer = setTimeout(() => {
+      lastChange.current = Date.now();
+      setShown(text);
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [text, shown]);
+  return shown;
+}
 
 /**
  * The overlay panel (UI-SPEC "Overlay palette"): 640px, 20 percent from the top, over the dialog's own scrim. The
@@ -137,9 +160,14 @@ export function Palette({ variant, onClose }: PaletteProps) {
 
   // The same engine, and so the same ids in the same order, as the full page: the palette only slices.
   const search = useSearch(query);
-  const searching = query.trim() !== '' && search.status === 'ready' && search.response !== null;
+  const browsing = query.trim() === '';
+  const searching = !browsing && search.status === 'ready' && search.response !== null;
+  const recentIds = useRecentIds(RECENT_COUNT);
   const responseIds = searching ? search.response?.ids : undefined;
-  const ids = useMemo(() => responseIds?.slice(0, MAX_RESULTS) ?? NO_IDS, [responseIds]);
+  const ids = useMemo(
+    () => (browsing ? (recentIds ?? NO_IDS) : (responseIds?.slice(0, MAX_RESULTS) ?? NO_IDS)),
+    [browsing, recentIds, responseIds],
+  );
   const matched = searching ? search.response?.terms : undefined;
   const terms = useMemo(() => new Set(matched ?? []), [matched]);
   const meaningIds = searching ? search.response?.meaningOnly : undefined;
@@ -160,6 +188,10 @@ export function Palette({ variant, onClose }: PaletteProps) {
   const followed = selectedId === undefined ? -1 : optionIds.indexOf(selectedId);
   const selected = followed >= 0 ? followed : Math.min(selectedIndex, Math.max(0, optionIds.length - 1));
   const openAllIndex = showOpenAll ? ids.length : -1;
+
+  // The label row is the one polite live region: what the list holds, at most one change per 500 ms.
+  const labelText = browsing ? 'Recent saves' : searching ? countLabel(total, 'search', query) : undefined;
+  const label = useThrottledText(labelText, 'Recent saves');
 
   // A new query starts at the first result, at the top of the list.
   function changeQuery(next: string) {
@@ -223,8 +255,20 @@ export function Palette({ variant, onClose }: PaletteProps) {
         listId={LIST_ID}
         activeDescendant={hasRows ? optionId(LIST_ID, selected) : undefined}
         expanded={hasRows}
+        showSlashHint={false}
       />
     </div>
+  );
+
+  const labelRow = (
+    <p
+      role="status"
+      aria-live="polite"
+      data-testid="palette-label"
+      className="flex h-8 shrink-0 items-center px-6 text-xs text-muted-foreground"
+    >
+      <span className="min-w-0 truncate">{label}</span>
+    </p>
   );
 
   const list = hasRows && (
@@ -272,6 +316,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
     return (
       <main aria-label="Search Diggit" className="flex w-160 flex-col bg-popover">
         {field}
+        {labelRow}
         {list}
       </main>
     );
@@ -292,6 +337,7 @@ export function Palette({ variant, onClose }: PaletteProps) {
             Search everything you&apos;ve saved. Use the arrow keys to move through results and Enter to open one.
           </DialogDescription>
           {field}
+          {labelRow}
           {list}
         </DialogPrimitive.Popup>
       </DialogPortal>

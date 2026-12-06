@@ -20,6 +20,8 @@ export interface SearchFieldProps {
   expanded: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** The `/` key hint of the full page; the palette has no such shortcut and hides it. */
+  showSlashHint?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
@@ -36,6 +38,7 @@ export function SearchField({
   expanded,
   placeholder = SEARCH_PLACEHOLDER,
   disabled = false,
+  showSlashHint = true,
   ref,
 }: SearchFieldProps) {
   return (
@@ -74,7 +77,7 @@ export function SearchField({
       />
       <InputGroupAddon align="inline-end">
         {value === '' ? (
-          !disabled && <Kbd>/</Kbd>
+          !disabled && showSlashHint && <Kbd>/</Kbd>
         ) : (
           <Tooltip>
             <TooltipTrigger

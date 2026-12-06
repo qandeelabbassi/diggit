@@ -203,6 +203,46 @@ test('arrows clamp, Esc closes and forgets the query, a click opens, and the hos
   expect(await hostKeys(page)).toEqual([]);
 });
 
+test('before typing the palette lists the 8 newest saves, in the full page order, under Recent saves (D-02)', async ({
+  context,
+  sw,
+}) => {
+  const app = await openApp(sw, context);
+  await loadLibrary(app, 'standard');
+  // The full page, empty query: its first 8 browse rows, and the `/` hint in its field.
+  const browseRows = app.getByTestId('item-row');
+  await expect.poll(() => browseRows.count()).toBeGreaterThanOrEqual(8);
+  const browseHrefs = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => browseRows.nth(i).getAttribute('href').then((href) => href ?? '')),
+  );
+  await expect(app.locator('kbd').filter({ hasText: /^\/$/ })).toBeVisible();
+  await app.locator('#search-input').fill('pricing');
+  const total = (await app.getByText(/results? for .pricing./).first().textContent())?.trim() ?? '';
+  expect(total).toMatch(/^[\d,]+ results? for “pricing”$/);
+
+  const page = await context.newPage();
+  await page.goto(host.url('/'));
+  expect(await paletteCommand(sw, await tabIdFor(sw, host.url('/')))).toBe('opened');
+  const frame = paletteFrame(page);
+  await expect(frame.locator('#search-input')).toBeFocused();
+
+  const rows = frame.getByTestId('palette-row');
+  await expect(rows).toHaveCount(8);
+  const hrefs = await Promise.all(Array.from({ length: 8 }, (_, i) => rows.nth(i).getAttribute('href').then((href) => href ?? '')));
+  expect(hrefs).toEqual(browseHrefs);
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(frame.getByTestId('palette-label')).toHaveText('Recent saves');
+  await expect(frame.getByTestId('palette-open-all')).toHaveCount(0);
+  // The palette field has no `/` hint (the palette has no such shortcut).
+  await expect(frame.locator('kbd').filter({ hasText: /^\/$/ })).toHaveCount(0);
+
+  // The label row is the one polite live region, and it reads what the full page's status line reads.
+  await expect(frame.getByRole('status')).toHaveCount(1);
+  await page.keyboard.type('pricing');
+  await expect(frame.getByTestId('palette-label')).toHaveText(total);
+  await expect(frame.getByTestId('palette-open-all')).toBeVisible();
+});
+
 /** Opens the palette on the host tab and types `query`; resolves once the Open all option shows. */
 async function typeInPalette(sw: Worker, page: Page, tabId: number, query: string) {
   // The host tab is in front, as it is when a user presses the shortcut (Open all brings the full page forward).
