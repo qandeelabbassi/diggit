@@ -27,6 +27,11 @@ Built ahead of Phase 5 (Full View and Settings), by user choice. Anything that w
 - **D-07:** If Chrome left the command unassigned (another extension holds the key), the hint becomes a quiet "No shortcut set · Set one" linking to `chrome://extensions/shortcuts`. There is no banner and no toast.
 - **D-08:** Pressing the shortcut while the palette is open closes it (toggle) and returns focus to the page.
 
+### Post-Research Decisions (user, 2026-12-06)
+- **D-09:** PDFs get the popup, not the overlay (QS-04 taken literally). The injected palette host script returns `'unsupported'` when `document.contentType !== 'text/html'`, and the service worker then takes the popup fallback path. Research showed `executeScript` does not reject on an http(s) PDF tab, so this check is what routes PDFs to the popup.
+- **D-10:** Esc during fullscreen video: accept Chrome's behaviour. The first Esc exits fullscreen at browser level; the palette stays open (drawn in the top layer) and closes on a second Esc, a scrim click or the shortcut. Document this as expected behaviour; it is not a defect.
+- **D-11:** Host pages with JS focus traps (Radix/MUI-style modals): add a hostile-page fixture with a JS focus trap, mount the overlay inside the top-most native `dialog:modal` (fix found in research), and document any remaining JS focus-trap conflict as a known limitation. Not a phase blocker.
+
 ### Claude's Discretion
 The user deferred these to Claude: "follow existing Diggit patterns". Research and planning should confirm each one rather than assume it.
 - **Toolbar button & popup fallback:** keep the existing toolbar behaviour (`action.onClicked` opens or focuses the full page). For QS-04, the fallback path sets the popup only for that call (for example `action.setPopup` → `action.openPopup()` → clear), so a normal toolbar click still opens the full page. Research must verify that this sequence works from a `commands` handler on Chrome 127+, and that `executeScript` fails cleanly on chrome://, Web Store and PDF-viewer pages. The popup renders the same palette UI (same component, rows and keys) as an extension page.
