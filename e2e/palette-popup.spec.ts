@@ -1,6 +1,6 @@
 import type { Page, Worker } from '@playwright/test';
 import { expect, loadLibrary, openApp, test } from './fixtures';
-import { paletteCommand } from './palette-fixtures';
+import { paletteCommand, startFakeHost, tabIdFor } from './palette-fixtures';
 
 /**
  * Phase 6, the popup fallback (QS-04, D-08, D-09). Where the overlay cannot run (chrome:// pages, PDFs, the Web Store, a
@@ -86,4 +86,55 @@ test('on a chrome:// page the shortcut opens the popup and leaves the toolbar bu
   await popup.keyboard.press('Enter');
   await tab;
   await expect.poll(() => popup.isClosed()).toBe(true);
+});
+
+/** The smallest PDF a viewer accepts: one empty page. */
+const MINIMAL_PDF = Buffer.from(
+  '%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n' +
+    'trailer<</Root 1 0 R/Size 4>>\n%%EOF\n',
+);
+
+test('a PDF gets the popup instead of an overlay (D-09, QS-04)', async ({ context, sw }) => {
+  const host = await startFakeHost({ '/doc.pdf': { body: MINIMAL_PDF, type: 'application/pdf' } });
+  try {
+    const page = await context.newPage();
+    await page.goto(host.url('/doc.pdf')).catch(() => undefined);
+    await page.bringToFront();
+    const tabId = await tabIdFor(sw, host.url('/doc.pdf'));
+
+    expect(await paletteCommand(sw, tabId)).toBe('fallback');
+    await expect.poll(() => popupContexts(sw)).toEqual([expect.stringMatching(/\/palette-popup\.html$/)]);
+    await expect(page.locator('iframe[title="Diggit search"]')).toHaveCount(0);
+    expect(await popupSetting(sw, tabId)).toBe('');
+  } finally {
+    await host.close();
+  }
+});
+
+test('a second press closes the popup and opens no second one (D-08 for the popup)', async ({ context, sw }) => {
+  const restricted = await context.newPage();
+  await restricted.goto('chrome://version');
+  await restricted.bringToFront();
+
+  expect(await paletteCommand(sw)).toBe('fallback');
+  await expect.poll(() => popupContexts(sw)).toHaveLength(1);
+
+  expect(await paletteCommand(sw)).toBe('fallback');
+  await expect.poll(() => popupContexts(sw)).toHaveLength(0);
+  // Nothing opens it again.
+  await restricted.waitForTimeout(1000);
+  expect(await popupContexts(sw)).toHaveLength(0);
+  expect(await popupSetting(sw)).toBe('');
+});
+
+// Needs the network and the real Web Store, so CI never runs it; the headed UAT always does.
+test('the Web Store gets the popup (opt-in: DIGGIT_E2E_WEBSTORE)', async ({ context, sw }) => {
+  test.skip(!process.env.DIGGIT_E2E_WEBSTORE, 'set DIGGIT_E2E_WEBSTORE=1 to run this against the real Web Store');
+  const page = await context.newPage();
+  await page.goto('https://chromewebstore.google.com/');
+  await page.bringToFront();
+
+  expect(await paletteCommand(sw)).toBe('fallback');
+  await expect.poll(() => popupContexts(sw)).toEqual([expect.stringMatching(/\/palette-popup\.html$/)]);
 });

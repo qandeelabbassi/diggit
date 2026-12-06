@@ -52,6 +52,7 @@ for (const required of [
   'app.html',
   'offscreen.html',
   'palette.html',
+  'palette-popup.html',
   'theme-init.js',
   'theme-init-palette.js',
   'palette-host.js',
@@ -65,7 +66,7 @@ const workers = names.filter((n) => /^assets\/search\.worker-.*\.js$/.test(n));
 if (workers.length !== 1) fail(`expected exactly one assets/search.worker-*.js, found ${workers.length}`);
 const embedWorkers = names.filter((n) => /^assets\/embed\.worker-.*\.js$/.test(n));
 if (embedWorkers.length !== 1) fail(`expected exactly one assets/embed.worker-*.js, found ${embedWorkers.length}`);
-pass('app.html, offscreen.html, palette.html, theme-init.js, theme-init-palette.js, palette-host.js, icon/128.png, the search worker and the embed worker are present');
+pass('app.html, offscreen.html, palette.html, palette-popup.html, theme-init.js, theme-init-palette.js, palette-host.js, icon/128.png, the search worker and the embed worker are present');
 
 // 2b. Capture hooks (T-04-10): the page hooks that sync registers on a platform's site only OBSERVE. They must
 // ship, and none may start a request of its own (no `.send(`, no `new XMLHttpRequest`) or point at an

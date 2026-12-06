@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { handlePaletteCommand, type HostResult, type PaletteCommandDeps } from '@/palette/command';
+import {
+  PALETTE_POPUP_FILE,
+  POPUP_CLOSE_MESSAGE,
+  createPopupFallback,
+  handlePaletteCommand,
+  type HostResult,
+  type PaletteCommandDeps,
+  type PopupFallbackDeps,
+} from '@/palette/command';
 
 /** In-memory deps that record every call: the handler takes everything through them, so no browser is needed. */
 function fakeDeps(options: {
@@ -92,5 +100,126 @@ describe('handlePaletteCommand', () => {
     expect(await handlePaletteCommand({ id: 1 }, deps)).toBe('opened');
     expect(calls.warm).toBe(1);
     expect(calls.inject).toEqual([1]);
+  });
+});
+
+/** In-memory popup deps that record every call in order; each can be made to reject or to wait. */
+function fakePopupDeps(
+  options: {
+    popupOpen?: boolean;
+    openPopup?: () => Promise<void>;
+    clearPopup?: () => Promise<void>;
+    setPopupFirst?: () => Promise<void>;
+  } = {},
+) {
+  const log: string[] = [];
+  const deps: PopupFallbackDeps = {
+    setPopup: async (tabId, popup) => {
+      log.push(`setPopup(${tabId}, '${popup}')`);
+      if (popup === '' && options.clearPopup) await options.clearPopup();
+      if (popup !== '' && options.setPopupFirst) await options.setPopupFirst();
+    },
+    openPopup: async () => {
+      log.push('openPopup');
+      await options.openPopup?.();
+    },
+    popupOpen: async () => options.popupOpen ?? false,
+    closePopup: async () => void log.push('closePopup'),
+    openApp: async () => void log.push('openApp'),
+  };
+  return { deps, log };
+}
+
+describe('createPopupFallback', () => {
+  it('opens the full page and touches no popup when there is no tab id', async () => {
+    const { deps, log } = fakePopupDeps();
+    expect(await createPopupFallback(deps)(undefined)).toBe('app');
+    expect(log).toEqual(['openApp']);
+  });
+
+  it('closes a popup that is already open and sets and opens nothing (D-08 for the popup)', async () => {
+    const { deps, log } = fakePopupDeps({ popupOpen: true });
+    expect(await createPopupFallback(deps)(4)).toBe('popup-closed');
+    expect(log).toEqual(['closePopup']);
+  });
+
+  it('sets the tab popup, opens it, then clears it, in that order, for that tab only', async () => {
+    const { deps, log } = fakePopupDeps();
+    expect(await createPopupFallback(deps)(4)).toBe('popup');
+    expect(log).toEqual([`setPopup(4, '${PALETTE_POPUP_FILE}')`, 'openPopup', "setPopup(4, '')"]);
+    expect(PALETTE_POPUP_FILE).toBe('palette-popup.html');
+  });
+
+  it.each(['Browser window has no toolbar.', 'Failed to open popup.', 'Cannot show popup for an inactive window'])(
+    'opens the full page and still clears the tab popup when openPopup rejects with "%s"',
+    async (message) => {
+      const { deps, log } = fakePopupDeps({
+        openPopup: async () => {
+          throw new Error(message);
+        },
+      });
+      expect(await createPopupFallback(deps)(4)).toBe('app');
+      expect(log).toEqual([`setPopup(4, '${PALETTE_POPUP_FILE}')`, 'openPopup', 'openApp', "setPopup(4, '')"]);
+    },
+  );
+
+  it('opens the full page when setting the popup itself rejects, and still tries to clear it', async () => {
+    const { deps, log } = fakePopupDeps({
+      setPopupFirst: async () => {
+        throw new Error('No tab with id: 4.');
+      },
+    });
+    expect(await createPopupFallback(deps)(4)).toBe('app');
+    expect(log).toEqual([`setPopup(4, '${PALETTE_POPUP_FILE}')`, 'openApp', "setPopup(4, '')"]);
+  });
+
+  it('does not reject when clearing the tab popup rejects', async () => {
+    const { deps } = fakePopupDeps({
+      clearPopup: async () => {
+        throw new Error('No tab with id: 4.');
+      },
+    });
+    expect(await createPopupFallback(deps)(4)).toBe('popup');
+  });
+
+  it('shares one attempt between presses made before it settles, and runs again after it settles', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { deps, log } = fakePopupDeps({ openPopup: () => gate });
+    const fallback = createPopupFallback(deps);
+    const first = fallback(4);
+    const second = fallback(4);
+    await Promise.resolve();
+    release();
+    expect(await Promise.all([first, second])).toEqual(['popup', 'popup']);
+    expect(log.filter((entry) => entry === `setPopup(4, '${PALETTE_POPUP_FILE}')`)).toHaveLength(1);
+    expect(log.filter((entry) => entry === 'openPopup')).toHaveLength(1);
+
+    expect(await fallback(4)).toBe('popup');
+    expect(log.filter((entry) => entry === 'openPopup')).toHaveLength(2);
+  });
+
+  it('runs again after an attempt that fell back to the full page', async () => {
+    let fail = true;
+    const { deps, log } = fakePopupDeps({
+      openPopup: async () => {
+        if (fail) throw new Error('Failed to open popup.');
+      },
+    });
+    const fallback = createPopupFallback(deps);
+    expect(await fallback(4)).toBe('app');
+    fail = false;
+    expect(await fallback(4)).toBe('popup');
+    expect(log.filter((entry) => entry === 'openApp')).toHaveLength(1);
+  });
+});
+
+describe('POPUP_CLOSE_MESSAGE', () => {
+  it('carries no key the messaging library routes on', () => {
+    expect(POPUP_CLOSE_MESSAGE).toEqual({ diggitPopup: 'close' });
+    expect(Object.keys(POPUP_CLOSE_MESSAGE)).not.toContain('type');
+    expect(Object.keys(POPUP_CLOSE_MESSAGE)).not.toContain('id');
   });
 });
