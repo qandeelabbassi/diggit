@@ -228,22 +228,33 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: 6 plans
+**Plans**: 11 plans
 
 Plans:
 **Wave 1**
-- [ ] 06-01-PLAN.md — Overlay tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with PaletteRow, palette.open/close, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
+- [ ] 06-01-PLAN.md — Overlay shell tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with a focused field, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 06-02-PLAN.md — Hostile pages: top layer over fullscreen, inside host modals, dark-host transparency, 6px/40px roots, strict CSP, global hotkeys, host untouched, JS focus trap (D-11), PRIVACY-NOTES (D-10, D-11)
-- [ ] 06-03-PLAN.md — Palette body: Open all N results carries the query to the full page, Dialog over the scrim, recent saves (D-02), Cmd/Ctrl+Enter background opens, list states, label row, footer hints
-- [ ] 06-04-PLAN.md — Popup fallback (QS-04): chrome://, Web Store and PDFs open palette-popup.html for one press, toggle closes it, one in-flight attempt, toolbar unchanged
+- [ ] 06-02-PLAN.md — Search in the frame: same results as the full page capped at 50 (D-03), 56px PaletteRow (D-01), arrows/Enter/Esc, palette.open/close with sender and URL guards
+- [ ] 06-03-PLAN.md — Hostile pages: top layer over fullscreen, inside host modals, dark-host transparency, 6px/40px roots, strict CSP, global hotkeys, host untouched, JS focus trap (D-11), PRIVACY-NOTES (D-10, D-11)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 06-05-PLAN.md — Shortcut hint (D-06, D-07): live commands.getAll, status-row hint with popover and Change shortcut, palette footer variant, unassigned state
+- [ ] 06-04-PLAN.md — Popup fallback (QS-04): chrome://, Web Store and PDFs open palette-popup.html for one press, toggle closes it, one in-flight attempt, toolbar unchanged
+- [ ] 06-05-PLAN.md — Open all N results (D-03): carries the query to the full page, reuses an open Diggit tab without a reload, hash reset, openApp guards
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 06-06-PLAN.md — Proof: kitchen-sink Phase 6 view, real-frame geometry and baselines, reduced motion, 10k perf budgets, headed UAT list
+- [ ] 06-06-PLAN.md — Palette shell: modal Dialog over the scrim (D-04), recent saves (D-02), throttled label row, no slash hint, footer key hints
+- [ ] 06-07-PLAN.md — Shortcut hint on the full page (D-06): live commands.getAll, status-row hint with popover and Change shortcut, parser unit tests
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 06-08-PLAN.md — Background opens (Cmd/Ctrl+Enter, Check mark) and list states: first run, importing, error, loading, no match; PaletteView; shared importing helper
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 06-09-PLAN.md — Shortcut in the palette footer (D-06), unassigned state (D-07), live re-read, narrow-width rules
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 06-10-PLAN.md — Kitchen-sink Phase 6 view: every palette and hint state, screenshots and axe in both schemes
+- [ ] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
 **UI hint**: yes
 
 ### Phase 7: Onboarding and Web Store Launch
