@@ -27,6 +27,8 @@ export interface BackgroundProtocol {
    * reloading it, with `query` in the search field. The worker checks the sender and only ever builds an app URL.
    */
   'palette.openApp'(data: { query: string }): void;
+  /** "Change shortcut": the service worker opens Chrome's shortcut settings in a new tab (one fixed URL, no input). */
+  'shortcuts.open'(): void;
 }
 
 /** The on-device model as the offscreen document reports it to the page (SRCH-05, D-14, D-15). */

@@ -8,6 +8,7 @@ import { ResultList, optionId, type ResultListHandle } from '@/components/result
 import { SampleItemView } from '@/components/sample-item-view';
 import { SEARCH_PLACEHOLDER, SearchField } from '@/components/search-field';
 import { SkeletonRows, StateMessage } from '@/components/state-message';
+import { ShortcutHint } from '@/components/shortcut-hint';
 import { StatusLine } from '@/components/status-line';
 import { db, type Item } from '@/db/db';
 import { seedDemo } from '@/db/items';
@@ -59,7 +60,13 @@ function SemanticStatusLine({
     void status.retry();
   };
   return (
-    <StatusLine text={text} semantic={allowed ? status.view : undefined} onRetry={onRetry} retrying={status.retrying} />
+    <StatusLine
+      text={text}
+      semantic={allowed ? status.view : undefined}
+      onRetry={onRetry}
+      retrying={status.retrying}
+      trailing={<ShortcutHint variant="inline" />}
+    />
   );
 }
 

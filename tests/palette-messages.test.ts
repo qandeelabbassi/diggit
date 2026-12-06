@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveOpenUrl } from '@/lib/safe-href';
-import { onPaletteClose, onPaletteOpen, onPaletteOpenApp, type PaletteMessageDeps } from '@/palette/messages';
+import { onPaletteClose, onPaletteOpen, onPaletteOpenApp, onShortcutsOpen, type PaletteMessageDeps } from '@/palette/messages';
 
 const EXTENSION_ID = 'diggit-extension-id';
 const getURL = (path: string) => `chrome-extension://${EXTENSION_ID}${path}`;
@@ -155,5 +155,19 @@ describe('onPaletteOpenApp', () => {
     const { deps, openedApp } = fakeDeps();
     await onPaletteOpenApp({ query: 42 as unknown as string }, { id: EXTENSION_ID }, deps);
     expect(openedApp).toEqual(['']);
+  });
+});
+
+describe('onShortcutsOpen', () => {
+  it('rejects a sender that is not this extension and opens nothing', async () => {
+    const { deps, created } = fakeDeps();
+    await expect(onShortcutsOpen({ id: 'someone-else' }, deps)).rejects.toThrow('Rejected: sender is not this extension');
+    expect(created).toEqual([]);
+  });
+
+  it("opens Chrome's shortcut settings in an active tab, the one fixed URL", async () => {
+    const { deps, created } = fakeDeps();
+    await onShortcutsOpen({ id: EXTENSION_ID }, deps);
+    expect(created).toEqual([{ url: 'chrome://extensions/shortcuts', active: true }]);
   });
 });

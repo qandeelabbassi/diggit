@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SemanticControl, SemanticSegment } from '@/components/semantic-status';
 import { milestone, percent, type SemanticView } from '@/lib/semantic-copy';
 import { cn } from '@/lib/utils';
@@ -29,6 +29,8 @@ export interface StatusLineProps {
   onRetry?: (() => void) | undefined;
   /** A Retry request is in flight: the button is disabled. */
   retrying?: boolean;
+  /** The row's last item (the shortcut hint). A sibling of the live region, so it is never announced as a status. */
+  trailing?: ReactNode;
 }
 
 /**
@@ -36,7 +38,7 @@ export interface StatusLineProps {
  * (throttled, truncates first) and the semantic segment (never truncates); the controls are siblings so their
  * labels are not re-announced; a second region speaks the semantic milestones.
  */
-export function StatusLine({ text, semantic, onRetry, retrying = false }: StatusLineProps) {
+export function StatusLine({ text, semantic, onRetry, retrying = false, trailing }: StatusLineProps) {
   const [shown, setShown] = useState(text);
   const lastChange = useRef(0);
   const milestoneText = useMilestones(semantic);
@@ -67,6 +69,7 @@ export function StatusLine({ text, semantic, onRetry, retrying = false }: Status
       <span aria-live="polite" aria-atomic="true" className="sr-only">
         {milestoneText}
       </span>
+      {trailing !== undefined && <div className="ml-auto flex shrink-0 items-center">{trailing}</div>}
     </div>
   );
 }

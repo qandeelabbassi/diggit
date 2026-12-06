@@ -1,4 +1,5 @@
 import { resolveOpenUrl } from '@/lib/safe-href';
+import { SHORTCUTS_URL } from '@/lib/shortcut';
 import { bgMsg } from '@/messaging/protocol';
 import { PALETTE_CLOSE_MESSAGE } from '@/palette/command';
 
@@ -46,6 +47,12 @@ export async function onPaletteOpenApp(data: { query: string }, sender: PaletteS
   await deps.openApp(typeof data.query === 'string' ? data.query : '');
 }
 
+/** `shortcuts.open`: opens Chrome's shortcut settings. One fixed URL, no input from the sender. */
+export async function onShortcutsOpen(sender: PaletteSender, deps: PaletteMessageDeps): Promise<void> {
+  if (sender.id !== deps.extensionId) throw new Error('Rejected: sender is not this extension');
+  await deps.createTab({ url: SHORTCUTS_URL, active: true });
+}
+
 /** The real dependencies. `openApp` is the service worker's own open-or-focus function. */
 export function browserPaletteMessageDeps(app: { openApp(query: string): Promise<void> }): PaletteMessageDeps {
   return {
@@ -69,4 +76,5 @@ export function registerPaletteMessages(deps: PaletteMessageDeps): void {
   bgMsg.onMessage('palette.open', ({ data, sender }) => onPaletteOpen(data, sender, deps));
   bgMsg.onMessage('palette.close', ({ sender }) => onPaletteClose(sender, deps));
   bgMsg.onMessage('palette.openApp', ({ data, sender }) => onPaletteOpenApp(data, sender, deps));
+  bgMsg.onMessage('shortcuts.open', ({ sender }) => onShortcutsOpen(sender, deps));
 }
