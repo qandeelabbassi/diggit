@@ -24,7 +24,7 @@ async function readShortcut(): Promise<ShortcutState> {
 }
 
 /**
- * The live quick-search shortcut, read from `chrome.commands.getAll`. Re-read when the page regains focus or becomes
+ * The live quick-search shortcut, read from the commands API. Re-read when the page regains focus or becomes
  * visible again (the user returns from Chrome's shortcuts page); `commands.onChanged` is subscribed only where it exists.
  */
 export function useShortcut(): ShortcutState {
