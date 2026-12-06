@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DemoSwitch } from '@/components/demo-switch';
 import { Header } from '@/components/header';
 import { PlatformsButton } from '@/components/platforms-button';
@@ -8,16 +8,17 @@ import { ResultList, optionId, type ResultListHandle } from '@/components/result
 import { SampleItemView } from '@/components/sample-item-view';
 import { SEARCH_PLACEHOLDER, SearchField } from '@/components/search-field';
 import { SkeletonRows, StateMessage } from '@/components/state-message';
+import { ShortcutHint } from '@/components/shortcut-hint';
 import { StatusLine } from '@/components/status-line';
 import { db, type Item } from '@/db/db';
 import { seedDemo } from '@/db/items';
 import { iterateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { useBrowseIds } from '@/hooks/use-browse-ids';
-import { useRoute } from '@/hooks/use-route';
+import { parseRoute, useRoute } from '@/hooks/use-route';
 import { useSemanticStatus } from '@/hooks/use-semantic-status';
 import { useSearch } from '@/hooks/use-search';
-import { useAllDerivedStatus } from '@/hooks/use-sync-status';
+import { importingLabels, useAllDerivedStatus } from '@/hooks/use-sync-status';
 import { countLabel, formatCount } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { awaitSeedGate, seedFailureProbe, useFirstReadHeld } from '@/lib/test-hooks';
@@ -58,8 +59,17 @@ function SemanticStatusLine({
     focusSearch();
     void status.retry();
   };
+  // The unavailable sentence and Retry need the whole row, so the inline hint is not shown while they are
+  // (G-6-9, user decision 2026-12-06). The palette footer keeps the shortcut.
+  const unavailable = allowed && status.view?.kind === 'unavailable';
   return (
-    <StatusLine text={text} semantic={allowed ? status.view : undefined} onRetry={onRetry} retrying={status.retrying} />
+    <StatusLine
+      text={text}
+      semantic={allowed ? status.view : undefined}
+      onRetry={onRetry}
+      retrying={status.retrying}
+      trailing={unavailable ? undefined : <ShortcutHint variant="inline" />}
+    />
   );
 }
 
@@ -98,6 +108,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 type SeedPhase = 'idle' | 'running' | 'settling';
 
+/** The query the palette handed over in the hash (`#/?q=…`), or an empty string. */
+function hashQuery(): string {
+  const route = parseRoute(window.location.hash);
+  return route.name === 'library' ? (route.q ?? '') : '';
+}
+
 function Library() {
   const held = useFirstReadHeld();
   const browseIds = useBrowseIds();
@@ -107,7 +123,8 @@ function Library() {
   const [seedSize, setSeedSize] = useState(STANDARD_LIBRARY);
   const [seedError, setSeedError] = useState(false);
   const [dbFailed, setDbFailed] = useState(false);
-  const [query, setQuery] = useState('');
+  // A page opened by the palette's Open all starts with its query (read once; the hash is cleared below).
+  const [query, setQuery] = useState(hashQuery);
   const [selectedIndex, setSelectedIndex] = useState(0);
   // Once the user moves the selection it follows that item, so rows arriving above it never move it.
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
@@ -121,19 +138,10 @@ function Library() {
   const attentionLabels = entries.filter((entry) => entry.status.attention).map((entry) => entry.info.label);
   const attention = attentionText(attentionLabels);
   const syncingAny = entries.some((entry) => entry.status.syncing);
-  // A first import is running for these platforms: connected, syncing, the first full walk has not
-  // finished, and not parked as a partial import (a permanently partial row never claims to import).
-  const importingLabels = entries
-    .filter(
-      (entry) =>
-        entry.status.syncing &&
-        entry.row?.connected === true &&
-        entry.row.firstImportDone === false &&
-        !entry.row.partialImport,
-    )
-    .map((entry) => entry.info.label);
-  const firstImportRunning = importingLabels.length > 0;
-  const importing = importingCopy(importingLabels);
+  // The platforms whose first import is running (one rule, shared with the palette).
+  const importingNow = importingLabels(entries);
+  const firstImportRunning = importingNow.length > 0;
+  const importing = importingCopy(importingNow);
 
   // Toast once when Reddit's first import finishes while this page is open.
   const reddit = entries.find((entry) => entry.info.id === 'reddit');
@@ -212,6 +220,29 @@ function Library() {
     setSelectedId(undefined);
     window.scrollTo({ top: 0 });
   }
+
+  // The palette's query arrives in the hash. It is read once per arrival: the field takes it, focused with row 1
+  // selected, and the hash goes back to `#/` (replaceState fires no hashchange) so a reload never searches again.
+  // A page that opens with the hash does the same from its initial state; a page that is open gets a hashchange.
+  const takeSeed = useEffectEvent(() => {
+    const route = parseRoute(window.location.hash);
+    if (route.name !== 'library' || route.q === undefined) return;
+    changeQuery(route.q);
+    const input = inputRef.current;
+    // A field that is still disabled (the library is loading) takes focus the moment it is usable.
+    if (input && !input.disabled) input.focus();
+    else forceFocus.current = true;
+    window.history.replaceState(null, '', '#/');
+  });
+  useEffect(() => {
+    if (parseRoute(window.location.hash).name === 'library' && hashQuery() !== '') {
+      forceFocus.current = true;
+      window.history.replaceState(null, '', '#/');
+    }
+    const onArrive = () => takeSeed();
+    window.addEventListener('hashchange', onArrive);
+    return () => window.removeEventListener('hashchange', onArrive);
+  }, []);
 
   function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;

@@ -20,6 +20,10 @@ export interface SearchFieldProps {
   expanded: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** The `/` key hint of the full page; the palette has no such shortcut and hides it. */
+  showSlashHint?: boolean;
+  /** The input's element id. One field per page, so only the kitchen sink (many palettes on one page) sets it. */
+  inputId?: string;
   ref?: Ref<HTMLInputElement>;
 }
 
@@ -36,6 +40,8 @@ export function SearchField({
   expanded,
   placeholder = SEARCH_PLACEHOLDER,
   disabled = false,
+  showSlashHint = true,
+  inputId = INPUT_ID,
   ref,
 }: SearchFieldProps) {
   return (
@@ -48,14 +54,14 @@ export function SearchField({
         'has-disabled:cursor-not-allowed has-disabled:opacity-60',
       )}
     >
-      <Label htmlFor={INPUT_ID} className="sr-only">
+      <Label htmlFor={inputId} className="sr-only">
         Search saved items
       </Label>
       <InputGroupAddon>
         <Search aria-hidden="true" />
       </InputGroupAddon>
       <InputGroupInput
-        id={INPUT_ID}
+        id={inputId}
         ref={ref}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
@@ -74,7 +80,7 @@ export function SearchField({
       />
       <InputGroupAddon align="inline-end">
         {value === '' ? (
-          !disabled && <Kbd>/</Kbd>
+          !disabled && showSlashHint && <Kbd>/</Kbd>
         ) : (
           <Tooltip>
             <TooltipTrigger

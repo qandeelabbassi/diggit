@@ -39,6 +39,7 @@ import type { Item, Platform, SyncStateRow } from '@/db/db';
 import { generateLibrary } from '@/demo/generator';
 import { buildStandardLibrary } from '@/demo/standard-library';
 import { getPlatform, PLATFORMS } from '@/sync/registry';
+import Phase6Sink from './Phase6Sink';
 import { attentionText, importingCopy, PLATFORM_COPY } from '@/sync/status';
 
 /** A fixed clock, so relative dates ("3 days ago", "Mar 2026") never change between runs. */
@@ -280,10 +281,13 @@ function StatusBlock({ name, text, semantic }: { name: string; text: string; sem
 /**
  * Every inventory component, row state, state message and pickaxe variant, for screenshots and axe. The Phase 4
  * states (X, YouTube and LinkedIn rows, dialogs, result rows) are a second view of the same page, `?view=phase4`:
- * one page holding both would pass the 16,384px a full-page screenshot can hold.
+ * one page holding both would pass the 16,384px a full-page screenshot can hold. The palette and shortcut-hint
+ * states are a third, `?view=phase6`.
  */
 export default function KitchenSink() {
-  return new URLSearchParams(window.location.search).get('view') === 'phase4' ? <Phase4Sink /> : <MainSink />;
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (view === 'phase6') return <Phase6Sink />;
+  return view === 'phase4' ? <Phase4Sink /> : <MainSink />;
 }
 
 function useSampleToast() {

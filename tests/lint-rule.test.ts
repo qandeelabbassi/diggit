@@ -48,7 +48,9 @@ export function Plain() {
 }
 `;
 
-describe('SET-04 lint gate', () => {
+// The first lint() call cold-starts ESLint with type-aware config, which can exceed
+// Vitest's 5 s default when the full suite runs in parallel.
+describe('SET-04 lint gate', { timeout: 30_000 }, () => {
   it('flags off-system styling in app code', async () => {
     const messages = await lint(BAD, 'src/components/fixture.tsx');
     expect(count(messages, 'better-tailwindcss/no-restricted-classes')).toBeGreaterThanOrEqual(5);
@@ -72,14 +74,18 @@ describe('SET-04 lint gate', () => {
   describe('overlay black/white exemption (CONTEXT UI Lint Decision, 2026-11-01)', () => {
     const scrim = `export const A = () => <div className="bg-black/10" />;`;
 
-    it('passes bg-black/10 in exactly the generated sheet and alert-dialog', async () => {
-      for (const file of ['src/components/ui/sheet.tsx', 'src/components/ui/alert-dialog.tsx']) {
+    it('passes bg-black/10 in exactly the generated sheet, alert-dialog and dialog', async () => {
+      for (const file of [
+        'src/components/ui/sheet.tsx',
+        'src/components/ui/alert-dialog.tsx',
+        'src/components/ui/dialog.tsx',
+      ]) {
         expect(count(await lint(scrim, file), 'better-tailwindcss/no-restricted-classes')).toBe(0);
       }
     });
 
     it('still fails bg-black/10 in app code and in other generated primitives', async () => {
-      for (const file of ['src/components/platform-row.tsx', 'src/components/ui/dialog.tsx']) {
+      for (const file of ['src/components/platform-row.tsx', 'src/components/ui/card.tsx']) {
         expect(count(await lint(scrim, file), 'better-tailwindcss/no-restricted-classes')).toBeGreaterThanOrEqual(1);
       }
     });

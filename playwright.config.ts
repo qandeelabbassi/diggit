@@ -14,6 +14,13 @@ export default defineConfig({
   // matchers pass trivially; every other assertion (axe, type scale, wording, bounds, overflow)
   // still runs. CI does not set it.
   ignoreSnapshots: process.env.PW_IGNORE_SNAPSHOTS === '1',
-  // CI writes playwright-report/ for the failure artifact; local output stays the list reporter.
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // Sharded CI e2e jobs set PW_BLOB=1 and write blob-report/, which the merge job in ci.yml
+  // combines into one HTML report. Other CI runs (update-snapshots.yml) write playwright-report/
+  // for the failure artifact; local output stays the list reporter.
+  reporter:
+    process.env.PW_BLOB === '1'
+      ? [['list'], ['blob']]
+      : process.env.CI
+        ? [['list'], ['html', { open: 'never' }]]
+        : 'list',
 });

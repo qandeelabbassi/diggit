@@ -15,6 +15,20 @@ export interface BackgroundProtocol {
    * with `deleteData`, deletes only its real (non-demo) items. Returns how many items were deleted.
    */
   'sync.disconnect'(data: { platform: Platform; deleteData: boolean }): { deleted: number };
+  /**
+   * The palette asks the service worker to open a result in a new tab. The worker re-checks the URL (https, or the
+   * app's own library and sample pages) and the sender; `background` opens the tab without switching to it.
+   */
+  'palette.open'(data: { url: string; background: boolean }): { opened: boolean };
+  /** The palette frame asks the service worker to remove it from its tab (the page script owns the frame element). */
+  'palette.close'(): void;
+  /**
+   * The palette's "Open all results in Diggit": the service worker opens the full page, or focuses the open one without
+   * reloading it, with `query` in the search field. The worker checks the sender and only ever builds an app URL.
+   */
+  'palette.openApp'(data: { query: string }): void;
+  /** "Change shortcut": the service worker opens Chrome's shortcut settings in a new tab (one fixed URL, no input). */
+  'shortcuts.open'(): void;
 }
 
 /** The on-device model as the offscreen document reports it to the page (SRCH-05, D-14, D-15). */

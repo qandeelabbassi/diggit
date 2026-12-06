@@ -39,6 +39,22 @@ Input for the Phase 7 privacy policy and the Web Store listing (LNCH-03). Source
 - No response hook on the shipped dom source, and LinkedIn messaging traffic is ignored: messages are never read or stored.
 - The user can turn LinkedIn off at any time; turning it off revokes the host permission and the next turn-on shows the notice again.
 
+## Quick search palette
+
+The keyboard shortcut (Ctrl+Shift+K, Command+Shift+K on a Mac) opens Diggit search over the current page.
+
+- Page interactions: the shortcut inserts one extension-origin iframe into the current page and removes it on close. Nothing else is added to the page.
+- What the injected script reads: the document's content type and protocol (to know whether it can draw), the element that has focus (to give focus back on close) and whether a native modal dialog is open (to mount inside it). It reads no page text, no URL path, no cookies and no storage, and it sends nothing.
+- Typed keys stay inside the extension frame. A page that listens for keys in the capture phase (global hotkeys, key loggers) hears nothing the user types in the palette.
+- Nothing is written to the page: its classes, styles, scroll position and scroll lock are not changed, and the page's own dialogs and fullscreen state are left as they are. This is checked on hostile test pages before, during and after the palette is open.
+- No permission beyond `activeTab`: the palette is injected only after the user presses the shortcut, on the tab they pressed it on. There is no host permission and no content script declared for it.
+- "Open all N results in Diggit" passes the query to the full page in the extension's own URL hash (`app.html#/?q=...`). The full page clears the hash after reading it. The hash never leaves the device and is never sent to a page or a server (06-05 builds it).
+
+### Expected behaviour on unusual pages
+
+- D-10, fullscreen video: the palette draws above a fullscreen element. The browser handles the first Esc itself and exits fullscreen; the palette stays open until a second Esc, a click on the dimmed area or the shortcut. This is expected behaviour, not a defect.
+- D-11, host dialogs and JS focus traps: when the page has a native modal dialog open, the frame is mounted inside it, so typing reaches the palette and the host dialog stays open after the palette closes. A page that uses a script-based focus trap (a focus listener that pulls focus back into its own dialog) may pull focus away from the palette field. This is a known limitation, not a blocker. Measured in the end-to-end test with a simple trap (a `focusin` listener that refocuses its own input): the palette field kept focus and held what was typed, the trap input stayed empty and the host recorded no key; the shortcut still closed the palette and left the host DOM unchanged. Libraries that also react to `focusout` or poll focus may behave differently, which is why this stays a documented limitation.
+
 ## What leaves the device
 
 Nothing. Item text, titles, links, account names and search queries are never sent to Diggit or to any third party. The only network traffic is the reads above, made to the platform the user is already signed in to.

@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 3: Half-Memory Search** - On-device meaning-based search merged with keyword results, tuned and proven on a real half-memory test set
 - [ ] **Phase 4: YouTube, X and LinkedIn** - The remaining platforms land as self-contained connectors, from least to most fragile (LinkedIn last, opt-in), with failures isolated per platform
 - [ ] **Phase 5: Full View and Settings** - Filter, sort and browse everything, see platform health and coverage, choose an embedding provider, and delete data
-- [ ] **Phase 6: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run
+- [x] **Phase 6: Quick Search Palette** - A global shortcut opens an isolated command palette on any page, with popup fallback where overlays can't run (completed 2026-12-06)
 - [ ] **Phase 7: Onboarding and Web Store Launch** - First-run onboarding with up-front privacy disclosure, a compliant packaged build, and Chrome Web Store submission
 
 ## Phase Details
@@ -228,7 +228,38 @@ Plans:
   4. On chrome:// pages, the Chrome Web Store and PDFs, the same shortcut opens the extension popup with the same search
   5. User can see the active shortcut inside Diggit and follow a link to change it
 
-**Plans**: TBD
+**Plans**: 13/13 plans complete (06-12, 06-13: UAT gap closure)
+
+Plans:
+**Wave 1**
+- [x] 06-01-PLAN.md — Overlay shell tracer: open-palette command, injected iframe (palette-host.js), palette.html frame with a focused field, toggle (D-08), no-overlay path (D-09), manifest pinned in assert-build
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 06-02-PLAN.md — Search in the frame: same results as the full page capped at 50 (D-03), 56px PaletteRow (D-01), arrows/Enter/Esc, palette.open/close with sender and URL guards
+- [x] 06-03-PLAN.md — Hostile pages: top layer over fullscreen, inside host modals, dark-host transparency, 6px/40px roots, strict CSP, global hotkeys, host untouched, JS focus trap (D-11), PRIVACY-NOTES (D-10, D-11)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 06-04-PLAN.md — Popup fallback (QS-04): chrome://, Web Store and PDFs open palette-popup.html for one press, toggle closes it, one in-flight attempt, toolbar unchanged
+- [x] 06-05-PLAN.md — Open all N results (D-03): carries the query to the full page, reuses an open Diggit tab without a reload, hash reset, openApp guards
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 06-06-PLAN.md — Palette shell: modal Dialog over the scrim (D-04), recent saves (D-02), throttled label row, no slash hint, footer key hints
+- [x] 06-07-PLAN.md — Shortcut hint on the full page (D-06): live commands.getAll, status-row hint with popover and Change shortcut, parser unit tests
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 06-08-PLAN.md — Background opens (Cmd/Ctrl+Enter, Check mark) and list states: first run, importing, error, loading, no match; PaletteView; shared importing helper
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 06-09-PLAN.md — Shortcut in the palette footer (D-06), unassigned state (D-07), live re-read, narrow-width rules
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 06-10-PLAN.md — Kitchen-sink Phase 6 view: every palette and hint state, screenshots and axe in both schemes
+- [x] 06-11-PLAN.md — Real-frame proof: geometry and overlay/popup baselines, reduced motion, 10k perf budgets, headed UAT list (D-10)
+
+**Gap closure (UAT)**
+- [x] 06-12-PLAN.md — G-6-7: overlay follows System dark (owner and frame root `color-scheme: light dark`), live theme/OS following in both palette surfaces, non-emulated e2e regression, UI-SPEC host frame contract
+- [x] 06-13-PLAN.md — G-6-9 *(after 06-12: shared UI-SPEC and e2e build)*: no inline shortcut hint while the meaning-search-unavailable sentence shows, the sentence truncates to one line at every width (count gives way first, full text in a shadcn Tooltip while truncated) so no reason ever overlaps Retry at 1280/640/600/560, sink baselines, UI-SPEC rules, deferred item 1 closed
+
 **UI hint**: yes
 
 ### Phase 7: Onboarding and Web Store Launch
@@ -271,5 +302,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Half-Memory Search | 10/10 | In Progress | - |
 | 4. YouTube, X and LinkedIn | 14/16 | In Progress | - |
 | 5. Full View and Settings | 0/TBD | Not started | - |
-| 6. Quick Search Palette | 0/TBD | Not started | - |
+| 6. Quick Search Palette | 13/13 | Complete    | 2026-12-06 |
 | 7. Onboarding and Web Store Launch | 0/TBD | Not started | - |

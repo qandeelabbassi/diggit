@@ -54,11 +54,11 @@ Requirements for the initial public release. Each maps to one roadmap phase.
 
 ### Quick Search
 
-- [ ] **QS-01**: A global keyboard shortcut opens a command-palette search over the current page with the search box focused
-- [ ] **QS-02**: User can move through results with arrow keys, open one with Enter (new tab) or Cmd/Ctrl+Enter (background tab), and close with Esc or a click outside
-- [ ] **QS-03**: Keys typed into the palette never reach the host page, and the palette looks and behaves the same on every site
-- [ ] **QS-04**: On pages where the palette can't open (chrome:// pages, the Web Store, PDFs), the shortcut opens the extension popup with the same search
-- [ ] **QS-05**: User can see the active shortcut in Diggit and follow a link to change it
+- [x] **QS-01**: A global keyboard shortcut opens a command-palette search over the current page with the search box focused
+- [x] **QS-02**: User can move through results with arrow keys, open one with Enter (new tab) or Cmd/Ctrl+Enter (background tab), and close with Esc or a click outside
+- [x] **QS-03**: Keys typed into the palette never reach the host page, and the palette looks and behaves the same on every site
+- [x] **QS-04**: On pages where the palette can't open (chrome:// pages, the Web Store, PDFs), the shortcut opens the extension popup with the same search
+- [x] **QS-05**: User can see the active shortcut in Diggit and follow a link to change it
 
 ### Full View
 
@@ -169,11 +169,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EMB-01 | Phase 3 | Pending |
 | EMB-02 | Phase 5 | Pending |
 | EMB-03 | Phase 5 | Pending |
-| QS-01 | Phase 6 | Pending |
-| QS-02 | Phase 6 | Pending |
-| QS-03 | Phase 6 | Pending |
-| QS-04 | Phase 6 | Pending |
-| QS-05 | Phase 6 | Pending |
+| QS-01 | Phase 6 | Complete |
+| QS-02 | Phase 6 | Complete |
+| QS-03 | Phase 6 | Complete |
+| QS-04 | Phase 6 | Complete |
+| QS-05 | Phase 6 | Complete |
 | VIEW-01 | Phase 1 | Complete |
 | VIEW-02 | Phase 5 | Pending |
 | VIEW-03 | Phase 5 | Pending |

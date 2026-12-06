@@ -11,7 +11,7 @@ import { safeHref } from '@/lib/safe-href';
 import { snippet } from '@/lib/snippet';
 import { LIST_LABELS } from '@/sync/status';
 
-const PLATFORM_LABEL: Record<Platform, string> = {
+export const PLATFORM_LABEL: Record<Platform, string> = {
   x: 'X',
   reddit: 'Reddit',
   youtube: 'YouTube',

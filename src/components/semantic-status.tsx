@@ -1,5 +1,5 @@
 import { Info, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -15,8 +15,10 @@ import {
 /**
  * The semantic segment inside the status line's live region (loading, building, unavailable). The digits of the
  * progress count are `aria-hidden`: they change several times a second, and the milestone region speaks instead.
- * It does not truncate: the count segment next to it gives way first (the one exception is the long unavailable
- * sentence on a narrow page, where it cannot fit beside Retry).
+ * It does not truncate: the count segment next to it gives way first. The one exception is the unavailable
+ * sentence: one line at every width, it gives way with an ellipsis, but only after the count has gone completely;
+ * the live region always holds the whole sentence for screen readers. While it is truncated, hovering or focusing
+ * it shows the full sentence in a tooltip that screen readers skip (the live region already holds it) (G-6-9).
  */
 export function SemanticSegment({ view }: { view: SemanticView }) {
   if (view.kind === 'loading') {
@@ -32,16 +34,58 @@ export function SemanticSegment({ view }: { view: SemanticView }) {
     );
   }
   if (view.kind === 'unavailable') {
-    // The icon is decorative; the sentence carries the meaning and is read from the live region. On a narrow
-    // page a sentence this long cannot fit beside Retry, so there (and only there) it gives way with an ellipsis.
+    // The icon is decorative; the sentence carries the meaning and is read from the live region. It is always one
+    // line and never runs into Retry: when the row is short it gives way with an ellipsis, after the count segment
+    // has collapsed (G-6-9). The full text stays in the DOM, so screen readers hear it whole; while it is cut off, the
+    // sentence is a tab stop whose tooltip shows all of it.
     return (
-      <span className="flex shrink-0 items-center gap-1 text-foreground @max-narrow:min-w-0 @max-narrow:shrink">
+      <span className="flex min-w-0 items-center gap-1 text-foreground">
         <TriangleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-        <span className="whitespace-nowrap @max-narrow:truncate">{unavailableText(view.reason)}</span>
+        <UnavailableSentence text={unavailableText(view.reason)} />
       </span>
     );
   }
   return null;
+}
+
+/**
+ * The unavailable sentence: one line that ends in an ellipsis when the row is short. Only while it is cut off is it a
+ * tab stop and does hovering or focusing it show the full sentence in a tooltip (when it fits there is nothing to
+ * add, and no extra tab stop). The tooltip is visual only: it sets no accessible name or description and its popup is
+ * hidden from assistive technology, so the sentence is read once, from the live region it sits in.
+ */
+function UnavailableSentence({ text }: { text: string }) {
+  const leaf = useRef<HTMLSpanElement>(null);
+  const [truncated, setTruncated] = useState(false);
+  useLayoutEffect(() => {
+    const el = leaf.current;
+    if (!el) return;
+    const measure = () => setTruncated(el.scrollWidth > el.clientWidth);
+    measure();
+    // The count giving way and a viewport resize both change the width this sentence gets.
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <Tooltip disabled={!truncated}>
+      <TooltipTrigger
+        render={
+          <span
+            ref={leaf}
+            className="truncate rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            tabIndex={truncated ? 0 : undefined}
+          />
+        }
+      >
+        {text}
+      </TooltipTrigger>
+      {/* Below the sentence: the default (above) would cover the search field. */}
+      <TooltipContent side="bottom" className="motion-reduce:animate-none" aria-hidden="true">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** The control after the live region: Retry when unavailable, the info icon once meaning search is ready. */
