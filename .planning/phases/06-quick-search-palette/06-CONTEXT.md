@@ -23,7 +23,7 @@ Built ahead of Phase 5 (Full View and Settings), by user choice. Anything that w
 
 ### Shortcut & where it shows
 - **D-05:** The suggested default shortcut is Ctrl+Shift+K, which Chrome shows as ⌘⇧K on Mac. It is declared as a `commands` entry (not `_execute_action`, which does not fire `onCommand`).
-- **D-06:** The active shortcut is read live (`chrome.commands.getAll`) and shown in two places. (1) A `Kbd` hint beside the full page's search field ("⌘⇧K from any page"); clicking it opens a small popover with a "Change shortcut" action that opens `chrome://extensions/shortcuts`. (2) The same "Change shortcut" link in the palette footer. Build it as one reusable component that Phase 5 Settings can drop in.
+- **D-06:** The active shortcut is read live (`chrome.commands.getAll`) and shown in two places. (1) A `Kbd` hint at the right end of the full page's status line, directly under the search field ("⌘⇧K from any page"). Placement amended by the user on 2026-12-06 during UI-SPEC review: no field-width change and no layout shift when the shortcut loads; clicking it opens a small popover with a "Change shortcut" action that opens `chrome://extensions/shortcuts`. (2) The same "Change shortcut" link in the palette footer. Build it as one reusable component that Phase 5 Settings can drop in.
 - **D-07:** If Chrome left the command unassigned (another extension holds the key), the hint becomes a quiet "No shortcut set · Set one" linking to `chrome://extensions/shortcuts`. There is no banner and no toast.
 - **D-08:** Pressing the shortcut while the palette is open closes it (toggle) and returns focus to the page.
 

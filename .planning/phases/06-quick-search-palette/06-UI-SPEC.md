@@ -1,7 +1,8 @@
 ---
 phase: "06"
 slug: "quick-search-palette"
-status: draft
+status: approved
+reviewed_at: "2026-12-06"
 shadcn_initialized: true
 preset: none
 extends: ["../01-searchable-sample-library/01-UI-SPEC.md", "../02-reddit-sync-end-to-end/02-UI-SPEC.md", "../03-half-memory-search/03-UI-SPEC.md"]
@@ -17,7 +18,7 @@ sketch_sources: ["001-full-page-direction", "002-result-row-density", "003-empty
 >
 > Scope, three surfaces and nothing else: (1) the palette rendered inside the extension-origin overlay iframe, (2) the same palette as the extension popup (QS-04 fallback), (3) the shortcut hint with its "Change shortcut" popover on the full page, and the same "Change shortcut" link in the palette footer (QS-05). No filters, sort, settings, onboarding or thumbnails (Phase 5 and 7). Requirements covered at the UI level: QS-01 to QS-05.
 >
-> Sources: `06-CONTEXT.md` (D-01 to D-08 are locked and used as written; the user answered the design questions, none were re-asked), Phase 1 to 3 UI-SPECs, sketch findings, `.planning/research/STACK.md` (Key Configuration 1 and 2, section 7), `.claude/CLAUDE.md`, and the live code (`search-field.tsx`, `result-row.tsx`, `status-line.tsx`, `App.tsx`, `use-search.ts`, `style.css`, `eslint.config.js`). No phase RESEARCH.md existed. Values tagged `[default]` fill gaps CONTEXT left to Claude ("follow existing Diggit patterns"); each is listed under "Open Items for the Planner" so it is confirmed, not assumed.
+> Sources: `06-CONTEXT.md` (D-01 to D-08 are locked; D-06 placement amended by the user on 2026-12-06 to the status-line slot (A3); the user answered the design questions, none were re-asked), Phase 1 to 3 UI-SPECs, sketch findings, `.planning/research/STACK.md` (Key Configuration 1 and 2, section 7), `.claude/CLAUDE.md`, and the live code (`search-field.tsx`, `result-row.tsx`, `status-line.tsx`, `App.tsx`, `use-search.ts`, `style.css`, `eslint.config.js`). No phase RESEARCH.md existed. Values tagged `[default]` fill gaps CONTEXT left to Claude ("follow existing Diggit patterns"); each is listed under "Open Items for the Planner" so it is confirmed, not assumed.
 
 ---
 
@@ -371,7 +372,15 @@ Performance: the palette must be responsive with the 10k library: the first read
 
 ## UI Considerations
 
-Applicable state considerations resolved: 28 covered, 5 backstop, 0 unresolved. Derived by hand from the shapes introduced in this phase (the automated probe was not run in this pass; re-run it at plan time and replace rows if it differs).
+Probe-verified 2026-12-06 (`ui-consideration-probe`, 7 surfaces E1-E7, 46 applicable considerations, 0 unclassified after kind confirmation: E5 popup = list-collection + interactive-control, E7 shortcut hint = interactive-control + static-content + manual `empty`). User accepted the mapping below: every consideration maps to a row of this table (explicit or backstop) or is dismissed with a reason. 0 unresolved.
+
+Surfaces: E1 palette result list · E2 palette search field · E3 Open-all row · E4 dialog shell (overlay iframe + scrim) · E5 popup palette (same component as E1, fixed `h-114`) · E6 footer key hints · E7 shortcut hint + Popover.
+
+Dismissed (not applicable to the surface, reason recorded):
+- E2 partial: a single text input has no partial-data state.
+- E3 error / partial / long-text: fixed copy with only a count; activation goes through the existing `openApp()` focus-or-create path, which has no user-visible failure.
+- E6 empty / zero-one-many / long-text: a fixed set of key caps and one button; their responsive reduction is the overflow row.
+- E5 rows reuse E1's resolutions one-for-one; the popup's only extra is the fixed 592px height (narrow/populated backstops and Open Item on popup height).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -428,7 +437,7 @@ Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confi
 
 1. A1, list primitive: no `command` / `cmdk`, no Base UI combobox. The palette composes the existing `SearchField` + `role="listbox"` anchors + virtual selection (the model `App.tsx` already ships and tests). Reasons: `cmdk` is not installed and drags `@radix-ui/react-dialog` into a Base UI project; its `CommandInput` is 32px / 14px and its items select on hover, both against D-04, D-01 and the "hover never changes the selection" rule; the rows must be real anchors for native middle-click and Cmd-click. STACK.md's "revisit cmdk in the palette phase" is settled as "drop it". If the planner prefers cmdk, `shouldFilter={false}`, controlled `value`, and the same classes still apply.
 2. A2, shell: shadcn `Dialog` in the overlay (scrim, focus trap, `Esc`, outside click, required title); the popup renders the body without it. Needs the third lint exemption (`dialog.tsx`). Confirm with the kitchen sink that the `className` overrides win over the generated `top-1/2`, `-translate-y-1/2`, `p-4`, `gap-4`, `sm:max-w-sm`, `animate-in` classes; the fallback is a repo-owned wrapper around `DialogPrimitive` from `@base-ui/react`, still without arbitrary values.
-3. A3, shortcut hint placement: `StatusLine` `trailing` slot (far right of the status row), not beside the field. Putting it in the field row would shrink the 48px field and shift it when the async `commands.getAll()` answers; the status row already holds 24px xs controls with `-my-1` and keeps the 116px sticky block. If the product owner reads "beside the field" literally, the alternative is a field-row sibling with reserved width.
+3. A3, shortcut hint placement: `StatusLine` `trailing` slot (far right of the status row), not beside the field. Putting it in the field row would shrink the 48px field and shift it when the async `commands.getAll()` answers; the status row already holds 24px xs controls with `-my-1` and keeps the 116px sticky block. DECIDED (user, 2026-12-06): status-line trailing slot, as specified here; 06-CONTEXT.md D-06 updated to match.
 4. A4, label row: a 32px `Recent saves` / count line inside the palette (not in D-01 to D-04). It names the unlabelled browse list and is the palette's only live region. Drop it and the height budget becomes 560px.
 5. A5, author as title fallback and no author/context otherwise (D-01 shows badge, title, date only).
 6. A6, `Check` mark after a background open, for the palette session only.
@@ -451,12 +460,12 @@ Gaps CONTEXT.md and the sketches did not answer; each has a default above. Confi
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: FLAG resolved (D-06 placement approved by user, 2026-12-06)
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: FLAG (inherited 12/14/16 scale from Phase 1; no change in this phase)
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-12-06 (gsd-ui-checker; 0 BLOCK, 2 FLAG)
