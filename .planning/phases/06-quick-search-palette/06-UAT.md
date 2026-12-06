@@ -95,7 +95,7 @@ blocked: 0
 - gap_id: G-6-9
   truth: "With meaning search unavailable, the full page status line never overflows: the inline shortcut hint is hidden while the unavailable sentence and Retry show"
   status: failed
-  reason: "User decided option 1: hide the inline shortcut hint whenever the meaning-search-unavailable sentence shows (UI-SPEC rule change; deferred-items.md item 1)"
+  reason: "User decided option 1: hide the inline shortcut hint whenever the meaning-search-unavailable sentence shows (UI-SPEC rule change; deferred-items.md item 1). Then chose: truncate the sentence with an ellipsis at every width so longer reasons never overlap Retry."
   severity: cosmetic
   test: 9
   root_cause: "The full-page status line shows the inline ShortcutHint beside the meaning-search-unavailable sentence and Retry; at 640-1280px the sentence overflows about 57px into Retry (deferred-items.md item 1). No debugging needed: user chose option 1."
@@ -108,6 +108,7 @@ blocked: 0
       issue: "item 1 to be closed"
   missing:
     - "Hide the inline shortcut hint whenever the meaning-search-unavailable sentence shows; palette footer keeps the shortcut"
+    - "User decision 2026-12-06 (follow-up to plan check): the unavailable sentence truncates to one line with an ellipsis at every width (extending the existing below-560px rule), full sentence available on hover and to screen readers, so no failure reason (load, oom, lost) ever runs into Retry at any width"
     - "E2E/visual check that the unavailable sentence and Retry do not overlap at 640 and 1280px"
     - "UI-SPEC rule amended; deferred-items.md item 1 closed"
   debug_session: ""
