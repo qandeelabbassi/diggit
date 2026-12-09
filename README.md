@@ -61,3 +61,7 @@ End-to-end tests never contact real platforms; they replay recorded responses fr
 ## Privacy
 
 Diggit has no backend. Your saved items, the search index and your settings live only in your browser's extension storage, and uninstalling Diggit removes them. The extension requests access to each platform's site only when you connect that platform, and you can disconnect a platform and delete its items at any time.
+
+## License
+
+Diggit is licensed under the [GNU General Public License v3.0](LICENSE). You're free to use, study, modify and share it. If you distribute a modified version, for example a fork published to the Chrome Web Store, you must release its full source code under the same license.
