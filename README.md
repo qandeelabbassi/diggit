@@ -1,10 +1,14 @@
-# Diggit
+<p align="center">
+  <img src="public/icon/128.png" alt="Diggit logo" width="96" height="96">
+</p>
 
-AI-powered search for everything you've saved on X, Reddit, YouTube and LinkedIn.
+<h1 align="center">Diggit</h1>
+
+<p align="center">AI-powered search for everything you've saved on X, Reddit, YouTube and LinkedIn.</p>
 
 Diggit is a Chrome extension that pulls in what you've saved on X (bookmarks), Reddit (saved posts and comments), YouTube (Watch Later and Liked) and LinkedIn (saved posts), indexes it on your device, and lets you find any of it with exact keywords or a vague half-memory like *"that thread about pricing for agencies"*. A local AI model runs on-device, so nothing leaves your browser.
 
-> **Status:** in active development, not yet on the Chrome Web Store. Reddit sync and on-device search work today; the YouTube, X and LinkedIn connectors are being built.
+> **Status:** in active development, not yet on the Chrome Web Store. Connectors for all four platforms are built: Reddit is complete, and YouTube, X and LinkedIn are in testing.
 
 ## Why Diggit
 
